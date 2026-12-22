@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Campaign } from "@/lib/campaign/types";
 import { loadSeat, StoredSeat } from "@/lib/client/api";
-import { THEME_SHOWCASE, type ThemeKey } from "@/components/three/themeVisuals";
+import type { ThemeKey } from "@/components/three/themeVisuals";
 import FateScene from "@/components/three/FateScene";
 import Portal from "@/components/Portal";
 import CreateWizard from "@/components/CreateWizard";
@@ -75,13 +75,12 @@ export default function Home() {
 
   if (!view) return <div className="screen boot" />;
 
-  // The stage stays mounted while a host browses worlds, opens setup
+  // The stage stays mounted while a host rolls the world, opens setup
   // or joins a table. Only the controls in front of it change.
   if (view.kind === "portal" || view.kind === "create" || view.kind === "join") {
-    const face = previewTheme === "none" ? 20 : Object.keys(THEME_SHOWCASE).indexOf(previewTheme) + 1;
     return (
       <div className="foyer">
-        <FateScene mode="menu" theme={previewTheme} face={face} />
+        <FateScene mode="menu" theme="none" />
         {view.kind === "portal" ? (
           <Portal
             world={previewTheme}

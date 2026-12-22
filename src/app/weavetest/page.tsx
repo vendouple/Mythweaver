@@ -3,11 +3,17 @@
 // TEMPORARY dev-only harness for eyeballing the Weaving sigil + forge:
 //   /weavetest?theme=scifi&p=0.4      — fixed progress
 //   /weavetest?theme=horror           — animated (timer-driven, works hidden)
+//                                       In the console, __fateStep(8, { progress: 0.3 })
+//                                       runs 8 seconds at once and holds there.
+//                                       Add webgl=1 for the WebGL 2 fallback, or
+//                                       code=… for another campaign's country.
 //   /weavetest?rm=1&p=0.85            — force reduced-motion: FateScene renders
 //                                       one synchronous frame, exercising the
 //                                       whole frame path without RAF
 //   /weavetest?lobby=1&theme=western  — bare lobby-mode FateScene
 //   /weavetest?gather=1&theme=pirate — host lobby with example seats
+//   /weavetest?dice=2d6&rolls=3,5     — a gameplay roll; add mode=advantage,
+//                                       npc=1, compact=1 or theme=noir
 //   /weavetest?hook=1&stopAt=0.57     — exercises useWeaveProgress directly:
 //                                       climbs via real phase/status signals,
 //                                       then flips `complete` while progress
@@ -21,8 +27,32 @@ import Weaving from "@/components/Weaving";
 import HostLobby from "@/components/HostLobby";
 import { themeVisual } from "@/components/three/themeVisuals";
 import FateScene from "@/components/three/FateScene";
+import DiceTheater, { type DiceRollData } from "@/components/three/DiceTheater";
 import { useWeaveProgress } from "@/lib/client/weaveProgress";
 import type { DmPhase } from "@/lib/campaign/types";
+
+function DiceHarness({ query }: { query: URLSearchParams }) {
+  const [turn, setTurn] = useState(0);
+  const rolls = (query.get("rolls") || "20").split(",").map(Number);
+  const mode = query.get("mode") as DiceRollData["d20Mode"] | null;
+  const kept = mode === "advantage" ? Math.max(...rolls) : mode === "disadvantage" ? Math.min(...rolls) : rolls.reduce((a, b) => a + b, 0);
+  return (
+    <div className="screen" data-done={turn}>
+      <DiceTheater
+        key={turn}
+        theme={query.get("theme")}
+        compact={query.get("compact") === "1"}
+        muted
+        onDone={() => setTurn((n) => n + 1)}
+        roll={{
+          id: `test-${turn}`, notation: query.get("dice") || "1d20", reason: "Leaps for the ferry rail",
+          rolls, modifier: 3, total: kept + 3, d20Mode: mode ?? undefined, dc: 14,
+          outcome: kept + 3 >= 14 ? "success" : "failure", speaker: "Vess Aldemar", isNpc: query.get("npc") === "1",
+        }}
+      />
+    </div>
+  );
+}
 
 function HookHarness({ stopAt, slow }: { stopAt: number; slow: boolean }) {
   const [phase, setPhase] = useState<DmPhase | undefined>(undefined);
@@ -97,6 +127,7 @@ function HookHarness({ stopAt, slow }: { stopAt: number; slow: boolean }) {
 export default function WeaveTest() {
   const [progress, setProgress] = useState(0);
   const [theme, setTheme] = useState("fantasy");
+  const [code, setCode] = useState("TEST42");
   const [fixed, setFixed] = useState<number | null>(null);
   const [gather, setGather] = useState(false);
   const [lobby, setLobby] = useState(false);
@@ -104,10 +135,13 @@ export default function WeaveTest() {
   const [stopAt, setStopAt] = useState(0.57);
   const [slow, setSlow] = useState(false);
   const [ready, setReady] = useState(false);
+  const [dice, setDice] = useState<URLSearchParams | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("dice")) setDice(params);
     setTheme(params.get("theme") || "fantasy");
+    setCode(params.get("code") || "TEST42");
     setGather(params.get("gather") === "1");
     setLobby(params.get("lobby") === "1");
     setHook(params.get("hook") === "1");
@@ -146,6 +180,7 @@ export default function WeaveTest() {
   }, [ready, fixed]);
 
   if (!ready) return null;
+  if (dice) return <DiceHarness query={dice} />;
   if (hook) return <HookHarness stopAt={stopAt} slow={slow} />;
   if (gather) return <HostLobby theme={theme} campaign={{
     id: "preview", title: "The Ashen Crown", joinCode:"TEST42",
@@ -165,8 +200,9 @@ export default function WeaveTest() {
       title="The Ashen Crown"
       progress={progress}
       complete={progress >= 1}
-      joinCode="TEST42"
+      joinCode={code}
       theme={theme}
+      onBuilt={() => console.info("The world is built")}
     />
   );
 }

@@ -11,7 +11,7 @@ import { NarrationSettings } from "./NarrationSettings";
 import { CharacterVoiceSettings } from "./CharacterVoiceSettings";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { useThemeSkin } from "@/lib/client/skin";
-import DiceTheater, { DiceRollData } from "@/components/three/DiceTheater";
+import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
 import CosmosCanvas from "@/components/three/CosmosCanvas";
 
 type Tab = "act" | "sheet" | "party" | "quest" | "director";
@@ -107,6 +107,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const [nudgeBusy, setNudgeBusy] = useState(false);
   useEffect(() => {
     setAccent(initAccent() || currentAccent());
+    preloadDice();
   }, []);
 
   const me = useMemo(

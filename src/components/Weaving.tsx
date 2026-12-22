@@ -12,7 +12,8 @@ export default function Weaving({
   progress,
   complete = false,
   joinCode,
-  theme = "none"
+  theme = "none",
+  onBuilt
 }: {
   title: string;
   /** 0..1, monotonic — from useWeaveProgress. */
@@ -21,6 +22,8 @@ export default function Weaving({
   complete?: boolean;
   joinCode?: string;
   theme?: ThemeKey | string | null;
+  /** The die has put the last piece of the world in place. */
+  onBuilt?: () => void;
 }) {
   const visual = themeVisual(theme);
   useThemeSkin(visual.key);
@@ -35,7 +38,7 @@ export default function Weaving({
 
   return (
     <div className="weaving screen" data-music-theme={visual.key}>
-      <FateScene mode="weave" progress={progress} theme={visual.key} />
+      <FateScene mode="weave" progress={progress} theme={visual.key} seed={joinCode} onBuilt={onBuilt} />
       <div className="portal-veil weaving-veil" />
       <div className="weave-caption">
         <span>{visual.copy.kicker}</span>

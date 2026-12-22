@@ -8,7 +8,7 @@ import { loadAmbienceManifest } from "@/lib/client/audio";
 import { playSfx, sfxSources, type SfxSource } from "@/lib/client/sfx";
 import type { ThemeKey } from "@/components/three/themeVisuals";
 
-export type DebugScene = "cosmos" | "loom" | "forge-lobby" | "island";
+export type DebugScene = "cosmos" | "loom" | "forge-lobby";
 export type DebugBeat = "narration" | "dialogue" | "playerAction" | "system";
 const ENDINGS: EndingKind[] = ["victory", "defeat", "bittersweet", "escape", "draw", "cliffhanger"];
 const MOODS = ["calm", "tense", "adrenaline", "battle", "boss", "mystery", "dread", "triumph", "wonder", "somber", "outro", ...ENDINGS.map((kind) => `outro-${kind}`)];
@@ -68,7 +68,6 @@ export default function StageDebugPanel(props: {
           <div className="debug-grid">
             <button className="chip-toggle" aria-pressed={props.scene === "loom"} onClick={() => props.onScene("loom")}>Play intro</button>
             <button className="chip-toggle" aria-pressed={props.scene === "forge-lobby"} onClick={() => props.onScene("forge-lobby")}>Forge lobby</button>
-            <button className="chip-toggle" aria-pressed={props.scene === "island"} onClick={() => props.onScene("island")}>Original island</button>
             <button className="chip-toggle" aria-pressed={props.scene === "cosmos"} onClick={() => props.onScene("cosmos")}>Cosmos</button>
           </div>
           <h4 className="director-label">Ending finales</h4>

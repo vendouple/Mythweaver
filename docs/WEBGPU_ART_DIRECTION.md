@@ -1,5 +1,7 @@
 # Mythweaver · The World Between Faces
 
+> **Superseded, December 2026.** The scene described here was removed. See [The die builds the world](WORLDFORGE_REPLAN.md) for what is in the app now.
+
 Art direction and production plan. Proposed work only. The first review is a playable sequence in the browser, with the existing version available for comparison.
 
 **Audio sourcing** — Start with the [first 12 sounds in the SFX Asset Checklist](SFX_ASSET_CHECKLIST.md#first-12-sounds). See [cinematic audio direction](CINEMATIC_AUDIO_CHECKLIST.md) for contact timing, transitions and all six endings.

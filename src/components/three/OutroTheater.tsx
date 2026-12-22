@@ -5,7 +5,7 @@ import type { CampaignEnding, DisplayEvent, Player } from "@/lib/campaign/types"
 import { accentColor } from "@/lib/client/api";
 import { creditCast, scoreCredits, verdicts } from "@/lib/client/credits";
 import { createFateStage } from "./FateScene";
-import { smooth } from "./sceneKit";
+import { smooth } from "./forge/util";
 import { themeVisual, type ThemeKey } from "./themeVisuals";
 
 type Credit = ReturnType<typeof creditCast>[number];
@@ -35,11 +35,13 @@ function Constellation({ cast, active }: { cast: Credit[]; active?: number }) {
 
 const NO_EVENTS: DisplayEvent[] = [];
 
-export default function OutroTheater({ ending, players, campaignTitle, theme, onExit, events = NO_EVENTS }: {
+export default function OutroTheater({ ending, players, campaignTitle, theme, seed, onExit, events = NO_EVENTS }: {
   ending: CampaignEnding;
   players: Player[];
   campaignTitle: string;
   theme?: ThemeKey | string | null;
+  /** The join code, so the story ends in the country that was made for it. */
+  seed?: string;
   events?: DisplayEvent[];
   onExit?: () => void;
 }) {
@@ -70,10 +72,12 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, on
     const mount = mountRef.current;
     if (!mount) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const stage = createFateStage(mount, world, "ending", reduced);
-    let frame = 0, timer = 0, elapsed = 0, cursor = -1;
+    const stage = createFateStage(mount, world, "ending", reduced, verdicts[kind].face);
+    let frame = 0, timer = 0, elapsed = 0, cursor = -1, ready = false;
     let prev = performance.now();
-    const still = reduced || !stage;
+    const still = reduced;
+    // The die is thrown in the opening shot, so the clock waits for the stage.
+    void stage.ready.then(() => { ready = true; });
     function paint(time: number, dt: number, snap = false) {
       const { beats: score, cast: party } = timeline.current;
       const next = score.findIndex(b => time < b.start + b.seconds);
@@ -96,12 +100,9 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, on
       const read = time >= score[4].start && time < finish;
       const shift = still ? +read : smooth(score[4].start, score[4].start + .95, time) * (1 - smooth(finish, finish + 1, time));
       const ruin = verdictLight * .13 + end * .87;
-      const face = verdicts[kind].face;
       const sceneTime = kind === "draw" ? Math.min(time, finish+4.8) : time;
-      stage?.draw(still ? 0 : sceneTime, dt, {
+      stage.draw(still ? 0 : sceneTime, dt, {
         forge: reveal, snap,
-        target: afterRoll || still ? face : null,
-        spin: afterRoll ? kind === "cliffhanger" ? 3.6 : .55 : 1.1 + 4 * reveal,
         aside: shift,
         seat: current.id === "cast" ? accentColor(party[current.index]?.player.color) : undefined,
         pulse: Math.sin(Math.PI * verdictLight) * .85 + Math.sin(Math.PI * end) * .6,
@@ -127,17 +128,19 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, on
     function tick(now: number) {
       const dt = Math.max(0, Math.min(.2, (now - prev) / 1000));
       prev = now;
-      elapsed += dt;
+      if (ready) elapsed += dt;
       paint(elapsed, dt);
       frame = requestAnimationFrame(tick);
     }
     seek.current = go;
     go(0);
     if (!still) frame = requestAnimationFrame(tick);
-    const dev = window as Window & { __loomTick?: (t: number) => void };
+    const dev = window as Window & { __loomTick?: (t: number) => number };
     if (process.env.NODE_ENV !== "production") dev.__loomTick = t => {
       elapsed = Math.max(0, t);
       paint(elapsed, 0, true);
+      // When the last transformation begins.
+      return timeline.current.beats[timeline.current.beats.length - 2].start;
     };
     function onKey(event: KeyboardEvent) {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -157,7 +160,7 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, on
       clearTimeout(timer);
       delete dev.__loomTick;
       seek.current = undefined;
-      stage?.dispose();
+      stage.dispose();
     };
   }, [world, kind]);
 
@@ -166,7 +169,7 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, on
     <div className={`loom loom-${kind} loom-beat-${id}${aside ? " loom-aside" : ""}`}
       style={{ "--seat": seat } as React.CSSProperties}
       onClick={event => { event.stopPropagation(); if (!hold) seek.current?.(position + 1); }}>
-      <div ref={mountRef} className="loom-gate" data-verdict={verdict.face??undefined} aria-hidden />
+      <div ref={mountRef} className="loom-gate" data-seed={seed} aria-hidden />
       <div className="loom-scrim" aria-hidden />
       <div ref={band} className="loom-band" aria-live="polite">
         <section key={finale ? "fin" : position} className="loom-card">

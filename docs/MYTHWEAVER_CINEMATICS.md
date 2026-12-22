@@ -1,5 +1,7 @@
 # Mythweaver cinematics
 
+> **Superseded, December 2026.** The scene described here was removed. See [The die builds the world](WORLDFORGE_REPLAN.md) for what is in the app now.
+
 The menu, lobby, campaign build and credits use the same Three.js stage. It requests WebGPU and falls back to WebGL 2. All scenery, skies and die markings are generated in code. Inspect the scene container’s `data-backend` attribute to see which renderer is running. Use `/?webgl=1` to exercise the compatibility backend or `/?legacy=1` to compare the previous stage.
 
 ## Preview locally
