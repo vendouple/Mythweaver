@@ -5,7 +5,7 @@
 //   /outrotest                               — victory, neutral theme (placeholder copy)
 //   /outrotest?kind=defeat&theme=gothic       — any kind x any of the 18 themes
 //   /outrotest?campaign=<id>                  — a REAL ended saga: its actual ending,
-//                                               players, portraits, title and theme
+//                                               players, public events, title and theme
 //   /outrotest?long=1                         — 12-word title, 6 highlights, 5 players
 //   /outrotest?bare=1                         — no highlights, no stats, no cast lines
 //   /outrotest?players=1                      — worst-case content: one hero
@@ -23,7 +23,7 @@ import { THEME_KEYS, ThemeKey } from "@/components/three/themeVisuals";
 const KINDS: EndingKind[] = ["victory", "defeat", "bittersweet", "escape", "draw", "cliffhanger"];
 
 // Placeholder endings, one per kind — stand-ins until a real saga is picked.
-const SAMPLES: Record<EndingKind, Pick<CampaignEnding, "title" | "summary" | "highlights" | "worldFate" | "epitaph">> = {
+const SAMPLES: Record<EndingKind, Pick<CampaignEnding, "title" | "summary" | "highlights" | "worldFate" | "epitaph" | "legacy">> = {
   victory: {
     title: "The Weaver's Crown",
     summary: "Against every prophecy, the party stood at the world's hinge and pushed. The dark tide broke, and dawn kept its appointment.",
@@ -33,10 +33,11 @@ const SAMPLES: Record<EndingKind, Pick<CampaignEnding, "title" | "summary" | "hi
   },
   defeat: {
     title: "The Long Dark",
-    summary: "The party gave everything, and it was not enough. The last torch guttered out in the deep, and the world above learned to whisper their names.",
-    worldFate: "Aelis went under, tower by tower, and the sea closed over the place it had been.",
-    epitaph: "The maps were redrawn without it. Nobody argued.",
-    highlights: ["They fought to the final breath", "The Adversary's laughter still echoes", "Their story became a warning"]
+    summary: "The pumps gave out before the third bell. Waist-deep in the nave, the party kept the west gate open until the last ferry cleared the chain.",
+    worldFate: "Aelis went under, tower by tower. Only the bell of the cathedral stayed above the water.",
+    legacy: "On the far shore, twenty-three passengers stepped off a ferry that should never have cleared the gate.",
+    epitaph: "The ferryman still counts them twice.",
+    highlights: ["Vess traded the crown for a coil of rope.", "The choir pulled the chain by hand.", "At the second bell, a light answered from the far shore."]
   },
   bittersweet: {
     title: "The Price of Dawn",
@@ -127,6 +128,7 @@ type RealSaga = {
   players: Player[];
   title: string;
   musicTheme?: string;
+  displayEvents?: import("@/lib/campaign/types").DisplayEvent[];
 };
 
 type SagaChip = { id: string; title: string; endingKind?: string };
@@ -154,7 +156,7 @@ export default function OutroTest() {
   const playerCount = Math.max(0, Math.min(5, Number(params.get("players") ?? (long ? 5 : 4))));
   const campaignId = params.get("campaign") || "";
 
-  // A real ended saga, when one is named — the genuine article, portraits and all.
+  // A real ended saga, when one is named — with the same public event fallback as the TV.
   const [real, setReal] = useState<RealSaga | null>(null);
   useEffect(() => {
     if (!campaignId) {
@@ -172,6 +174,7 @@ export default function OutroTest() {
             ending: campaign.ending,
             players: campaign.players || [],
             title: campaign.title || "A Finished Saga",
+            displayEvents: campaign.displayEvents,
             musicTheme: campaign.musicTheme
           });
         }
@@ -256,12 +259,16 @@ export default function OutroTest() {
       // `bare` is the worst-case shape: no world-fate line, no epitaph, so the
       // reel has to fall back to the per-kind copy and drop the FIN sub-line.
       worldFate: bare ? undefined : base.worldFate,
+      legacy: bare || long ? undefined : SAMPLES[kind].legacy,
       epitaph: bare ? undefined : base.epitaph,
       endedAt: new Date().toISOString(),
       highlights: bare ? undefined : base.highlights,
-      stats: bare
-        ? undefined
-        : [
+      stats: bare ? undefined : kind === "defeat" && !long ? [
+          { label: "Passengers ashore", value: "23" },
+          { label: "Bells sounded", value: "2" },
+          { label: "Ferries saved", value: "1" },
+          { label: "Crown traded for", value: "One rope" }
+        ] : [
             { label: "Battles Won", value: "12" },
             { label: "Natural 20s", value: "4" },
             { label: "Allies Made", value: "7" },
@@ -273,15 +280,22 @@ export default function OutroTest() {
             playerId: player.id,
             name: player.characterName,
             title: EPITHETS[index % EPITHETS.length],
-            fate: FATES[index % FATES.length],
-            stats: index % 2 ? [{ label: "Lies Told", value: String(3 + index) }] : undefined
+            deed: kind === "defeat" && !long ? [
+              "Lashed the west gate open with the last coil of rope.",
+              "Rang the evacuation bell until the tower listed.",
+              "Cut the ferry free with a borrowed knife.",
+              "Marked a safe passage through the drowned market.",
+              "Counted every passenger on the far bank."
+            ][index] : undefined,
+            fate: kind === "defeat" && !long ? undefined : FATES[index % FATES.length],
+            stats: kind !== "defeat" && index % 2 ? [{ label: "Lies Told", value: String(3 + index) }] : undefined
           }))
     };
   }, [kind, long, bare, samplePlayers]);
 
   const ending = real?.ending || sampleEnding;
   const players = real?.players?.length ? real.players : samplePlayers;
-  const campaignTitle = real?.title || (long ? "The Drowned Cathedral of Ys" : "A Test Saga");
+  const campaignTitle = real?.title || (long ? "The Drowned Cathedral of Ys" : "The Bells of Aelis");
   const activeKind = real?.ending?.kind || kind;
 
   return (
@@ -289,18 +303,20 @@ export default function OutroTest() {
       <OutroTheater
         key={`${real ? campaignId : activeKind}-${theme}-${long}-${bare}-${players.length}`}
         ending={ending}
+        events={real?.displayEvents}
         players={players}
         campaignTitle={campaignTitle}
         theme={theme}
-        onExit={() => undefined}
+        onExit={() => { window.location.href = "/"; }}
       />
       <div
         style={{
           position: "fixed",
-          bottom: 8,
+          top: 8,
           left: 8,
           right: 8,
           zIndex: 99,
+          visibility: params.get("clean") === "1" ? "hidden" : "visible",
           display: "flex",
           flexWrap: "wrap",
           alignItems: "center",

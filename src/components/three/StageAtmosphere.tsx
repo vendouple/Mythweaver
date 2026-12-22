@@ -103,8 +103,8 @@ function makeFogTexture() {
  * (rain, snow, embers, ash, heavier fog, lightning, stronger light rays, the
  * world overlay), and trigger_effect fires one-shot squalls.
  */
-const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; intensity: number; theme?: ThemeKey | string | null; visuals?: AmbienceVisual[] }>(
-  function StageAtmosphere({ mood, intensity, theme, visuals }, handle) {
+const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; intensity: number; theme?: ThemeKey | string | null; visuals?: AmbienceVisual[]; fullWorld?: boolean }>(
+  function StageAtmosphere({ mood, intensity, theme, visuals, fullWorld = false }, handle) {
     const mountRef = useRef<HTMLDivElement>(null);
     const moodRef = useRef<{ mood: AmbienceMood; intensity: number }>({ mood, intensity });
     moodRef.current = { mood, intensity };
@@ -126,7 +126,12 @@ const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; inten
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (reducedMotion) return;
 
-      const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
+      } catch {
+        return;
+      }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.setClearColor(0x000000, 0);
       mount.appendChild(renderer.domElement);
@@ -316,8 +321,8 @@ const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; inten
         // DM-set weather replaces them while it lasts.
         const flavor = flavorKey ? PARTICLE_FLAVORS[flavorKey] || recipe : recipe;
 
-        const wantsWorld = shown.includes("world");
-        if (wantsWorld && !themeLayer) themeLayer = createThemeEnvironment(scene, visual, { width: 26, height: 18, z: -5, full: false });
+        const wantsWorld = fullWorld || shown.includes("world");
+        if (wantsWorld && !themeLayer) themeLayer = createThemeEnvironment(scene, visual, { width: 26, height: 18, z: -5, full: fullWorld });
         if (!wantsWorld && themeLayer) {
           themeLayer.dispose();
           themeLayer = null;
@@ -446,6 +451,7 @@ const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; inten
         cancelAnimationFrame(frame);
         observer.disconnect();
         renderer.dispose();
+        renderer.forceContextLoss();
         geometry.dispose();
         material.dispose();
         fogTexture.dispose();
@@ -466,7 +472,7 @@ const StageAtmosphere = forwardRef<AtmosphereHandle, { mood: AmbienceMood; inten
         flashMaterial.dispose();
         if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
       };
-    }, [theme]);
+    }, [theme, fullWorld]);
 
     return <div ref={mountRef} className="atmosphere-canvas" aria-hidden />;
   }

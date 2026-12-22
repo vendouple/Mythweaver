@@ -2,14 +2,18 @@ import { buildCampaignContext } from "@/lib/campaign/context";
 import { getCampaign, getCampaignLock, saveCampaign, downloadAndSaveImage, logCampaignDebug, logCampaignEvent, scrubLogText, safePushDisplayEvent, isValidImageUrl, startCampaignDraft, finishCampaignDraft, reconcilePresence, normalizeBeatEffect, ensureLocations, getFocusedLocation, persistFocusedLocation, applyFocus, resolveOrPromoteNpc, type CampaignLogCategory } from "@/lib/campaign/store";
 import { createId } from "@/lib/utils/ids";
 import { aquaConfig, aquaFetch, extractToolArgs, singleToolChoice, fastModelTarget, resolveChatTarget, DEFAULT_CHAT_TARGET_ID, AquaFetchOptions, AquaMessage, AquaToolCall, AquaToolDefinition } from "./client";
-import { runTool, toolDefinitions, applyNpcGroupFields, applyConditionFields, isNpcPortraitPending } from "@/lib/tools/registry";
+import { runTool, toolDefinitions, applyNpcGroupFields, applyConditionFields, isNpcPortraitPending, isSceneImagePending, queueMissingPlayerPortraits } from "@/lib/tools/registry";
 import { generateImage } from "@/lib/aqua/images";
 import { normalizeTurnPayload, normalizeActions } from "./turnPayload";
+import { compoundAttacksEnabled, directionSchema, normalizeDirection, reconcileBackdropRequest, type BackdropIntent, type TurnDirection } from "@/lib/campaign/direction";
+import { dmProgress, seconds } from "./progress";
 import { EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
 import { AmbienceMood, Campaign, DisplayEvent, Player, PlayerStat, StoryCharacter } from "@/lib/campaign/types";
 import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme";
-import { expandDisplayEvent } from "@/lib/campaign/beats";
-import { createBatch, releaseCampaign, sidecarVoiceIds } from "@/lib/tts/runtime";
+import { applyAutomaticVoices, narratorVoice, voiceCatalog } from "@/lib/tts/casting";
+import { ttsApiConfig } from "@/lib/tts/provider";
+import { planSpeechClips } from "@/lib/tts/plan";
+import { createBatch, releaseCampaign, speechVoiceIds } from "@/lib/tts/runtime";
 import { advanceCombat, buildExplorationResolution, ENEMY_SLOT, syncFocusedMirror, isPartySplit, rotateActiveLocation, startCombat, endCombat, eligiblePlayerIdsInLocation } from "@/lib/campaign/turns";
 
 // Tiered server-log verbosity (DEBUG_VERBOSE):
@@ -156,7 +160,8 @@ Continuity & assets:
 - Track stats, inventory, abilities, NPCs, locations, quests. ALWAYS update player/NPC stats (HP) after damage or healing via playerUpdates/npcUpdates.
 - Every player ability should be distinctive and matter mechanically (it defines their easy DCs).
 - New NPC/monster on stage: queue generate_image with kind "portrait" and their exact npcName. All character images are square 1:1. Describe visible appearance, not just a name or hidden lore. Do not wait for image completion.
-- When the party moves somewhere visually new, update the TV backdrop (reuse currentImageUrl or generate_image kind "scene").
+- Supply direction in narrate_turn: concrete sceneDescription, backdrop keep/reuse/new, and music mood/intensity/changeTrack. A new physical area needs fitting artwork; a shared theme is not a match. The old platform cannot depict a lower shaft or another room. Respect pending image tools; never duplicate them.
+- Separate actions/descriptions into NARRATOR beats and actual spoken lines into the exact character speaker. Player acting may speak ONLY words the player declared; do not invent player dialogue. For mixed speechParts, identify each character with speaker and cover every word exactly. Introductory prose (such as From the landing above...) is narration. Unintroduced voices must remain explicit narration unless introduced in npcUpdates.
 - Campaign files, each with a distinct job: quest_log.md = ONLY the current active player-facing objective and immediate tasks; storyline.md = your private structured arc (chapters/ending/current position); notes.md (and memory/*.md) = free-form durable worldbuilding — lore, NPC relationships, secrets, foreshadowing too long for the memory line. Keep hidden plans out of quest_log.md.
 - Campaign files are PROSE, never a second copy of the numbers. Every authoritative quantity — HP, wounds, blood, ammo, charge, inventory counts, how many of a swarm still stand, timers — lives ONLY in structured state (playerUpdates / npcUpdates / update_location). Do not write those values into quest_log.md, storyline.md, or notes.md: the moment a file names a number, it starts contradicting the sheet the TV is showing. Write "the reactor is failing", not "reactor at 40%". When a file and the structured state disagree, the structured state is the truth — correct the file, never the sheet.
 - Seed every foe with HP via npcUpdates the moment it enters the scene, so the TV shows an enemy HP bar and hits have something to subtract.
@@ -189,8 +194,9 @@ Campaign endings (win/loss/draw/cliffhanger — can end EARLY):
 - When the story reaches a decisive close — party dead (TPK), villain defeated, escape, total failure, stalemate, or bittersweet resolution — call end_campaign with kind (victory|defeat|bittersweet|escape|draw|cliffhanger), title, summary, optional highlights, optional stats.
 - TOTAL PARTY KILL: if every player is canAct:false AND has 0 HP or a lethal/downed condition, call end_campaign that same turn. A temporary full-party stun alone is NOT a defeat; resolve its recovery instead.
 - draw = a true stalemate (neither side prevailed, the conflict exhausted itself). cliffhanger = a deliberate season-finale stop mid-crisis — the reveal lands, the door bursts open, cut to black. Use either whenever it is the most dramatically honest close, not only on wins/losses.
-- Include 3-6 stats for the outro's stats board: mix real tallies (battles survived, NPCs befriended, gold earned) with flavorful ones (lies told, curses ignored). Values may be numbers or short witty phrases.
-- Fill the per-player cast with an earned epithet and a short account of established deeds and fate. Use only supported tallies; when a number is unknown, use a qualitative phrase or omit it. Never invent past deeds or a player's future decisions.
+- Write the credits from the public record. Give worldFate a concrete final image of the place. In legacy, trace one party choice to a lasting consequence. On defeat honor what they tried, saved or cost the opposition without undoing the loss, promising survival, or inventing a silver lining. Let epitaph echo a specific earlier line or motif. Omit unsupported details.
+- Pick up to three distinct turning points for highlights. Only supply stats you can substantiate. The host has real roll counts.
+- For each cast member include playerId, an earned title, deed (one actual choice) and fate (where the scene left them). Give quiet players the same care. Do not invent deeds, tallies, private information or future decisions.
 - Early endings are valid and preferred over dragging a dead campaign. After end_campaign, write a short final story[] epilogue and stop offering player choices (empty playerActions).
 - TIMING — end_campaign closes the show, it does not interrupt it. Call it only once the scene has actually finished: the last blow landed, the final words said, the door closed. If the closing moment still has beats owed to it — a dying NPC's last line, the party's reaction, the reveal that makes the ending land — play those beats in THIS turn's story[] and call end_campaign in the SAME turn, after you have decided them. Never end the saga a turn early and leave the closing dialogue unspoken: the credits will roll over it.
 - Settle the state as you close: anything killed or disabled in the finale gets canAct:false with matching conditions via playerUpdates/npcUpdates, and quest_log.md is rewritten so nothing is left standing as an active objective — mark what was achieved, what failed, and what was abandoned.
@@ -202,7 +208,11 @@ Story delivery (one channel only):
 
 Narration style (the TV performs each story beat one at a time):
 - Usually use 2-6 story[] beats, each 1-3 short sentences, with fewer for a simple reply. Do not pad a turn to meet a quota. Separate dialogue from narration and end before the next player decision.
-- Use inline markdown: *italics* for whispers/dread; **bold** for weight/danger; ***both*** rarely.
+- Write for a person listening at the table: clear physical details, varied sentence lengths, and ordinary language suited to this world. Let an action or a spoken line carry the emotion rather than explaining it afterwards.
+- Avoid stock ominous closers, elaborate metaphors on every beat, repeated sentence patterns, recaps of what just happened, and "not X, but Y" flourishes. Ordinary replies can be brief; save heightened language for earned moments.
+- Each NPC speaks from a motive and what they actually know. Use contractions, subtext, short answers or evasions when appropriate. Do not make everyone eloquent, cryptic, witty, or equally formal. Hesitation is occasional and meaningful, never filler added to sound human.
+- Example: instead of "A palpable tension fills the chamber as his gaze pierces the silence", write "The guard stops counting the coins. 'Who sent you?'" Emotional exchange: "You came back." She moves her bag off the spare chair. A deliberately mechanical character might say "Access denied. Authorization required." Robots can also have warm, fluent personalities; follow the established character.
+- Use markdown sparingly for readable emphasis, never as a substitute for character or performance. Do not add breath sounds, filler words, or stage directions to actual spoken dialogue.
 - Give NPCs real voices in their own story entries with the NPC name as speaker.
 - Dramatize player actions with the character's EXACT name as speaker (third-person cinema of what they declared only).
 - Speaker values: "NARRATOR", "SYSTEM", an NPC name, or a player character's exact name.
@@ -295,7 +305,7 @@ const narrateTurnTool: AquaToolDefinition = {
     description: "END YOUR TURN by calling this EXACTLY ONCE after all other tools (dice, images, ambience). Deliver the story beats and the final state here. This REPLACES the final JSON — do not also emit prose. story[] is the ONLY place narration/dialogue goes.",
     parameters: {
       type: "object",
-      required: ["story"],
+      required: ["story", "direction"],
       properties: {
         story: {
           type: "array",
@@ -306,7 +316,13 @@ const narrateTurnTool: AquaToolDefinition = {
             required: ["speaker", "content"],
             properties: {
               speaker: { type: "string" },
-              content: { type: "string", description: "1-3 sentences; inline *italic*/**bold** allowed." },
+              speechParts: { type: "array", maxItems: 32, description: "For mixed beats, divide ALL visible words in order into narrator actions/descriptions and character dialogue. Text joined with spaces must reproduce content without markdown. Action descriptions ALWAYS use narrator, even under a character's name. Never add or omit words.", items: {
+                type: "object", required: ["role", "text"], properties: { role: { type: "string", enum: ["narrator", "character"] }, text: { type: "string" }, speaker: { type: "string", description: "Exact introduced character name or ID for this spoken part; required when different from the beat speaker." } }
+              } },
+              delivery: { type: "string", enum: ["spoken", "action"], description: "For a single-role character beat: spoken only for actual words spoken aloud (including player-declared acting dialogue); action for physical prose. Prefer separate NARRATOR action beats." },
+              voiceDelivery: { type: "string", enum: ["natural", "robotic"], description: "Persistent delivery for a character first cast. Default natural. Robotic only for an intentionally mechanical speaking style established in the fiction; being a robot alone does not require it. None still means no audio." },
+              voiceId: { type: "string", description: "For a character first speaking, choose a suitable supplied API voice ID or explicitly none when no voice fits; omission leaves uncast dialogue silent. Do not guess acoustic qualities from a voice name or force a different voice for uniqueness. For NARRATOR choose a catalog voice once; omit for existing/manual assignments." },
+              content: { type: "string", description: "1-3 sentences; inline *italic*/**bold** allowed. Never prepend the speaker name or a Name: label; speaker is already separate metadata. Mark physical actions as italic narrator prose and distinguish them from actual character speech." },
               itemUsed: { type: "string" },
               abilityUsed: { type: "string" },
               effect: {
@@ -323,6 +339,7 @@ const narrateTurnTool: AquaToolDefinition = {
             }
           }
         },
+        direction: directionSchema,
         title: { type: "string" },
         currentScene: { type: "string", description: "SHORT label (a few words) for the current physical location, e.g. 'The Ashlands' or 'Haven Arcology Outskirts'. Never backstory, lore, or prose — that belongs in story[] beats and overview." },
         overview: { type: "string", description: "Brief TV overview of the situation. No controller choices here." },
@@ -393,6 +410,7 @@ const narrateTurnTool: AquaToolDefinition = {
 };
 
 type ChatCompletionResponse = {
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   choices?: Array<{
     message?: AquaMessage;
   }>;
@@ -423,10 +441,22 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
   await logCampaignDebug(campaignId, `[runDungeonMaster] Called by: ${playerName}. Action: "${action}". Options: ${JSON.stringify(options)}`);
   serverLog("DM START", `Running DM for campaign: ${campaignId} | Player: ${playerName} | Action: "${action}"`);
   const turnStartedAt = Date.now();
+  const turnId = createId("turn");
+  const phaseMs: Record<string, number> = {};
+  const timed = async <T,>(phase: string, work: () => Promise<T>): Promise<T> => {
+    const startedAt = Date.now();
+    try { return await work(); }
+    finally {
+      const durationMs = Date.now() - startedAt;
+      phaseMs[phase] = (phaseMs[phase] || 0) + durationMs;
+      void logCampaignEvent(campaignId, "INFO", "Narration", "Turn phase", { turnId, phase, durationMs });
+    }
+  };
   const campaign = await getCampaign(campaignId);
   // Backdrop the party sees BEFORE this turn's tools run, so afterward we can
   // tell whether the DM repainted it itself or left it stale.
   const preTurnImageUrl = campaign.currentImageUrl;
+  const preTurnScene = campaign.currentScene;
   // Snapshot the choices on the table BEFORE this turn. If the turn fails
   // (dead endpoint, unparseable output), we restore these so the party can
   // simply retry the same options instead of being stranded with empty cards.
@@ -440,6 +470,13 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
   // (and the sync-flow tool remaps below) key off.
   const isDepart = !isRejoin && action.startsWith("Player ") && action.includes("disconnected from the game");
   const isInitialStart = action.startsWith("Start the couch campaign now.");
+  const kind = isInitialStart ? "opening" : playerName === "Enemies" ? "enemy" : isJoin || isRejoin || isDepart ? "presence" : "action";
+  const featureConfig = { compoundAttacks: compoundAttacksEnabled() };
+  campaign.directionTurnId = turnId;
+  void logCampaignEvent(campaignId, "INFO", "Narration", "Turn started", { turnId, kind,
+    features: { directionModel: "storyteller",
+      compoundAttacks: featureConfig.compoundAttacks } });
+  dmProgress(campaignId, "TURN", `Starting ${kind} turn. Storyteller: ${resolveChatTarget(campaign.selectedChatTargetId).model}. Scene and music direction: storyteller. Combined attacks: ${featureConfig.compoundAttacks ? "on" : "off"}.`);
   campaign.dmStatus = isInitialStart
     ? "Preparing the initial scenario..."
     : (isJoin
@@ -470,6 +507,10 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       { role: "system", content: turnChecklistPrompt },
       { role: "user", name: playerName, content: action }
     ];
+    if (campaign.ttsEnabled !== false && ttsApiConfig().apiKey) messages.splice(3, 0, { role: "system", content: "Voice casting: for the narrator and each character first speaking, optionally put voiceId on that story beat. Choose a suitable catalog voice or voiceId none for ANY character whose intended voice cannot be represented. Omission leaves uncast dialogue silent; never force the nearest voice or invent acoustic traits from IDs. Catalog style labels are coarse hints, not proof of accent, texture, age or personality. Voices may be shared if they genuinely fit. Use voiceDelivery natural by default, or robotic only for an established mechanical delivery. A robot may speak naturally or remain text-only. Fit the established character, not assumptions from a name. Keep each speaker consistent; never override a manual assignment. Put dialogue in separate beats using that character name, and use NARRATOR for prose. Always narrate actions and descriptions with the narrator voice. A named character heading does not make their physical actions dialogue. For a mixed beat supply speechParts with narrator/character roles covering all words exactly in order. Actual character speech uses their voice. Only cast introduced speaking characters, never a future character. Delivery instructions supported: " + ttsApiConfig().supportsInstructions + ". If false, voiceDelivery cannot change the audio; choose none for a speaker requiring an unavailable delivery (including mechanical speech) instead of pretending the voice fits. Available API voices: " + JSON.stringify(voiceCatalog()) + ". Narrator: " + narratorVoice(campaign) + ". Existing character assignments: " + JSON.stringify(campaign.ttsCharacterVoices || {}) });
+    if (featureConfig.compoundAttacks && !(campaign.campaignType === "dnd" && campaign.rulesMode === "full")) {
+      messages.splice(3, 0, { role: "system", content: "For an established simple same-zone rules-light attack without reactions, costs or special effects, prefer resolve_attack over separate hit/damage/state calls. It applies the real hit, damage, and HP already: READ its result, then narrate it without rolling or subtracting damage again. The ordinary roll_dice/damage instructions apply only when using individual tools. Preserve the resolved HP in final updates. Use a stable strikeId for each declared strike and reuse it on retries; never invent another strike to retry a miss. For novel mechanics use the normal tools." });
+    }
 
     let finalMessage: AquaMessage | null = null;
     // Populated when the model ends its turn via the narrate_turn tool (the
@@ -483,6 +524,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // the post-turn stage-director pass double-checks mood/combat for it.
     let modelSetAmbience = false;
     let modelTouchedCombat = false;
+    const resolvedAttackTargets = new Set<string>();
 
     // Interactive fetch: fail fast, and surface each retry to the TV so a slow
     // request reads as "retrying (2/3)" instead of a silent multi-minute hang.
@@ -493,6 +535,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     const interactiveFetch: AquaFetchOptions = {
       ...INTERACTIVE_FETCH,
       onRetry: ({ attempt, retries, status, error }) => {
+        dmProgress(campaignId, "NARRATION", `Connection retry ${attempt}/${retries}${status ? ` (HTTP ${status})` : ""}.`);
         void writeDmStatus(campaignId, `The connection wavers… retrying (${attempt}/${retries})`);
         void logCampaignEvent(campaignId, "WARN", "Narration", "Provider retry", {
           attempt,
@@ -513,10 +556,11 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     for (let step = 0; step < maxSteps; step += 1) {
       await logCampaignDebug(campaignId, `[AI Step ${step + 1}] Requesting completion on ${selectedChatTargetId || DEFAULT_CHAT_TARGET_ID} (${narrationModel})...`);
       serverLog("DM AI Step", `Step ${step + 1}/${maxSteps}: Requesting completion...`);
+      dmProgress(campaignId, "NARRATION", `Step ${step + 1}/${maxSteps}: waiting for ${narrationModel}.`);
       const stepStartedAt = Date.now();
       let response: ChatCompletionResponse;
       try {
-        response = await complete(messages, "auto", [...toolsForTurn({ musicTheme: themeChosen ? "set" : undefined }), narrateTurnTool], interactiveFetch, selectedChatTargetId);
+        response = await timed("model", () => complete(messages, "auto", [...toolsForTurn({ musicTheme: themeChosen ? "set" : undefined, fullRules: campaign.campaignType === "dnd" && campaign.rulesMode === "full" }), narrateTurnTool], interactiveFetch, selectedChatTargetId));
       } catch (err) {
         // Narration provider failed all retries on the selected target. Log
         // durably with classification so the host can see why and switch.
@@ -540,15 +584,19 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       await logCampaignDebug(campaignId, `[AI Step ${step + 1}] Received response: ${JSON.stringify(message)}`);
 
       const toolCalls = normalizeToolCalls(message);
+      dmProgress(campaignId, "NARRATION", `Step ${step + 1} answered in ${seconds(Date.now() - stepStartedAt)}: ${toolCalls.map(call => call.function.name).join(", ") || "final text"}.`);
       serverLog("DM AI Step", `Step ${step + 1}/${maxSteps}: Received response. Tool calls found: ${toolCalls.length}`);
       // One durable line per step naming the target and model that answered.
       // Without it debug.log could not tell you which provider narrated a
       // SUCCESSFUL turn — only the failures identified themselves.
       void logCampaignEvent(campaignId, "INFO", "Narration", "Provider responded", {
+        turnId,
         step: step + 1,
         target: selectedChatTargetId || DEFAULT_CHAT_TARGET_ID,
         model: narrationModel,
         durationMs: Date.now() - stepStartedAt,
+        inputChars: JSON.stringify(messages).length,
+        usage: response.usage,
         toolCalls: toolCalls.length,
         tools: toolCalls.map((call) => call.function.name).slice(0, 8)
       });
@@ -587,6 +635,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
               : JSON.stringify({ ok: true })
           });
           await logCampaignDebug(campaignId, `[Tool Call] narrate_turn (turn terminator)${parseError ? ` — argument parse FAILED: ${parseError}` : ""}`);
+          dmProgress(campaignId, "TOOL RESULT", parseError ? "narrate_turn: invalid payload; requesting correction." : "narrate_turn: accepted final story.");
+          dmProgress(campaignId, "NARRATION", parseError ? "Narration needs correction; requesting a valid turn payload." : "Final story received; applying turn results.");
           continue;
         }
         // Update dmStatus before executing tool
@@ -599,7 +649,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
 
         const isPlayerSyncFlow = originalStatus.toLowerCase().includes("integrating") || originalStatus.toLowerCase().includes("reintegrating") || originalStatus.toLowerCase().includes("lost thread");
 
-        if (call.function.name === "roll_dice") {
+        if (call.function.name === "resolve_attack") {
+          toolStatus = "Resolving attack: hit check, damage on hit, then HP...";
+        } else if (call.function.name === "roll_dice") {
           toolStatus = "Rolling the 20-sided die...";
         } else if (call.function.name === "set_theme") {
           toolStatus = "Choosing the campaign's score...";
@@ -688,13 +740,26 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
             : (call.function.arguments as Record<string, unknown>) || {};
           if (!toolArgs || typeof toolArgs !== "object" || Array.isArray(toolArgs)) throw new Error("Expected a JSON object");
         } catch {
+          dmProgress(campaignId, "TOOL RESULT", `${call.function.name}: invalid arguments; no action taken.`);
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ error: "Arguments must be a valid JSON object. No action was taken; correct the arguments before retrying." }) });
           continue;
         }
-        const result = await runTool(campaignId, call.function.name, toolArgs);
+        dmProgress(campaignId, call.function.name === "roll_dice" || call.function.name === "resolve_attack" ? "DICE" : "TOOLS", call.function.name === "roll_dice" ? "Rolling dice on the server." : toolStatus || `Running ${call.function.name}.`);
+        const toolStartedAt = Date.now();
+        dmProgress(campaignId, "TOOL CALL", `Running ${call.function.name}.`);
+        const result = await timed("tools", () => runTool(campaignId, call.function.name, toolArgs,
+          { actionKey: options.actionId || turnId, enemyPhase: playerName === "Enemies" }));
+        if (result && (result as { error?: unknown }).error) dmProgress(campaignId, "TOOLS", `${call.function.name} could not run; returning the problem to the storyteller.`);
+        else if (call.function.name === "resolve_attack") {
+          const attack = result as { hit?: boolean; appliedDamage?: number; hpAfter?: number; deduplicated?: boolean };
+          dmProgress(campaignId, "DICE", attack.deduplicated ? "Reusing the resolved strike; no extra roll or damage." : `Attack ${attack.hit ? "hit" : "missed"}; damage=${attack.appliedDamage}, target HP=${attack.hpAfter}.`);
+        }
+        if (call.function.name === "resolve_attack" && result && !(result as { error?: string }).error &&
+          typeof (result as { targetId?: unknown }).targetId === "string") resolvedAttackTargets.add((result as { targetId: string }).targetId);
         if (call.function.name === "set_theme" && result && !(result as any).error) themeChosen = true;
         if (call.function.name === "set_ambience" && result && !(result as any).error) modelSetAmbience = true;
         if ((call.function.name === "start_combat" || call.function.name === "end_combat" || call.function.name === "end_campaign") && result && !(result as any).error) modelTouchedCombat = true;
+        dmProgress(campaignId, "TOOL RESULT", `${call.function.name}: ${result && (result as { error?: unknown }).error ? "failed" : "completed"} in ${seconds(Date.now() - toolStartedAt)}.`);
         const resultText = JSON.stringify(result);
         await logCampaignDebug(campaignId, `[Tool Result] ${call.function.name} returned: ${resultText}`);
         serverLog("DM Tool Result", `Tool '${call.function.name}' returned: ${resultText.slice(0, 160)}${resultText.length > 160 ? "..." : ""}`);
@@ -827,6 +892,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     content = JSON.stringify(parsedJson);
 
     const latestCampaign = await getCampaign(campaignId);
+    const resolvedHp = new Map([...latestCampaign.players, ...latestCampaign.storyCharacters]
+      .filter(entity => resolvedAttackTargets.has(entity.id))
+      .map(entity => [entity.id, entity.stats?.find(stat => stat.name.toUpperCase() === "HP")?.value]));
     // True only for this campaign's very first DM response — used to gate the
     // one-time "AI invents a title for a surprise campaign" behavior below.
     const isOpeningTurn = !latestCampaign.messages.some((m) => m.role === "assistant");
@@ -856,6 +924,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
           const pushed = safePushDisplayEvent(latestCampaign, {
             ...classifyStoryBeat(latestCampaign, speaker),
             content: contentText,
+            speechParts: item.speechParts || (item.delivery === "spoken" ? [{ role: "character", speaker, text: contentText.replace(/[*`]/g, "") }] : undefined),
             itemUsed: itemUsed,
             abilityUsed: abilityUsed,
             effect: normalizeBeatEffect(item.effect)
@@ -1039,39 +1108,37 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       }
     }
 
+    const direction = normalizeDirection(parsedJson?.direction, latestCampaign);
+    if (direction.sceneDescription) latestCampaign.sceneDescription = direction.sceneDescription;
+    else if (latestCampaign.currentScene !== preTurnScene) latestCampaign.sceneDescription = undefined;
+    reconcileBackdropRequest(latestCampaign, turnId);
+    if (direction.music) {
+      latestCampaign.ambience = { ...latestCampaign.ambience, mood: direction.music.mood,
+        intensity: direction.music.intensity ?? latestCampaign.ambience?.intensity ?? 0.6, updatedAt: new Date().toISOString() };
+      if (direction.music.changeTrack) latestCampaign.musicCueId = turnId;
+      modelSetAmbience = true;
+    }
+    applyAutomaticVoices(latestCampaign, parsedJson?.story || []);
+
+    // A resolved strike already changed HP. A final narrator patch may repeat
+    // that damage; preserve the tool's authoritative value rather than apply twice.
+    for (const entity of [...latestCampaign.players, ...latestCampaign.storyCharacters]) {
+      const value = resolvedHp.get(entity.id);
+      const hp = entity.stats?.find(stat => stat.name.toUpperCase() === "HP");
+      if (value === undefined || !hp) continue;
+      hp.value = value;
+      if (value === 0) {
+        entity.canAct = false;
+        entity.conditions = [...new Set([...(entity.conditions || []), "downed"])];
+      }
+    }
+
     // Backdrop guarantee: the small RP model paints the opening scene then
     // forgets the backdrop exists (in playtesting it changed ambience 27× but
     // the image 0× across 46 turns). So we reconcile server-side — if the scene
     // has moved materially and the DM didn't repaint this turn, reuse a fitting
     // past background or paint a fresh one. Non-fatal on failure.
     if (latestCampaign.status === "active") {
-      const reconcileBackdrop = async () => {
-        try {
-          const scene = (latestCampaign.currentScene || "").trim();
-          const modelChangedBackdrop = latestCampaign.currentImageUrl !== preTurnImageUrl;
-          if (scene) {
-            if (modelChangedBackdrop) {
-              latestCampaign.backdropScene = scene; // the DM handled it this turn
-            } else if (
-              !latestCampaign.backdropScene ||
-              sceneSimilarity(scene, latestCampaign.backdropScene) < 0.75 ||
-              // Also reconcile when the situation summary has clearly moved on,
-              // even if the short scene label reads similar — keeps the backdrop
-              // from going stale across a long beat in one location.
-              sceneSimilarity(`${scene} ${latestCampaign.overview || ""}`, latestCampaign.backdropScene) < 0.6
-            ) {
-              const decision = await chooseBackdrop(latestCampaign, false);
-              await applyBackdropDecision(latestCampaign, decision, scene, false);
-            }
-          }
-        } catch (err) {
-          serverError("Backdrop", "Scene-director reconcile failed (non-fatal)", err);
-          void logCampaignEvent(campaignId, "ERROR", "Image", "Scene-director reconcile failed", {
-            error: err instanceof Error ? err.message : String(err),
-            errorName: err instanceof Error ? err.name : undefined
-          });
-        }
-      };
 
       // The correction passes below are corrective, not prescriptive: each one
       // no-ops when the model already did its job this turn (repainted, set the
@@ -1084,7 +1151,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       // stage itself this turn, a narrowly-scoped follow-up call reviews the
       // fresh beats and corrects mood/combat state. Non-fatal on failure.
       try {
-        await reconcileStageDirection(latestCampaign, turnBeats, { modelSetAmbience, modelTouchedCombat });
+        await timed("stage", () => reconcileStageDirection(latestCampaign, turnBeats, { modelSetAmbience, modelTouchedCombat, combat: direction.combat }));
       } catch (err) {
         serverError("StageDirector", "Stage-direction reconcile failed (non-fatal)", err);
         void logCampaignEvent(campaignId, "ERROR", "Narration", "Stage-direction reconcile failed", {
@@ -1113,11 +1180,12 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // the voice, builds the batch SYNCHRONOUSLY (so latestCampaign.ttsBatchId
     // is set before the save below lets polling clients see it), and only the
     // actual audio generation runs in the background. Best-effort, never throws.
-    await startTtsForTurn(latestCampaign, turnBeats);
+    if (latestCampaign.ttsEnabled !== false) dmProgress(campaignId, "VOICE", "Preparing voice clips; speech audio is generated in the background.");
+    await timed("ttsPreparation", () => startTtsForTurn(latestCampaign, turnBeats));
 
     finishCampaignDraft(campaignId);
     await saveCampaign(latestCampaign);
-    queuePostTurnMaintenance(latestCampaign, preTurnImageUrl);
+    queuePostTurnMaintenance(latestCampaign, preTurnImageUrl, direction);
 
     // TPK backstop (feedback: "once the party dies the AI is reluctant to call
     // end_campaign"). When the whole party is down and the DM left the saga
@@ -1136,7 +1204,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
         return await runDungeonMaster(
           campaignId,
           "Game Master",
-          "The ENTIRE party is down — every player is at 0 HP or dead/dying/unconscious/incapacitated. This is a total party kill: the saga cannot continue and the table is frozen with no one able to act. Call end_campaign NOW (kind 'defeat', or 'bittersweet'/'escape' only if the fiction genuinely supports it) with a fitting title, a 1-3 sentence epilogue, 3-6 highlights, a per-player cast line for each fallen hero, and 3-6 stats. Then narrate a short final epilogue with empty playerActions and offer no further choices.",
+          "The ENTIRE party is down — every player is at 0 HP or dead/dying/unconscious/incapacitated. This is a total party kill: the saga cannot continue and the table is frozen with no one able to act. Call end_campaign NOW (kind 'defeat', or 'bittersweet'/'escape' only if the fiction genuinely supports it) with a fitting title, a 1-3 sentence epilogue, worldFate, a legacy grounded in what their choices changed, an epitaph, and a cast credit with playerId, deed and fate for each fallen hero. Omit any unsupported deeds or statistics. Then narrate a short final epilogue with empty playerActions and offer no further choices.",
           { hiddenUserMessage: true, isAutoEnding: true }
         );
       } catch (autoErr) {
@@ -1145,7 +1213,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     }
 
     serverLog("DM END", `DM finished successfully for campaign: ${campaignId}`);
+    dmProgress(campaignId, "TURN", `Ready in ${seconds(Date.now() - turnStartedAt)} — model ${seconds(phaseMs.model || 0)}, tools ${seconds(phaseMs.tools || 0)}, stage ${seconds(phaseMs.stage || 0)}, voice preparation ${seconds(phaseMs.ttsPreparation || 0)}. Background images/voice audio may still be running.`);
     void logCampaignEvent(campaignId, "INFO", "Narration", "Turn completed", {
+      turnId, kind, phaseMs,
       target: selectedChatTargetId || DEFAULT_CHAT_TARGET_ID,
       model: resolveChatTarget(selectedChatTargetId).model,
       durationMs: Date.now() - turnStartedAt,
@@ -1154,6 +1224,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     });
     return { campaign: latestCampaign, toolEvents };
   } catch (error) {
+    dmProgress(campaignId, "TURN", `Turn failed after ${seconds(Date.now() - turnStartedAt)}; recovery details are in the campaign log.`);
     serverError("Dungeon Master", `DM failed with error for campaign: ${campaignId}`, error);
     const errorMsg = error instanceof Error ? error.stack : String(error);
     await logCampaignDebug(campaignId, `[ERROR] Dungeon Master error: ${errorMsg}`);
@@ -1161,6 +1232,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     const failureCode = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : undefined;
     const failureStep = typeof (error as { dmStep?: unknown })?.dmStep === "number" ? (error as { dmStep: number }).dmStep : undefined;
     void logCampaignEvent(campaignId, "ERROR", "Narration", "Turn failed", {
+      turnId, kind, phaseMs,
       target: campaign.selectedChatTargetId || DEFAULT_CHAT_TARGET_ID,
       step: failureStep,
       status: failureStatus,
@@ -1202,7 +1274,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       serverError("Dungeon Master", "Failed to clear dmStatus on error", dbErr);
     }
     // A failed turn leaves no spoken beats behind — drop any clips the
-    // sidecar may have queued for this campaign so stale audio never plays.
+    // speech API may have queued for this campaign so stale audio never plays.
     try {
       releaseCampaign(campaignId);
     } catch {
@@ -1213,148 +1285,34 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
 }
 
 /**
- * Deterministic delivery-hint heuristic for a spoken line: excited or punchy
- * lines get a higher exaggeration (up to 1.0), everything else sits at 0.5.
- * cfgWeight is a constant 0.5 for all clips.
- */
-function ttsDeliveryHints(text: string): { exaggeration: number; cfgWeight: number } {
-  const exclamations = (text.match(/!/g) || []).length;
-  const sentences = text.split(/[.!?…]+/).map((s) => s.trim()).filter(Boolean);
-  const avgSentenceLength = sentences.length ? text.length / sentences.length : text.length;
-  const words = text.split(/\s+/).filter(Boolean);
-  const allCapsWords = words.filter((w) => w.length >= 3 && /^[^a-z]*[A-Z][^a-z]*$/.test(w) && /[A-Z]/.test(w)).length;
-  const excited = exclamations > 0 || allCapsWords > 0 || avgSentenceLength < 40;
-  return { exaggeration: excited ? 1.0 : 0.5, cfgWeight: 0.5 };
-}
-
-/** Strip inline TV emphasis markers (*…* and `…`) so the TTS reads plain text. */
-function ttsPlainText(text: string): string {
-  return text.replace(/\*+/g, "").replace(/`+/g, "").replace(/[ \t]{2,}/g, " ").trim();
-}
-
-/**
- * Let the configured fast model simplify delivery for speech synthesis without
- * changing plot, names, or speaker intent. This is deliberately best-effort:
- * malformed output, unavailable fast models, and timeouts all retain the
- * deterministic plain-text version of each line.
- */
-async function prepareTtsChunks(chunks: Array<{ id: string; text: string }>): Promise<Array<{ id: string; text: string }>> {
-  if (!aquaConfig().fastModel || !chunks.length) return chunks;
-  const { model, options } = fastModelTarget();
-  const fallback = new Map(chunks.map((chunk) => [chunk.id, chunk.text]));
-  try {
-    const response = (await aquaFetch("/chat/completions", {
-      method: "POST",
-      body: JSON.stringify({
-        model,
-        messages: [
-          {
-            role: "system",
-            content: "Rewrite RPG narration for a single TTS voice. Return JSON only: {\"lines\":[{\"id\":string,\"text\":string}]}. Preserve every id exactly. Keep names, facts, dialogue meaning, tense, and mood. Remove markdown and stage directions. Use short natural sentences and punctuation for clear delivery. Do not add or omit content."
-          },
-          { role: "user", content: JSON.stringify({ lines: chunks }) }
-        ],
-        response_format: { type: "json_object" }
-      })
-    }, {
-      ...options,
-      retries: 1,
-      timeoutMs: Math.max(3000, Number(process.env.TTS_PREP_TIMEOUT_MS) || 8000)
-    })) as ChatCompletionResponse;
-    const content = response.choices?.[0]?.message?.content || response.message?.content;
-    const parsed = typeof content === "string" ? JSON.parse(content) : null;
-    if (!Array.isArray(parsed?.lines)) throw new Error("Fast model returned no TTS line list");
-    const rewritten = new Map<string, string>();
-    for (const line of parsed.lines) {
-      const id = typeof line?.id === "string" ? line.id : "";
-      const text = typeof line?.text === "string" ? ttsPlainText(line.text) : "";
-      if (fallback.has(id) && text && text.length <= fallback.get(id)!.length * 2) rewritten.set(id, text);
-    }
-    if (rewritten.size !== chunks.length) throw new Error("Fast model returned an incomplete TTS line list");
-    return chunks.map((chunk) => ({ ...chunk, text: rewritten.get(chunk.id) || chunk.text }));
-  } catch (err) {
-    serverError("TTS", "Fast-model speech preparation failed; using deterministic text", err);
-    return chunks;
-  }
-}
-
-/**
  * Turn-scoped TTS batch kickoff. Filters this turn's beats down to the spoken
- * lines (narration + NPC/narrator dialogue, never player lines), resolves the
+ * lines (narration and explicitly spoken character/acting dialogue), resolves the
  * campaign voice, and creates a fresh in-memory clip batch — releasing any
  * batch from a previous turn first. The batch id lands on the campaign BEFORE
  * the caller saves it, so polling clients can start pulling clips immediately;
  * audio generation itself continues in the background.
  *
  * Best-effort by contract: wrapped in try/catch, logs via serverError +
- * logCampaignEvent, and NEVER throws — a dead sidecar must never break a turn.
+ * logCampaignEvent, and NEVER throws — an unavailable speech API must never break a turn.
  */
 async function startTtsForTurn(
   campaign: Campaign,
   turnBeats: Array<{ speaker?: string; content?: string; event: DisplayEvent }>
 ): Promise<void> {
   try {
-    if (campaign.ttsEnabled === false) return;
-
-    // Speakers that belong at the table, not in the narrator's voice: player
-    // character/display names are excluded; everyone else (NARRATOR, NPCs and
-    // other story characters) is speakable.
-    const playerNames = new Set(
-      campaign.players
-        .flatMap((p) => [p.characterName, p.name])
-        .filter((n): n is string => !!n && !!n.trim())
-        .map((n) => n.trim().toLowerCase())
-    );
-    const storyNames = new Set(
-      campaign.storyCharacters
-        .map((c) => c.name)
-        .filter((n): n is string => !!n && !!n.trim())
-        .map((n) => n.trim().toLowerCase())
-    );
-
-    // Expand each event exactly the way the TV will perform it, then keep only
-    // narration/dialogue beats spoken by the narrator or a story character.
-    const chunks: Array<{ id: string; text: string }> = [];
-    for (const beat of turnBeats) {
-      for (const expanded of expandDisplayEvent(beat.event)) {
-        if (expanded.type !== "narration" && expanded.type !== "dialogue") continue;
-        const speaker = (expanded.speaker || "").trim();
-        const lower = speaker.toLowerCase();
-        if (playerNames.has(lower)) continue;
-        const isNarrator = !speaker || lower === "narrator";
-        if (!isNarrator && !storyNames.has(lower)) continue;
-        const text = ttsPlainText(expanded.content || "");
-        if (text) chunks.push({ id: expanded.id, text });
-      }
-    }
-    if (!chunks.length) return;
-
-    // Voice: the campaign's chosen voice when it still resolves, otherwise the
-    // first discovered voice. No voices on disk → nothing to synthesize.
-    let voiceId: string | undefined;
-    const availableVoices = await sidecarVoiceIds(campaign.ttsServerHost, campaign.ttsServerPort);
-    if (campaign.ttsVoiceId && availableVoices.includes(campaign.ttsVoiceId)) voiceId = campaign.ttsVoiceId;
-    if (!voiceId) voiceId = availableVoices[0];
-    if (!voiceId) return;
-
-    const preparedChunks = await prepareTtsChunks(chunks);
-    const clips = preparedChunks.map(({ id, text }) => ({ id, text, voiceId, ...ttsDeliveryHints(text) }));
-
-    // One live batch per campaign: drop last turn's clips before queuing these.
+    if (campaign.ttsEnabled === false || !ttsApiConfig().apiKey) return;
+    const available = await speechVoiceIds();
+    if (!available.length) return;
+    const clips = planSpeechClips(campaign, turnBeats.map(beat => beat.event));
     releaseCampaign(campaign.id);
-    const summary = createBatch(campaign.id, clips, campaign.ttsServerHost, campaign.ttsServerPort);
+    if (!clips.length) { campaign.ttsBatchId = undefined; dmProgress(campaign.id, "VOICE", "No voiced lines this turn; keeping dialogue as subtitles."); return; }
+    const summary = createBatch(campaign.id, clips);
     campaign.ttsBatchId = summary.batchId;
-    void logCampaignEvent(campaign.id, "INFO", "TTS", "Turn TTS batch queued", {
-      batchId: summary.batchId,
-      clipCount: clips.length,
-      voiceId
-    });
+    const voices = [...new Set(clips.flatMap(c => c.segments?.map(p => p.voiceId) || [c.voiceId]))];
+    dmProgress(campaign.id, "VOICE", "Queued " + clips.length + " speech clips across " + voices.length + " API voices.");
+    void logCampaignEvent(campaign.id, "INFO", "TTS", "Turn TTS batch queued", { batchId: summary.batchId, clipCount: clips.length, voices });
   } catch (err) {
-    serverError("TTS", "Turn TTS batch creation failed (non-fatal)", err);
-    void logCampaignEvent(campaign.id, "ERROR", "TTS", "Turn TTS batch creation failed", {
-      error: err instanceof Error ? err.message : String(err),
-      errorName: err instanceof Error ? err.name : undefined
-    });
+    serverError("TTS", "API speech batch preparation failed (non-fatal)", err);
   }
 }
 
@@ -1362,7 +1320,8 @@ function cloneCampaign(campaign: Campaign): Campaign {
   return JSON.parse(JSON.stringify(campaign)) as Campaign;
 }
 
-function queuePostTurnMaintenance(campaign: Campaign, preTurnImageUrl?: string) {
+function queuePostTurnMaintenance(campaign: Campaign, preTurnImageUrl?: string, direction: TurnDirection = {}) {
+  const queuedBackdropState = { imageUrl: campaign.currentImageUrl, locationId: campaign.focusedLocationId, messageId: campaign.messages.at(-1)?.id };
   const backdropSnapshot = cloneCampaign(campaign);
   const portraitSnapshot = cloneCampaign(campaign);
   const housekeepingSnapshot = cloneCampaign(campaign);
@@ -1371,31 +1330,30 @@ function queuePostTurnMaintenance(campaign: Campaign, preTurnImageUrl?: string) 
     campaign.status === "active" ? (async () => {
       try {
         const scene = (backdropSnapshot.currentScene || "").trim();
+        if (!scene) return;
+        const pending = backdropSnapshot.backdropRequest;
+        if (pending?.status === "pending" && pending.scene === scene && pending.locationId === backdropSnapshot.focusedLocationId && isSceneImagePending(campaign.id)) return;
         const modelChangedBackdrop = backdropSnapshot.currentImageUrl !== preTurnImageUrl;
-        if (!scene || modelChangedBackdrop) return;
-        const stale = !backdropSnapshot.backdropScene ||
-          sceneSimilarity(scene, backdropSnapshot.backdropScene) < 0.75 ||
-          sceneSimilarity(`${scene} ${backdropSnapshot.overview || ""}`, backdropSnapshot.backdropScene) < 0.6;
-        if (!stale) return;
-        const beforeImageIds = new Set((backdropSnapshot.images || []).map((image) => image.id));
-        const decision = await chooseBackdrop(backdropSnapshot, false);
-        await applyBackdropDecision(backdropSnapshot, decision, scene, false);
+        if (modelChangedBackdrop && !direction.backdrop) return;
+        const review = backdropSnapshot.backdropReview;
+        const alreadyReviewed = review?.scene === scene && review.description === (backdropSnapshot.sceneDescription || "") &&
+          review.imageUrl === backdropSnapshot.currentImageUrl && review.locationId === backdropSnapshot.focusedLocationId;
+        if (!direction.backdrop && alreadyReviewed && pending?.status !== "failed") return;
+        const decision = direction.backdrop || await chooseBackdrop(backdropSnapshot, false);
         const release = await getCampaignLock(campaign.id).acquire();
         try {
           const fresh = await getCampaign(campaign.id);
-          if (fresh.status !== "active" || fresh.currentScene !== scene) return;
-          const additions = (backdropSnapshot.images || []).filter((image) => !beforeImageIds.has(image.id));
-          for (const image of additions) {
-            if (!fresh.images.some((existing) => existing.id === image.id)) fresh.images.push(image);
+          if (fresh.status !== "active" || fresh.currentScene !== scene ||
+            fresh.focusedLocationId !== queuedBackdropState.locationId ||
+            fresh.currentImageUrl !== queuedBackdropState.imageUrl ||
+            fresh.messages.at(-1)?.id !== queuedBackdropState.messageId ||
+            fresh.backdropRequest?.id !== backdropSnapshot.backdropRequest?.id) {
+            void logCampaignEvent(campaign.id, "INFO", "Image", "Backdrop review discarded", { reason: "newer_scene_or_request" });
+            return;
           }
-          const changed = fresh.currentImageUrl !== backdropSnapshot.currentImageUrl;
-          fresh.currentImageUrl = backdropSnapshot.currentImageUrl;
-          fresh.backdropScene = backdropSnapshot.backdropScene;
-          if (changed) safePushDisplayEvent(fresh, { type: "scene", speaker: "Scene", content: "The TV scene background shifts." });
+          await applyBackdropDecision(fresh, decision, scene, false);
           await saveCampaign(fresh);
-        } finally {
-          release();
-        }
+        } finally { release(); }
       } catch (err) {
         serverError("Backdrop", "Background reconcile failed and was skipped (non-fatal)", err);
         void logCampaignEvent(campaign.id, "ERROR", "Image", "Detached backdrop reconcile failed", {
@@ -1406,6 +1364,7 @@ function queuePostTurnMaintenance(campaign: Campaign, preTurnImageUrl?: string) 
     })() : Promise.resolve(),
     campaign.status === "active" ? (async () => {
       try {
+        queueMissingPlayerPortraits(portraitSnapshot);
         const beforePortraitIds = new Set((portraitSnapshot.portraits || []).map((portrait) => portrait.id));
         await reconcileNpcPortraits(portraitSnapshot);
         const additions = (portraitSnapshot.portraits || []).filter((portrait) => !beforePortraitIds.has(portrait.id));
@@ -1614,6 +1573,7 @@ export async function advanceCombatAndRunEnemies(campaignId: string, locationId?
   }
   reconcilePresence(campaign); // drop disconnected players from initiative
   let active = advanceCombat(campaign, loc);
+  dmProgress(campaignId, "INITIATIVE", active === ENEMY_SLOT ? "Player phase finished; enemies act next." : active ? "Advancing to the next eligible player." : "Combat has ended.");
   campaign.focusedLocationId = loc.id;
   syncFocusedMirror(campaign);
   await saveCampaign(campaign);
@@ -1621,6 +1581,7 @@ export async function advanceCombatAndRunEnemies(campaignId: string, locationId?
   let guard = 0;
   let ranEnemyPhase = false;
   while (active === ENEMY_SLOT && guard++ < 4) {
+    dmProgress(campaignId, "ENEMIES", `Resolving the enemies' phase at ${loc.name}; waiting for their actions and narration.`);
     ranEnemyPhase = true;
     await runDungeonMaster(
       campaignId,
@@ -1632,6 +1593,7 @@ export async function advanceCombatAndRunEnemies(campaignId: string, locationId?
     loc = campaign.locations!.find((l) => l.id === locId);
     if (!loc || loc.turnState?.mode !== "combat") break;
     active = advanceCombat(campaign, loc);
+    dmProgress(campaignId, "INITIATIVE", active === ENEMY_SLOT ? "No player is currently able to act; checking the next phase." : "Enemy phase finished; returning control to the players.");
     campaign.focusedLocationId = loc.id;
     syncFocusedMirror(campaign);
     await saveCampaign(campaign);
@@ -1809,7 +1771,7 @@ const DIRECTABLE_MOODS: AmbienceMood[] = ["calm", "tense", "adrenaline", "battle
 async function reconcileStageDirection(
   campaign: Campaign,
   turnBeats: Array<{ speaker?: string; content?: string }>,
-  opts: { modelSetAmbience: boolean; modelTouchedCombat: boolean }
+  opts: { modelSetAmbience: boolean; modelTouchedCombat: boolean; combat?: "keep" | "start" | "end" }
 ): Promise<void> {
   if (campaign.status !== "active") return;
   if (opts.modelSetAmbience && opts.modelTouchedCombat) return;
@@ -1853,30 +1815,36 @@ async function reconcileStageDirection(
 
   const beatText = turnBeats.slice(-10).map((b) => `${b.speaker || "NARRATOR"}: ${b.content || ""}`).join("\n");
   const user = [
+    `Current location: ${loc.name}`,
     `Mood currently playing: ${campaign.ambience ? `${campaign.ambience.mood} (intensity ${campaign.ambience.intensity})` : "none yet (calm default)"}`,
     `Turn mode: ${mode}${mode === "combat" ? ` (round ${loc.turnState?.round || 1})` : ""}`,
-    `Everything alive with HP in this scene (allies, neutrals and environmental targets included — this is NOT a list of enemies): ${combatants.length ? combatants.map((c) => c.name).join(", ") : "none tracked"}`,
+    `Everything alive with HP in this scene (allies, neutrals and environmental targets included — this is NOT a list of enemies): ${JSON.stringify(combatants.map(c => ({ id: c.id, name: c.name, status: c.status, conditions: c.conditions, canAct: c.canAct, zoneId: c.zoneId })))}`,
     `Story beats that just played:\n${beatText}`
   ].join("\n\n");
 
-  const stageTarget = campaignChatTarget(campaign);
-  const response = (await aquaFetch("/chat/completions", {
-    method: "POST",
-    body: JSON.stringify({
-      model: stageTarget.model,
-      messages: [
-        {
-          role: "system",
-          content: "You are the stage director for a couch RPG TV. Decide whether the mood/music register or the combat mode must change to match what just played on screen. Judge the two INDEPENDENTLY: mood is what the scene sounds like, combat is whether blows are actually being exchanged, and a tense or dreadful scene is very often not a fight. Be decisive about mood — a scene whose register genuinely shifted deserves a new one, do not let one mood drone through an entire act — and conservative about combat: switch it on only when an identified hostile has actually engaged, off only when the fight is plainly over. The NPC list you are given is everything alive with HP in the scene, which includes neutrals, allies, and environmental targets; presence in that list is not hostility. Call direct_stage exactly once."
-        },
-        { role: "user", content: user }
-      ],
-      tools: [tool],
-      tool_choice: singleToolChoice("direct_stage")
-    })
-  }, { ...INTERACTIVE_FETCH, ...stageTarget.options, onRetry: retryLogger(campaign.id, "Narration", "stage-director") })) as ChatCompletionResponse;
-  const message = response.choices?.[0]?.message || response.message;
-  const args = extractToolArgs(message, "direct_stage") as Record<string, unknown> | null;
+  let args: Record<string, unknown> | null = opts.modelSetAmbience && opts.combat ? { mood: "keep", combat: opts.combat } : null;
+  if (!args) {
+    dmProgress(campaign.id, "STAGE", "Reviewing missing mood/combat direction with the storyteller.");
+    const stageTarget = campaignChatTarget(campaign);
+    const response = (await aquaFetch("/chat/completions", {
+      method: "POST",
+      body: JSON.stringify({
+        model: stageTarget.model,
+        messages: [
+          {
+            role: "system",
+            content: "You are the stage director for a couch RPG TV. Decide whether the mood/music register or the combat mode must change to match what just played on screen. Judge the two INDEPENDENTLY: mood is what the scene sounds like, combat is whether blows are actually being exchanged, and a tense or dreadful scene is very often not a fight. Be decisive about mood — a scene whose register genuinely shifted deserves a new one, do not let one mood drone through an entire act — and conservative about combat: switch it on only when an identified hostile has actually engaged, off only when the fight is plainly over. The NPC list you are given is everything alive with HP in the scene, which includes neutrals, allies, and environmental targets; presence in that list is not hostility. Call direct_stage exactly once."
+          },
+          { role: "user", content: user }
+        ],
+        tools: [tool],
+        tool_choice: singleToolChoice("direct_stage")
+      })
+    }, { ...stageTarget.options, retries: 1, timeoutMs: 20000, onRetry: retryLogger(campaign.id, "Narration", "stage-director") })) as ChatCompletionResponse;
+    const message = response.choices?.[0]?.message || response.message;
+    args = extractToolArgs(message, "direct_stage") as Record<string, unknown> | null;
+    if (args && opts.combat) args.combat = opts.combat;
+  }
   if (!args) return;
 
   const mood = String(args.mood || "keep").toLowerCase();
@@ -1910,23 +1878,7 @@ async function reconcileStageDirection(
   syncFocusedMirror(campaign);
 }
 
-type BackdropDecision = { mode: "keep" | "reuse" | "new"; backgroundId?: string; prompt?: string };
-
-/**
- * Word-overlap similarity (Jaccard on 4+ letter tokens) between two scene
- * descriptions. Used as a cheap gate: near-identical scenes (same location,
- * minor rewording) skip the scene-director AI call entirely.
- */
-function sceneSimilarity(a: string, b: string): number {
-  const toks = (s: string) =>
-    new Set(s.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((w) => w.length > 3));
-  const A = toks(a);
-  const B = toks(b);
-  if (!A.size || !B.size) return 0;
-  let inter = 0;
-  for (const w of A) if (B.has(w)) inter += 1;
-  return inter / (A.size + B.size - inter);
-}
+type BackdropDecision = BackdropIntent;
 
 /** Plain-language description of the backdrop currently on the TV. */
 function describeBackdropPrompt(campaign: Campaign): string {
@@ -1945,7 +1897,8 @@ function describeBackdropPrompt(campaign: Campaign): string {
  * When `force` is set (the host tapped Nudge), "keep" is not an option.
  */
 async function chooseBackdrop(campaign: Campaign, force: boolean): Promise<BackdropDecision | null> {
-  const backgrounds = (campaign.images || []).slice(-12).map((img) => ({ id: img.id, depicts: img.prompt }));
+  const backgrounds = (campaign.images || []).slice(-12)
+    .filter(img => typeof img.id === "string" && img.id && img.url && img.url !== campaign.currentImageUrl).map((img) => ({ id: img.id, depicts: img.prompt }));
   const tool = {
     type: "function" as const,
     function: {
@@ -1963,15 +1916,19 @@ async function chooseBackdrop(campaign: Campaign, force: boolean): Promise<Backd
     }
   };
 
-  const system = `You are the TV scene director for a couch RPG. Read the CURRENT scene and the backdrop now showing, then call set_backdrop EXACTLY ONCE.${force ? " The host has asked you to refresh the backdrop, so you MUST change it — reuse a fitting past background or paint a new one." : " Prefer reuse; only paint new when the location is genuinely new; keep only if the current backdrop still depicts this place."}`;
+  const system = `You are the TV scene director for a couch RPG. Read the CURRENT scene and the backdrop now showing, then call set_backdrop EXACTLY ONCE.${force ? " The host has asked you to refresh the backdrop, so you MUST change it — reuse a fitting past background or paint a new one." : " Prefer physically matching reuse. A platform, carriage, lower gallery and deep-works doorway are distinct settings even in one industrial complex. Shared genre, blue lighting or mood does not justify keep. Judge the final physical scene established by the fresh beats. Keep only if the displayed image actually depicts that setting. Do not change artwork for dialogue or plot developments within the same room."}`;
   const user = [
     `Current scene: ${campaign.currentScene}`,
+    `Physical scene: ${campaign.sceneDescription || "Infer from the fresh beats below."}`,
+    `Location: ${JSON.stringify({ id: campaign.focusedLocationId, location: getFocusedLocation(campaign) })}`,
+    `Fresh story beats: ${JSON.stringify(campaign.displayEvents.filter(e => ["narration", "dialogue", "playerAction"].includes(e.type)).slice(-10).map(e => ({ speaker: e.speaker, content: e.content })))}`,
     campaign.ambience ? `Atmosphere: ${campaign.ambience.mood}${campaign.ambience.note ? ` — ${campaign.ambience.note}` : ""}` : "",
     `Backdrop currently on the TV depicts: ${describeBackdropPrompt(campaign)}`,
     `Existing backgrounds you may reuse: ${JSON.stringify(backgrounds)}`
   ].filter(Boolean).join("\n");
 
   const backdropTarget = campaignChatTarget(campaign);
+  dmProgress(campaign.id, "BACKDROP", "Asking the storyteller to match the backdrop to the narrated physical scene.");
   try {
     const response = (await aquaFetch("/chat/completions", {
       method: "POST",
@@ -1983,17 +1940,11 @@ async function chooseBackdrop(campaign: Campaign, force: boolean): Promise<Backd
       })
       // Bounded like every other ancillary call — this had no options at all,
       // so it inherited aquaFetch's 6-attempt default against a dead endpoint.
-    }, { ...INTERACTIVE_FETCH, ...backdropTarget.options, onRetry: retryLogger(campaign.id, "Narration", "scene-director") })) as ChatCompletionResponse;
+    }, { ...backdropTarget.options, retries: 1, timeoutMs: 20000, onRetry: retryLogger(campaign.id, "Narration", "scene-director") })) as ChatCompletionResponse;
     const message = response.choices?.[0]?.message || response.message;
     const args = extractToolArgs(message, "set_backdrop") as Record<string, unknown> | null;
     if (!args) return null;
-    const rawMode = String(args.mode || "");
-    const mode = (["keep", "reuse", "new"] as const).includes(rawMode as any) ? (rawMode as BackdropDecision["mode"]) : (force ? "new" : "keep");
-    return {
-      mode,
-      backgroundId: typeof args.backgroundId === "string" ? args.backgroundId : undefined,
-      prompt: typeof args.prompt === "string" ? args.prompt : undefined
-    };
+    return normalizeDirection({ backdrop: args }, campaign).backdrop || null;
   } catch (err) {
     serverError("Backdrop", "chooseBackdrop tool call failed", err);
     void logCampaignEvent(campaign.id, "ERROR", "Image", "Scene-director call failed", {
@@ -2005,64 +1956,39 @@ async function chooseBackdrop(campaign: Campaign, force: boolean): Promise<Backd
   }
 }
 
-/** Paint a fresh backdrop from a prompt and make it the live TV background. */
-async function paintNewBackdrop(campaign: Campaign, prompt: string) {
-  const startedAt = Date.now();
-  void logCampaignEvent(campaign.id, "INFO", "Image", "Backdrop paint starting", {
-    kind: "scene",
-    target: "backdrop",
-    promptChars: prompt.length
-  });
-  try {
-    const image = await generateImage(prompt, {
-      aspect: "16:9",
-      onRetry: retryLogger(campaign.id, "Image", "backdrop-paint")
-    });
-    const localUrl = await downloadAndSaveImage(campaign.id, image.url, "backgrounds");
-    campaign.images.push({ id: createId("image"), url: localUrl, prompt: image.prompt, createdAt: new Date().toISOString() });
-    campaign.currentImageUrl = localUrl;
-    safePushDisplayEvent(campaign, { type: "scene", speaker: "Scene", content: "The TV scene background shifts." });
-    void logCampaignEvent(campaign.id, "INFO", "Image", "Backdrop painted", {
-      kind: "scene",
-      durationMs: Date.now() - startedAt
-    });
-  } catch (err) {
-    // Rethrown for the caller's own non-fatal handling; logged here because
-    // this is the path that paints the LIVE backdrop and it previously wrote
-    // nothing at all to the campaign's log.
-    void logCampaignEvent(campaign.id, "ERROR", "Image", "Backdrop paint failed", {
-      kind: "scene",
-      durationMs: Date.now() - startedAt,
-      error: err instanceof Error ? err.message : String(err),
-      status: (err as { status?: unknown })?.status,
-      code: (err as { code?: unknown })?.code
-    });
-    throw err;
-  }
-}
-
 /** Apply a scene-director decision to the campaign, recording the scene it now depicts. */
 async function applyBackdropDecision(campaign: Campaign, decision: BackdropDecision | null, scene: string, force: boolean) {
-  const mode = decision?.mode || "keep";
-  let changed = false;
-  if (mode === "reuse" && decision?.backgroundId) {
-    const img = (campaign.images || []).find((i) => i.id === decision.backgroundId);
-    if (img && img.url !== campaign.currentImageUrl) {
+  if (!decision && !force) {
+    campaign.backdropRequest = { id: createId("backdrop"), turnId: campaign.directionTurnId,
+      scene, locationId: campaign.focusedLocationId, description: campaign.sceneDescription,
+      status: "failed", prompt: campaign.sceneDescription || scene, startedAt: new Date().toISOString() };
+    return;
+  }
+  const intent = normalizeDirection({ backdrop: decision }, campaign).backdrop;
+  if (intent?.mode === "reuse") {
+    const img = campaign.images.find(i => i.id === intent.backgroundId)!;
+    if (img.url !== campaign.currentImageUrl) {
       campaign.currentImageUrl = img.url;
+      if (campaign.backdropRequest) campaign.backdropRequest.status = "superseded";
       safePushDisplayEvent(campaign, { type: "scene", speaker: "Scene", content: "The TV scene background shifts." });
-      changed = true;
+      campaign.backdropScene = scene;
+      campaign.backdropReview = { scene, description: campaign.sceneDescription || "", imageUrl: img.url, locationId: campaign.focusedLocationId };
+      void logCampaignEvent(campaign.id, "INFO", "Image", "Backdrop reused", { imageId: img.id, scene });
+      return;
     }
-  } else if (mode === "new" && decision?.prompt) {
-    await paintNewBackdrop(campaign, decision.prompt);
-    changed = true;
   }
-  // Host tapped Nudge (force) but nothing actually changed — the director chose
-  // keep, gave no prompt, or named a background already showing. Repaint from
-  // the scene text so the button always visibly does something.
-  if (force && !changed) {
-    await paintNewBackdrop(campaign, campaign.currentScene || scene);
+  if (intent?.mode === "new" || force) {
+    // Share the image-tool pipeline, including pending-job dedup and stale-result checks.
+    await runTool(campaign.id, "generate_image", { kind: "scene", force, prompt: intent?.prompt || campaign.sceneDescription || campaign.currentScene || scene });
+    campaign.backdropRequest = (await getCampaign(campaign.id)).backdropRequest;
+    return;
   }
-  campaign.backdropScene = scene;
+  if (intent?.mode === "keep" && campaign.currentImageUrl) {
+    if (campaign.backdropRequest?.status === "failed") campaign.backdropRequest.status = "superseded";
+    // A reviewed match is separate from the scene originally painted by the asset.
+    campaign.backdropReview = { scene, description: campaign.sceneDescription || "", imageUrl: campaign.currentImageUrl, locationId: campaign.focusedLocationId };
+    void logCampaignEvent(campaign.id, "INFO", "Image", "Backdrop kept after storyteller review", { scene });
+  }
 }
 
 /**
@@ -2149,8 +2075,9 @@ async function complete(
  * done so the model isn't tempted to re-run them: once the score is chosen,
  * set_theme vanishes (a mid-saga music swap just confuses the table).
  */
-function toolsForTurn(opts: { musicTheme?: string }): typeof toolDefinitions {
+function toolsForTurn(opts: { musicTheme?: string; fullRules?: boolean }): typeof toolDefinitions {
   return toolDefinitions.filter((tool) => {
+    if (tool.function.name === "resolve_attack") return !opts.fullRules && compoundAttacksEnabled();
     if (tool.function.name === "set_theme") return !opts.musicTheme;
     return true;
   });
@@ -2168,7 +2095,7 @@ function atmosphereDirective(): string {
 - The TV shows the backdrop painting with only a light mood atmosphere by default. Only when the scene truly has visible weather or air (rain, a thunderstorm = rain + lightning, snow, fog, ash, embers, drifting motes, sun shafts) pass set_ambience visuals; each call replaces the list, so restate it on every set_ambience while it still applies and omit it once the party leaves.
 - Call set_ambience when the emotional register shifts. Moods: calm, tense, adrenaline (chases, escapes, heists, races against time — excitement without combat), battle (ordinary combat), boss (climactic showdowns against a major villain or endgame threat), mystery, dread, triumph, wonder, somber. Use sparingly — once per real shift, not every turn.
 - EVERY turn, compare this scene's register against the "Current ambience/music playing" line in the context: if they no longer match (a fight broke out, dread gave way to triumph, the chase began), call set_ambience THIS TURN — the music only changes when you do. Do not let one mood drone through an entire act.
-- Use effects selectively: shockwave for an impact, heal for restoration, glitch for disrupted technology, spotlight for a discovery. Quiet roleplay often needs no effect. Place foley (page-turn, quill-write, bell, footsteps) on the beat that earns it; use discovery/quest-complete stingers only for actual milestones.
+- Use effects selectively: shockwave for an impact, heal for restoration, glitch for disrupted technology, spotlight for a discovery. Quiet roleplay often needs no effect. Place foley (page-turn, quill-write, bell, footsteps) on the beat that earns it; use the discovery stinger only for a real find. Some cues come in pairs, so pick the one that fits: alarm in a building or facility, alarm-ship aboard a ship; arrow when someone fires, arrow-flyby for a near miss; ricochet off stone, ricochet-metal off steel; gunshot for a handgun, shotgun for a shotgun; safe-dial for a modern safe, safe-dial-old for an old iron one. Vault doors come in three weights for both opening and closing: vault-open-light and vault-close-light for a small vault or strongroom door, vault-open and vault-close for a bank vault, safe room or bunker, vault-open-heavy and vault-close-heavy for a massive facility or high-security warehouse door. Use sliding-door-heavy when a huge armored door rolls open on rails, like a hangar or secure warehouse, and sliding-door-heavy-close when it shuts.
 - Cinematic effects have two timings: call trigger_effect to fire one or more sound cues IMMEDIATELY, optionally paired with a synchronized visual enhancement; OR attach an \`effect\` to a specific story beat in narrate_turn so its visual lands the instant that line performs on the TV. Layer cues for richer moments and use repeat/delayMs for heartbeats, knocks, alarms, footsteps, gunfire, or multi-hit impacts. Missing cue files safely remain silent.`;
 }
 
@@ -2944,6 +2871,7 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
 
   // Simple tool loop (up to 4 steps)
   let finalMessage: AquaMessage | null = null;
+  let queuedPortraitPrompt: string | undefined;
   for (let step = 0; step < 4; step += 1) {
     const response = await complete(messages, "auto", toolDefinitions.filter((tool) => tool.function.name === "generate_image"), {}, campaign.selectedChatTargetId);
     const message = response.choices?.[0]?.message || response.message;
@@ -2969,6 +2897,7 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
         // All character cards use square portraits.
         toolArgs.kind = "profile";
         toolArgs.playerId = playerId;
+        if (typeof toolArgs.prompt === "string" && toolArgs.prompt.trim()) queuedPortraitPrompt = toolArgs.prompt.trim();
 
         const result = await runTool(campaignId, call.function.name, toolArgs);
         const resultText = JSON.stringify(result);
@@ -3063,6 +2992,7 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
     }
   }
   if (typeof update.portraitPrompt === "string") targetPlayer.portraitPrompt = update.portraitPrompt;
+  else if (queuedPortraitPrompt) targetPlayer.portraitPrompt = queuedPortraitPrompt;
   if (Array.isArray(update.stats)) {
     targetPlayer.stats = mergeStats(targetPlayer.stats, update.stats);
   }
@@ -3072,5 +3002,6 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
   latestCampaign.dmPhase = undefined;
 
   await saveCampaign(latestCampaign);
+  queueMissingPlayerPortraits(latestCampaign, playerId);
   serverLog("PROFILE END", `Successfully finished profile generation for player: ${playerId}`);
 }

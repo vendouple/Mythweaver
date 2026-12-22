@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCampaign, getCampaignLock, getFocusedLocation, listCampaigns, saveCampaign, logCampaignDebug } from "@/lib/campaign/store";
+import { getCampaign, getCampaignLock, getFocusedLocation, listCampaigns, saveCampaign, logCampaignDebug, safePushDisplayEvent } from "@/lib/campaign/store";
 import { createId } from "@/lib/utils/ids";
 import { runDungeonMaster, runProfileGeneration, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError } from "@/lib/aqua/chat";
 
@@ -103,6 +103,7 @@ export async function POST(request: Request) {
       // An explicit rejoin ends the absence: the rejoin turn below weaves them
       // back in, so the presence sweep must not re-run a return weave later.
       player.away = false;
+      safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content: `${player.characterName || player.name} returns to the table.` });
       player.awaySince = undefined;
       player.wovenOut = false;
     }

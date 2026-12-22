@@ -1,14 +1,15 @@
+import { ttsApiConfig } from "@/lib/tts/provider";
+import { voiceCatalog } from "@/lib/tts/casting";
 import { NextResponse } from "next/server";
 import { getCampaign, isHostSessionToken } from "@/lib/campaign/store";
-import { getBatch, getClip, readClip, releaseBatch, releaseCampaign, sidecarHealth, sidecarVoiceIds } from "@/lib/tts/runtime";
-import { isSafeTtsServerHost } from "@/lib/tts/config";
+import { getBatch, getClip, readClip, releaseBatch, releaseCampaign, speechHealth } from "@/lib/tts/runtime";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Ephemeral, turn-scoped TTS clip service (see src/lib/tts/runtime.ts).
  *
- * Voices and sidecar health are public — neither carries campaign state.
+ * Voices and API configuration status are public — neither carries campaign state.
  * Batch summaries and clip audio are gated: the caller must present either
  * the live host session token OR the id of the campaign's party leader.
  * Anything else gets a 403, and audio is never served unauthenticated.
@@ -28,21 +29,10 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const action = url.searchParams.get("action") || "";
 
-  const rawHost = url.searchParams.get("host");
-  const host = rawHost === null ? undefined : rawHost.trim();
-  const rawPort = url.searchParams.get("port");
-  const port = rawPort === null ? undefined : Number(rawPort);
-  if (rawHost !== null && !isSafeTtsServerHost(host)) {
-    return NextResponse.json({ error: "Voice server host must be a local-network IP address" }, { status: 400 });
-  }
-  if (rawPort !== null && (port === undefined || !Number.isInteger(port) || port < 1 || port > 65535)) {
-    return NextResponse.json({ error: "Invalid voice server port" }, { status: 400 });
-  }
-
   if (action === "voices") {
     try {
-      const voices = (await sidecarVoiceIds(host, port)).map((id) => ({ id, fileName: id }));
-      return NextResponse.json({ voices });
+      const voices = voiceCatalog();
+      return NextResponse.json({ voices, supportsInstructions: ttsApiConfig().supportsInstructions });
     } catch {
       return NextResponse.json({ voices: [] });
     }
@@ -50,7 +40,7 @@ export async function GET(request: Request) {
 
   if (action === "health") {
     try {
-      const health = await sidecarHealth(host, port);
+      const health = await speechHealth();
       return NextResponse.json(health as Record<string, unknown>);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -96,6 +86,7 @@ export async function GET(request: Request) {
     });
     if (clip.durationSeconds != null) headers.set("X-Audio-Duration", String(clip.durationSeconds));
     if (clip.sampleRate != null) headers.set("X-Audio-Sample-Rate", String(clip.sampleRate));
+    if (clip.textOnlyHold) headers.set("X-Speech-Partial", "1");
     // Copy into a fresh ArrayBuffer-backed view: the DOM BodyInit typing only
     // accepts Uint8Array<ArrayBuffer>, not Node's Buffer/ArrayBufferLike.
     const body = new Uint8Array(clip.buffer.byteLength);

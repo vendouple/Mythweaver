@@ -61,6 +61,8 @@ export function buildCampaignContext(campaign: Campaign) {
     `Player-controlled characters that you must not speak or decide for: ${JSON.stringify(playerState.map((player) => player.characterName || player.name))}`,
     `Players (include stats/HP): ${JSON.stringify(playerState)}`,
     `Current scene: ${campaign.currentScene}`,
+    `Physical scene: ${campaign.sceneDescription || "Describe the actual place in direction.sceneDescription."}`,
+    `Backdrop request: ${JSON.stringify(campaign.backdropRequest || null)}. Pending work is already generating; do not duplicate it.`,
     `Current location (AUTHORITATIVE — the only items/cover/exits that exist here; do NOT invent beyond these): ${describeLocation(getFocusedLocation(campaign))}`,
     `All locations (the party may be split; each is a separate place): ${describeAllLocations(campaign)}`,
     describeSplitDirective(campaign),
@@ -74,7 +76,7 @@ export function buildCampaignContext(campaign: Campaign) {
     `Current ambience/music playing on the TV: ${currentAmbience}`,
     `On-screen weather over the backdrop: ${campaign.ambience?.visuals?.length ? campaign.ambience.visuals.join(", ") : "none (light mood atmosphere only)"}`,
     `Current image URL: ${campaign.currentImageUrl || "None"}`,
-    `Recent reusable backgrounds (older assets remain saved): ${JSON.stringify((campaign.images || []).slice(-12).map(img => ({ url: img.url, prompt: img.prompt.slice(0, 320) })))}`,
+    `Recent reusable backgrounds (older assets remain saved): ${JSON.stringify((campaign.images || []).slice(-12).map(img => ({ id: img.id, url: img.url, prompt: img.prompt.slice(0, 500) })))}`,
     `Recent reusable character portraits (existing faces are already attached in the roster): ${JSON.stringify((campaign.portraits || []).slice(-12).map(p => ({ url: p.url, characterName: p.characterName })))}`,
     `Recent dice results (facts, never reroll a settled outcome): ${JSON.stringify(campaign.displayEvents.filter(event => event.type === "dice").slice(-6).map(event => ({ speaker: event.speaker, reason: event.content, dice: event.dice })))}`,
     storySummary

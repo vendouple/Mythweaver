@@ -70,6 +70,8 @@ type BgmState = {
   shelf: string | null;
   /** User music volume 0..1 (scales the base level, independent of ducking). */
   volume: number;
+  /** Last consumed intentional track-change cue (diagnostic; repeated polling does not replay it). */
+  cueId: string | null;
 };
 
 const MUSIC_VOLUME_KEY = "mythweaver-music-volume";
@@ -88,7 +90,8 @@ const state: BgmState = {
   context: null,
   track: null,
   shelf: null,
-  volume: userVolume
+  volume: userVolume,
+  cueId: null
 };
 const listeners = new Set<(s: BgmState) => void>();
 
@@ -103,6 +106,9 @@ let ducked = false;
 let playlist: string[] = [];
 let playlistIndex = 0;
 let contextKeyPlaying = "";
+let currentTrackUrl = "";
+let consumedCue = "";
+let contextRequest = 0;
 /** Optional score flavor (e.g. "fantasy") — prefers `<mood>-<theme>` shelves. */
 let theme: string | null = null;
 /** True once the live deck has begun its end-of-track crossfade. */
@@ -319,6 +325,7 @@ function playUrl(url: string) {
   const outgoing = liveDeck;
   loopBlendArmed = false;
   incoming.src = url;
+  currentTrackUrl = url;
   incoming.volume = 0;
   liveDeck = incoming;
   state.track = trackLabel(url);
@@ -327,6 +334,7 @@ function playUrl(url: string) {
   if (attempt) {
     attempt
       .then(() => {
+        if (liveDeck !== incoming) return;
         if (state.blocked) {
           state.blocked = false;
           notify();
@@ -334,6 +342,7 @@ function playUrl(url: string) {
         beginFade(incoming, outgoing);
       })
       .catch(() => {
+        if (liveDeck !== incoming) return;
         state.blocked = true;
         notify();
       });
@@ -351,19 +360,26 @@ function advanceTrack() {
  * already playing, crossfade to a track from the new shelf; otherwise keep
  * the current song going.
  */
-export function bgmSetContext(context: BgmContext) {
+export function bgmSetContext(context: BgmContext, cueId?: string) {
+  const request = ++contextRequest;
   state.context = context;
   notify();
   loadLibrary().then((lib) => {
     // A later call may have changed the desired context while we loaded.
-    if (state.context !== context) return;
+    if (state.context !== context || request !== contextRequest) return;
     const { key, tracks } = resolveShelf(lib, context);
     if (!tracks.length) return;
     state.shelf = key;
     notify();
-    if (key === contextKeyPlaying && liveDeck && !liveDeck.paused) return;
+    const changeTrack = !!cueId && cueId !== consumedCue;
+    if (key === contextKeyPlaying && liveDeck && !liveDeck.paused && !changeTrack) return;
+    if (cueId) { consumedCue = cueId; state.cueId = cueId; }
     contextKeyPlaying = key;
     playlist = shuffled(tracks);
+    if (playlist.length > 1 && playlist[0] === currentTrackUrl) {
+      const next = playlist.findIndex(url => url !== currentTrackUrl);
+      if (next > 0) [playlist[0], playlist[next]] = [playlist[next], playlist[0]];
+    }
     playlistIndex = 0;
     playUrl(playlist[0]);
   });
@@ -408,6 +424,7 @@ export function bgmResume() {
 
 /** Full stop — called when the host experience unmounts. */
 export function bgmStop() {
+  contextRequest++;
   if (fadeTimer) {
     clearInterval(fadeTimer);
     fadeTimer = null;
@@ -424,5 +441,6 @@ export function bgmStop() {
   state.context = null;
   state.track = null;
   state.shelf = null;
+  state.cueId = null;
   notify();
 }

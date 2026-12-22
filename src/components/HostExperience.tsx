@@ -85,6 +85,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // One bard for the whole host journey: lobby score → weaving score →
   // mood-matched stage score, crossfading at each transition.
   const mood = campaign?.ambience?.mood;
+  const musicCueId = campaign?.musicCueId;
   const status = campaign?.status;
   // When the saga has ended, the outro score is tailored to HOW it ended
   // (victory vs defeat vs cliffhanger…) via BGM/outro-<kind>/<genre>/.
@@ -94,33 +95,19 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // neutral mood roots when that themed shelf is empty. D&D always reads as
   // fantasy even before the classifier has run.
   const musicTheme = campaign?.musicTheme || (campaign?.campaignType === "dnd" ? "fantasy" : null);
-  const [musicThemeOverride, setMusicThemeOverride] = useState<string | null>(null);
-  useEffect(() => {
-    setMusicThemeOverride(campaign?.musicThemeOverride || null);
-  }, [campaign?.musicThemeOverride]);
-  const activeMusicTheme = musicThemeOverride || musicTheme;
+  const activeMusicTheme = campaign?.musicThemeOverride || musicTheme;
   useEffect(() => {
     if (sessionState !== "live") return;
     bgmSetTheme(activeMusicTheme);
   }, [activeMusicTheme, sessionState]);
-  const changeMusicTheme = async (theme: string | null) => {
-    setMusicThemeOverride(theme);
-    bgmSetTheme(theme || musicTheme);
-    try {
-      await api.setMusicTheme(campaignId, theme, tvToken);
-    } catch {
-      setMusicThemeOverride(campaign?.musicThemeOverride || null);
-      bgmSetTheme(campaign?.musicThemeOverride || musicTheme);
-    }
-  };
   useEffect(() => {
     if (sessionState !== "live") return;
     if (!status) return;
     if (status === "lobby") bgmSetContext("lobby");
     else if (status === "completed") bgmSetContext(endingKind ? `outro-${endingKind}` : "outro");
     else if (!storyStarted) bgmSetContext("weaving");
-    else bgmSetContext(mood || "calm");
-  }, [status, storyStarted, mood, endingKind, sessionState]);
+    else bgmSetContext(mood || "calm", musicCueId ? `${campaignId}:${musicCueId}` : undefined);
+  }, [status, storyStarted, mood, endingKind, sessionState, musicCueId, campaignId]);
   useEffect(() => () => bgmStop(), []);
   useEffect(() => () => ambienceStop(), []);
   // Only the live TV owns audio: a conflict/deposed screen must fall silent
@@ -283,8 +270,8 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   if (campaign.status === "lobby") {
     return (
       <>
-        <HostLobby campaign={campaign} theme={musicTheme} />
-        <MusicWidget selectedTheme={musicThemeOverride} automaticTheme={musicTheme} onThemeChange={changeMusicTheme} />
+        <HostLobby campaign={campaign} theme={activeMusicTheme} />
+        <MusicWidget />
       </>
     );
   }
@@ -299,20 +286,20 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
           progress={weave.progress}
           complete={inFinale}
           joinCode={campaign.joinCode}
-          theme={musicTheme}
+          theme={activeMusicTheme}
         />
-        <MusicWidget selectedTheme={musicThemeOverride} automaticTheme={musicTheme} onThemeChange={changeMusicTheme} />
+        <MusicWidget />
       </>
     );
   }
 
   return (
     <>
-      <HostStage campaign={campaign} onExit={onExit} theme={musicTheme} />
+      <HostStage campaign={campaign} onExit={onExit} theme={activeMusicTheme} />
       {visiblePause ? (
-        <StoryPause kind={visiblePause.kind} detail={visiblePause.detail} playerName={visiblePause.playerName} theme={musicTheme} />
+        <StoryPause kind={visiblePause.kind} detail={visiblePause.detail} playerName={visiblePause.playerName} theme={activeMusicTheme} />
       ) : null}
-      <MusicWidget selectedTheme={musicThemeOverride} automaticTheme={musicTheme} onThemeChange={changeMusicTheme} />
+      <MusicWidget />
     </>
   );
 }

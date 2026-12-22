@@ -4,14 +4,34 @@ import { generateImage } from "@/lib/aqua/images";
 import { normalizeActions } from "@/lib/aqua/turnPayload";
 import { getCurrentDate } from "./date";
 import { rollD20Mode, rollDice, judgeD20Outcome, difficultyDcBias, clampD20Dc } from "./dice";
+import { resolveAttack, type AttackContext } from "./attack";
+import { compoundAttacksEnabled } from "@/lib/campaign/direction";
 import type { AquaToolDefinition } from "@/lib/aqua/client";
 import { AmbienceAcoustic, AmbienceMood, AmbienceSound, PlayerStat, SfxCue, StageEffectKind, StoryCharacter } from "@/lib/campaign/types";
-import type { Location as CampaignLocation } from "@/lib/campaign/types";
+import type { Campaign, Location as CampaignLocation } from "@/lib/campaign/types";
 import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme";
 import { startCombat, endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
 
 export const toolDefinitions: AquaToolDefinition[] = [
+  {
+    type: "function",
+    function: {
+      name: "resolve_attack",
+      description: "Resolve ONE established simple rules-light attack: server rolls hit, rolls damage ONLY on a hit, and applies HP/downed state. Read the result before narrating. Do not roll again or subtract HP again. Use stable strikeId per attack (e.g. hero-first-strike); reuse it for retries. Only for same-zone supported attacks without reactions, area effects, resistances or resource costs. Use roll_dice for novel/full-5e mechanics. Never attack for a player who did not declare it.",
+      parameters: {
+        type: "object", required: ["strikeId", "attackerId", "targetId", "dc", "damageDice", "partialDamage"],
+        properties: {
+          strikeId: { type: "string", description: "Stable ID for this strike within the declared action. Reuse on retry, never to reroll a settled hit." },
+          attackerId: { type: "string" }, targetId: { type: "string" },
+          dc: { type: "integer", description: "Established base target defense BEFORE campaign bias. Server adds difficulty exactly once." },
+          damageDice: { type: "string", description: "Established damage profile, e.g. 1d6+2. Decide it before rolling; do not inflate damage after seeing the hit." },
+          d20Mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
+          partialDamage: { type: "string", enum: ["none", "half", "full"], description: "Established rule for a partial-success hit. No partials on hard/insane. Does not alter ordinary hits." }
+        }
+      }
+    }
+  },
   {
     type: "function",
     function: {
@@ -282,7 +302,8 @@ export const toolDefinitions: AquaToolDefinition[] = [
           title: { type: "string", description: "Short credits title, e.g. 'The Fat Man Falls' or 'Veridia Burns'." },
           summary: { type: "string", description: "1-3 sentence epilogue shown on the outro. For cliffhangers, end it on the unresolved question." },
           worldFate: { type: "string", description: "ONE short line on what became of the WORLD/place itself, not the party — the outro shows the campaign's world meeting this fate, and this is its caption. Concrete and specific to this saga, e.g. 'Aethelgard went dark, and the dark was its own.' Max ~140 chars." },
-          epitaph: { type: "string", description: "A short closing line held under FIN on the final frame — the last words the table reads. Max ~110 chars." },
+          legacy: { type: "string", description: "One concrete consequence of a party choice that outlasts this ending. Even in defeat, name what they changed, whom they reached, or what their last stand cost. Stay faithful to the record. Omit when unknown. Max 180 characters." },
+          epitaph: { type: "string", description: "A short closing line held on the final frame — the last words the table reads. Max ~110 chars." },
           highlights: { type: "array", items: { type: "string" }, description: "Optional bullet lines for credits (key moments, final fates)." },
           stats: {
             type: "array",
@@ -294,18 +315,19 @@ export const toolDefinitions: AquaToolDefinition[] = [
                 value: { type: "string", description: "Stat value, e.g. '3', 'All of it', 'One too many'." }
               }
             },
-            description: "Optional 3-6 campaign statistics for the outro's stats board. Mix real tallies (battles won, NPCs met) with flavorful ones (curses ignored, taverns wrecked). Values can be numbers or short witty phrases."
+            description: "Up to six short, supported campaign tallies. Omit uncertain numbers. The table can derive roll counts itself."
           },
           cast: {
             type: "array",
-            description: "Per-player credit lines for the outro's cast reel — ONE entry per player so the ending reads like film end credits. Invent flavorful deeds from the story when exact numbers are unknown.",
+            description: "One credit per player, including fallen heroes. Use their actual choices and the established ending. Leave unknowns blank.",
             items: {
               type: "object",
               properties: {
-                playerId: { type: "string", description: "The player's id (preferred) so it matches their live sheet/portrait." },
+                playerId: { type: "string", description: "The player's id (preferred) to match their seat and credited actions." },
                 name: { type: "string", description: "Character or player name — a fallback when you don't have the id." },
                 title: { type: "string", description: "Epithet/title they earned, e.g. 'The Salt-Blind Prophet' or 'Slayer of the Fat Man'." },
-                fate: { type: "string", description: "1-2 sentences: what they did across the saga and how they ended." },
+                deed: { type: "string", description: "One specific action or choice this player made. Use a name or object from the scene. Max 120 characters." },
+                fate: { type: "string", description: "A short sentence about where that choice left them when the story ended. No invented future." },
                 stats: {
                   type: "array",
                   description: "Optional 1-3 personal tallies for their card (kills, lies told, wounds taken).",
@@ -486,6 +508,37 @@ export const toolDefinitions: AquaToolDefinition[] = [
  */
 const IMAGE_JOB_DEDUP_TTL_MS = 5 * 60_000;
 const imageJobs = new Map<string, number>();
+const playerPortraitAttempts = new Map<string, { attempts: number; retryAfter: number }>();
+const PLAYER_PORTRAIT_RETRY_MS = 60_000;
+const PLAYER_PORTRAIT_MAX_ATTEMPTS = 3;
+
+export function isSceneImagePending(campaignId: string): boolean {
+  return [...imageJobs].some(([key, at]) => at === Infinity && key.startsWith(`${campaignId}|scene|`));
+}
+
+function isPlayerPortraitPending(campaignId: string, playerId: string): boolean {
+  const target = playerId.toLowerCase();
+  return [...imageJobs].some(([key, at]) => at === Infinity &&
+    (key.startsWith(`${campaignId}|portrait|${target}|`) || key.startsWith(`${campaignId}|profile|${target}|`)));
+}
+
+/** Recover omitted/failed player images without delaying sheets or story turns. */
+export function queueMissingPlayerPortraits(campaign: Campaign, playerId?: string) {
+  if (campaign.status === "completed") return;
+  let queued = 0;
+  for (const player of campaign.players) {
+    if (queued >= 2) break;
+    if (playerId && player.id !== playerId) continue;
+    if (player.portraitUrl || player.status === "Generating profile..." || /^error/i.test(player.status || "")) continue;
+    if (isPlayerPortraitPending(campaign.id, player.id)) continue;
+    const previous = playerPortraitAttempts.get(`${campaign.id}|${player.id.toLowerCase()}`);
+    if (previous && (previous.attempts >= PLAYER_PORTRAIT_MAX_ATTEMPTS || Date.now() < previous.retryAfter)) continue;
+    const prompt = player.portraitPrompt?.trim() ||
+      `Close-up character portrait of ${player.characterName || player.name}. ${player.background || ""} ${player.personality || ""}. Setting: ${campaign.startingStory || campaign.musicTheme || "adventure"}.`;
+    const result = queueImageGeneration(campaign.id, { kind: "profile", playerId: player.id, prompt });
+    if (result.queued) queued += 1;
+  }
+}
 
 export function isNpcPortraitPending(campaignId: string, npcName: string): boolean {
   const target = npcName.trim().toLowerCase();
@@ -510,7 +563,7 @@ function pruneImageJobs(now: number) {
   }
 }
 
-function queueImageGeneration(campaignId: string, args: Record<string, unknown>): { queued: boolean; deduplicated: boolean } {
+function queueImageGeneration(campaignId: string, args: Record<string, unknown>, sceneCampaign?: Campaign): { queued: boolean; deduplicated: boolean } {
   const prompt = String(args.prompt || "").trim();
   const kind = args.kind === "profile" ? "profile" : args.kind === "portrait" ? "portrait" : "scene";
   const playerIdArg = String(args.playerId || "");
@@ -519,8 +572,12 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
 
   const now = Date.now();
   pruneImageJobs(now);
-  const jobKey = `${campaignId}|${kind}|${target.toLowerCase()}|${imagePromptFingerprint(prompt)}`;
-  if (imageJobs.has(jobKey)) {
+  const sceneKey = kind === "scene" && sceneCampaign ? imagePromptFingerprint(`${sceneCampaign.focusedLocationId}|${sceneCampaign.currentScene}|${sceneCampaign.sceneDescription || ""}`) : "";
+  const jobKey = `${campaignId}|${kind}|${target.toLowerCase()}|${sceneKey}|${imagePromptFingerprint(prompt)}`;
+  if (kind === "scene" && sceneCampaign?.backdropRequest?.status === "pending" &&
+    sceneCampaign.backdropRequest.scene === sceneCampaign.currentScene && sceneCampaign.backdropRequest.locationId === sceneCampaign.focusedLocationId &&
+    sceneCampaign.backdropRequest.description === sceneCampaign.sceneDescription && isSceneImagePending(campaignId)) return { queued: false, deduplicated: true };
+  if ((imageJobs.has(jobKey) && !(kind === "scene" && args.force === true && imageJobs.get(jobKey) !== Infinity)) || (playerIdArg && isPlayerPortraitPending(campaignId, playerIdArg))) {
     void logCampaignEvent(campaignId, "INFO", "Image", "Image job deduplicated", {
       kind,
       target,
@@ -531,6 +588,11 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
   }
   // Pending requests must survive the TTL even with a very slow provider.
   imageJobs.set(jobKey, Infinity);
+  const playerKey = playerIdArg ? `${campaignId}|${playerIdArg.toLowerCase()}` : undefined;
+  if (playerKey) {
+    const previous = playerPortraitAttempts.get(playerKey);
+    playerPortraitAttempts.set(playerKey, { attempts: (previous?.attempts || 0) + 1, retryAfter: Infinity });
+  }
 
   void logCampaignEvent(campaignId, "INFO", "Image", "Image job queued", {
     kind,
@@ -539,6 +601,11 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
   });
 
   const startedAt = Date.now();
+  const sceneRequest = kind === "scene" && sceneCampaign ? {
+    id: createId("backdrop"), turnId: sceneCampaign.directionTurnId, scene: sceneCampaign.currentScene,
+    locationId: sceneCampaign.focusedLocationId, description: sceneCampaign.sceneDescription, status: "pending" as const, prompt, startedAt: new Date().toISOString()
+  } : undefined;
+  if (sceneRequest && sceneCampaign) sceneCampaign.backdropRequest = sceneRequest;
   void (async () => {
     // Which backdrop the TV was showing when this job started. If something
     // else has moved the backdrop on by the time this picture arrives, this one
@@ -627,14 +694,22 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
         // when the scene fits again — but don't yank the live TV back to a
         // moment the table has left. Never suppressed when there's no backdrop
         // yet: a first image always shows.
-        const stale = !!campaign.currentImageUrl && !!backdropAtQueue && campaign.currentImageUrl !== backdropAtQueue;
+        const request = campaign.backdropRequest;
+        const stale = campaign.status !== "active" ||
+          (!!sceneRequest && (!request || request.id !== sceneRequest.id || request.status !== "pending" ||
+            request.scene !== campaign.currentScene || request.locationId !== campaign.focusedLocationId || request.description !== campaign.sceneDescription)) ||
+          (!!backdropAtQueue && campaign.currentImageUrl !== backdropAtQueue);
         if (stale) {
+          if (request?.id === sceneRequest?.id && request) request.status = "superseded";
           void logCampaignEvent(campaignId, "WARN", "Image", "Scene image landed stale — kept in gallery only", {
             durationMs: Date.now() - startedAt,
             imageId: entry.id
           });
         } else {
           campaign.currentImageUrl = entry.url;
+          campaign.backdropScene = campaign.currentScene;
+          campaign.backdropReview = { scene: campaign.currentScene, description: campaign.sceneDescription || "", imageUrl: entry.url, locationId: campaign.focusedLocationId };
+          if (request?.id === sceneRequest?.id && request) request.status = "ready";
           safePushDisplayEvent(campaign, { type: "scene", speaker: "Scene", content: "The TV scene background shifts." });
         }
         await saveCampaign(campaign);
@@ -647,6 +722,17 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
     } catch (err) {
       // Release pending state even when diagnostic logging itself fails.
       imageJobs.delete(jobKey);
+      if (sceneRequest) {
+        const release = await getCampaignLock(campaignId).acquire();
+        try {
+          const fresh = await getCampaign(campaignId);
+          if (fresh.backdropRequest?.id === sceneRequest.id) { fresh.backdropRequest.status = "failed"; await saveCampaign(fresh); }
+        } finally { release(); }
+      }
+      if (playerKey) {
+        const previous = playerPortraitAttempts.get(playerKey);
+        if (previous) previous.retryAfter = Date.now() + PLAYER_PORTRAIT_RETRY_MS;
+      }
       console.error(`[Tool Error] Image generation failed for ${campaignId}:`, err);
       const errMsg = err instanceof Error ? err.message : String(err);
       await logCampaignDebug(campaignId, `[Image] Generation failed after configured retries; skipped: ${errMsg}`).catch(() => undefined);
@@ -665,8 +751,15 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>)
   return { queued: true, deduplicated: false };
 }
 
-export async function runTool(campaignId: string, name: string, args: Record<string, unknown>) {
+export async function runTool(campaignId: string, name: string, args: Record<string, unknown>, context?: AttackContext) {
   try {
+    if (name === "resolve_attack") {
+      if (!compoundAttacksEnabled() || !context) return { error: "Compound attacks are not enabled for this action." };
+      const campaign = await getCampaign(campaignId);
+      const result = resolveAttack(campaign, args, context);
+      await saveCampaign(campaign);
+      return result;
+    }
     if (name === "roll_dice") {
       const mode = args.d20Mode as "normal" | "advantage" | "disadvantage" | undefined;
       const roll = mode && !args.notation ? rollD20Mode(mode) : rollDice(String(args.notation || "1d20"));
@@ -968,6 +1061,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
         title: String(args.title || "The End"),
         summary: String(args.summary || "The saga closes."),
         worldFate: typeof args.worldFate === "string" ? args.worldFate : undefined,
+        legacy: typeof args.legacy === "string" ? args.legacy : undefined,
         epitaph: typeof args.epitaph === "string" ? args.epitaph : undefined,
         highlights: Array.isArray(args.highlights) ? (args.highlights as unknown[]).map(String) : undefined,
         stats: Array.isArray(args.stats)
@@ -1110,7 +1204,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
 
     if (name === "generate_image") {
       const prompt = String(args.prompt || "").trim();
-      const playerId = String(args.playerId || "").trim();
+      let playerId = String(args.playerId || "").trim();
       const npcName = String(args.npcName || "").trim();
       const kind = args.kind === "profile" ? "profile" : args.kind === "portrait" || playerId || npcName ? "portrait" : "scene";
       if (!prompt) return { error: "Image generation needs a prompt." };
@@ -1122,13 +1216,16 @@ export async function runTool(campaignId: string, name: string, args: Record<str
         const campaign = await getCampaign(campaignId);
         const player = campaign.players.find((p) => p.id === playerId || (p.characterName || p.name).toLowerCase() === playerId.toLowerCase());
         if (!player) return { error: `No player '${playerId}'. Use an existing player id.` };
+        playerId = player.id;
       }
       if (npcName) {
         const campaign = await getCampaign(campaignId);
         const npc = campaign.storyCharacters.find((character) => character.name.toLowerCase() === npcName.toLowerCase());
         if (!npc) return { error: `No introduced NPC '${npcName}'. Add them with npcUpdates before requesting a portrait.` };
       }
-      const outcome = queueImageGeneration(campaignId, { ...args, kind, playerId, npcName });
+      const sceneCampaign = kind === "scene" ? await getCampaign(campaignId) : undefined;
+      const outcome = queueImageGeneration(campaignId, { ...args, kind, playerId, npcName }, sceneCampaign);
+      if (outcome.queued && sceneCampaign) await saveCampaign(sceneCampaign);
       if (outcome.deduplicated) {
         return {
           queued: true,

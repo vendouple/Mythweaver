@@ -1,4 +1,6 @@
-import type { DisplayEvent } from "@/lib/campaign/types";
+import type { Campaign, DisplayEvent } from "@/lib/campaign/types";
+import { prepareSpeechEvent, projectSpeechParts } from "./speechParts";
+import { resolveSpeaker, speakerName } from "./speakers";
 
 /*
  * The couch TV performs one bite-sized subtitle at a time. When the DM hands
@@ -69,16 +71,46 @@ export function splitLongContent(content: string): string[] {
  * beats (each with a stable derived id); everything else passes through.
  */
 export function expandDisplayEvent(event: DisplayEvent): DisplayEvent[] {
+  event = prepareSpeechEvent(event);
   const splittable = event.type === "narration" || event.type === "dialogue" || event.type === "playerAction";
   const content = event.content || "";
   if (!splittable || content.length <= BEAT_SPLIT_MAX) return [event];
   const parts = splitLongContent(content);
   if (parts.length <= 1) return [event];
   // A linked effect fires once, on the first sub-beat only.
-  return parts.map((part, index) => ({
-    ...event,
-    id: `${event.id}#${index}`,
-    content: part,
+  let cursor = 0;
+  return parts.map((part, index) => {
+    const projected = projectSpeechParts(event.speechParts || [], part, cursor);
+    cursor = projected.end;
+    return {
+      ...event,
+      id: `${event.id}#${index}`,
+      content: part,
+      speechParts: projected.parts.length ? projected.parts : undefined,
+      effect: index === 0 ? event.effect : undefined
+    };
+  });
+}
+
+/** Audio and TV share these exact IDs and speaker boundaries, including mixed acting beats. */
+export function expandPlaybackEvent(raw: DisplayEvent, campaign: Campaign): DisplayEvent[] {
+  const event = prepareSpeechEvent(raw);
+  if (!["narration", "dialogue", "playerAction"].includes(event.type)) return [event];
+  const groups: Array<{ speaker: string; playerId?: string; role: "narrator" | "character"; text: string }> = [];
+  for (const part of event.speechParts || []) {
+    const character = part.role === "character" ? resolveSpeaker(campaign, part.speaker || event.playerId || event.speaker || "NARRATOR") : undefined;
+    const name = speakerName(character);
+    const role = character ? "character" : "narrator";
+    const previous = groups.at(-1);
+    if (previous?.speaker === name && previous.role === role) previous.text += ` ${part.text}`;
+    else groups.push({ speaker: name, playerId: character && campaign.players.some(p => p.id === character.id) ? character.id : undefined, role, text: part.text });
+  }
+  if (!groups.length) return expandDisplayEvent(event);
+  return groups.flatMap((group, index) => expandDisplayEvent({
+    ...event, id: groups.length === 1 ? event.id : `${event.id}#voice${index}`,
+    content: group.text, speaker: group.speaker, playerId: group.playerId,
+    type: group.role === "narrator" ? "narration" : "dialogue",
+    speechParts: [{ role: group.role, text: group.text, ...(group.role === "character" ? { speaker: group.speaker } : {}) }],
     effect: index === 0 ? event.effect : undefined
   }));
 }

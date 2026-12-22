@@ -6,7 +6,7 @@ import { createMusicPulse } from "@/lib/client/musicPulse";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { createWorldBackdrop } from "@/components/three/worldBackdrop";
 import { createLandmark } from "@/components/three/landmarks";
-import { createD20, createIsland } from "@/components/three/forgeWorld";
+import { createD20, createForgeDial, createIsland } from "@/components/three/forgeWorld";
 import {
   TAU,
   approach,
@@ -108,6 +108,7 @@ export default function WorldForge({
   title?: string;
 }) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const drawStill = useRef<(() => void) | null>(null);
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const dramaRef = useRef(drama);
@@ -128,7 +129,14 @@ export default function WorldForge({
     const flavor = FLAVOR[visual.key] || FLAVOR.none;
     const rand = mulberry32(hashString(visual.key) ^ 0x10070);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      mount.dataset.unavailable = "true";
+      return;
+    }
+    delete mount.dataset.unavailable;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setClearColor(0x000000, 0);
     renderer.autoClear = false;
@@ -169,6 +177,10 @@ export default function WorldForge({
     const island = createIsland(visual, tracker, rand);
     island.group.position.y = ISLAND_Y;
     scene.add(island.group);
+    const dial = createForgeDial(visual, tracker);
+    dial.group.position.y = ISLAND_Y - 1.4;
+    scene.add(dial.group);
+    scene.add(new THREE.HemisphereLight(visual.accentBright, visual.secondary, .85));
 
     /* -- the landmark on it ------------------------------------------------------ */
     const landmark = createLandmark(visual, tracker, { glow, atlas }, { thick: true, ground: false });
@@ -307,6 +319,7 @@ export default function WorldForge({
       const scale = (h * renderer.getPixelRatio()) / (2 * Math.tan((camera.fov * Math.PI) / 360));
       motes.setScale(scale);
       landmark.setPixelScale(scale * lmScale);
+      drawStill.current?.();
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -351,6 +364,7 @@ export default function WorldForge({
       }
     };
 
+    let cameraReady = false;
     const renderFrame = (dtIn: number, t: number) => {
       const dt = Math.min(dtIn, 0.05);
       const pulse = pulseReader.read(dt, t);
@@ -370,7 +384,7 @@ export default function WorldForge({
       /* timeline */
       const trace = isLobby ? 1 : smooth(0.16, 0.6, p);
       const fill = isLobby ? 1 : smooth(0.4, 0.92, p);
-      const reveal = isLobby ? 0.12 + charge * 0.26 + arrivalFlare * 0.04 : 0.04 + smooth(0.12, 0.95, p) * 0.96;
+      const reveal = isLobby ? 0.28 + charge * 0.32 + arrivalFlare * 0.04 : 0.04 + smooth(0.12, 0.95, p) * 0.96;
       const finale = finaleT >= 0 ? clamp01(finaleT / 1.6) : 0;
       const feeding = !isLobby && trace > 0 && trace < 1;
       forgeLevel += ((feeding || (!isLobby && fill < 1 && p > 0.02) ? 1 : 0) - forgeLevel) * approach(dt, 3);
@@ -394,13 +408,14 @@ export default function WorldForge({
         );
         if (!isLobby && dock > 0.995 && !docked[i]) {
           docked[i] = true;
-          chunkFlash[i] = 1;
+          chunkFlash[i] = reducedMotion ? 0 : 1;
           tmp.copy(chunk.home).add(island.group.position);
           tmp.y += 0.2;
           burst(tmp, 26, 2.4, bright, accentColor);
         }
         chunkFlash[i] = Math.max(0, chunkFlash[i] - dt * 2);
       });
+      dial.update(isLobby ? seated / 20 : p, isLobby ? charge + arrivalFlare : forgeLevel + p * .2);
       const dockFlash = chunkFlash.reduce((a, b) => Math.max(a, b), 0);
       island.material.emissiveIntensity = (isLobby ? 0.02 + charge * 0.03 : 0.02 + forgeLevel * 0.06 + dockFlash * 0.25) + kick * 0.04 + finale * (1 - finale) * 0.5;
       island.crystals.opacity = 0.45 + (isLobby ? charge * 0.25 : p * 0.4) + hat * 0.25;
@@ -427,7 +442,7 @@ export default function WorldForge({
         divide: 0,
         exposure: 1,
         // The lobby's landmark is a ghost: thread over a translucent shade.
-        opacity: isLobby ? 0.28 + charge * 0.25 + arrivalFlare * 0.2 : 1,
+        opacity: isLobby ? 0.48 + charge * 0.22 + arrivalFlare * 0.2 : 1,
         react: 0.8
       });
 
@@ -516,6 +531,12 @@ export default function WorldForge({
 
       /* lobby: arrivals */
       if (isLobby) {
+        if (arrivalsRef.current < seen) {
+          seen = arrivalsRef.current;
+          seated = Math.min(20, seen);
+          cometT = -1;
+          comet.material.opacity = 0;
+        }
         if (arrivalsRef.current > seen) {
           seen = arrivalsRef.current;
           const a = rand() * TAU;
@@ -533,7 +554,7 @@ export default function WorldForge({
           if (k >= 1) {
             cometT = -1;
             comet.material.opacity = 0;
-            seated = Math.min(20, seated + 1);
+            seated = Math.min(20, seen);
             arrivalFlare = 1;
             showFor = 2.6;
             rings.fire(diePos.x, diePos.y, diePos.z, 3.5, 0.8, bright);
@@ -564,11 +585,14 @@ export default function WorldForge({
 
       /* camera: a slow swing round the island */
       const swing = Math.sin(t * 0.07) * (isLobby ? 0.55 : 0.42) + pointer.x * 0.12;
-      const radius = isLobby ? 27 - charge * 2 : lerp(27.5, 23, easeOutCubic(p)) - finale * 0.8;
+      const widthFit = Math.max(1, (isLobby ? 1.32 : 1.08) / camera.aspect);
+      const radius = widthFit * (isLobby ? 33 - charge * 1.5 : lerp(30, 25, easeOutCubic(p)) - finale * .8);
       const height = (isLobby ? 6 : lerp(7, 5.2, p)) + Math.sin(t * 0.09) * 0.35 - pointer.y * 0.6;
       tmp.set(Math.sin(swing) * radius, height + swell * 0.2, Math.cos(swing) * (radius + swell * 0.5 - kick * 0.15));
-      camera.position.lerp(tmp, approach(dt, 1.6));
-      camera.lookAt(0, ISLAND_Y + (isLobby ? 0.2 : -0.9), 0);
+      if (cameraReady && !reducedMotion) camera.position.lerp(tmp, approach(dt, 1.6));
+      else camera.position.copy(tmp);
+      cameraReady = true;
+      camera.lookAt(0, ISLAND_Y + (isLobby ? 2.8 : 1.15), 0);
       camera.updateMatrixWorld();
       skyCamera.position.set(-swing * 1.6, 0.4 - pointer.y * 0.2, 11);
       skyCamera.lookAt(-swing * 0.8, 0.6, 0);
@@ -601,10 +625,14 @@ export default function WorldForge({
     };
 
     if (reducedMotion) {
-      // One still frame of the world as far as progress says, fully composed.
-      smoothP = isLobby ? 0 : Math.max(0.6, progressRef.current);
-      readoutMaterial.opacity = 0.97;
-      renderFrame(0.016, 4);
+      drawStill.current = () => {
+        smoothP = isLobby ? 0 : clamp01(progressRef.current);
+        seated = Math.min(20, arrivalsRef.current);
+        seen = arrivalsRef.current;
+        readoutMaterial.opacity = .97;
+        renderFrame(.016, 4);
+      };
+      drawStill.current();
     } else {
       const startedAt = performance.now();
       let lastNow = startedAt;
@@ -619,15 +647,19 @@ export default function WorldForge({
     }
 
     return () => {
+      drawStill.current = null;
       cancelAnimationFrame(frame);
       observer.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       backdrop.dispose();
       tracker.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
     };
   }, [accent, theme, mode]);
+
+  useEffect(() => drawStill.current?.(), [progress, drama, arrivals, title]);
 
   return <div ref={mountRef} className="cosmos-canvas" aria-hidden />;
 }

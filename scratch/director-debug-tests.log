@@ -1,0 +1,174 @@
+
+> local-ai-dnd@0.1.0 test
+> node --require ./tests/register.cjs --test tests/*.test.cjs
+
+✔ compound attack rolls damage only after a hit, applies HP once, and reuses its receipt (8.0834ms)
+✔ misses do not roll damage; campaign difficulty shifts defense once (0.3773ms)
+✔ partial damage follows the declared rule and zero HP disables the target (0.3589ms)
+✔ unsupported, invalid, disabled, wrong-turn, and cross-zone attacks reject before RNG or mutations (0.5419ms)
+✔ NPC compound attacks require the enemy phase and cannot act while downed (0.1494ms)
+✔ legacy Decisions credentials cannot enable creative direction; attacks are independent (2.0813ms)
+✔ clear DMaster progress is visible without debug verbosity and redacts credentials (1.308ms)
+✔ Decisions uses its own custom base path and key, without chat-specific options (1.8915ms)
+✔ Pollinations native Decisions sends state/questions records and normalizes probability maps (1.2488ms)
+✔ missing separate key never sends narration credentials; insecure URL credentials are rejected (0.7426ms)
+✔ malformed, duplicate, unknown and non-finite answers never become decisions (2.9099ms)
+✔ refusals and low confidence/probability leave decisions unaccepted (1.1697ms)
+✔ failures are not retried, trigger cooldown, and never log provider-echoed secrets (1.1766ms)
+✔ total deadline aborts a response whose body never finishes (112.2728ms)
+✔ explicit main-model direction needs no classifier and keeps combat independent (10.5257ms)
+✔ main-model Nudge excludes the displayed reuse asset and honors a valid reuse (3.609ms)
+✔ new backdrop uses shared pending generation and acknowledges only completed artwork (5.98ms)
+✔ accepted keep records a review without relabelling unchanged artwork (0.7019ms)
+✔ compound damage stays authoritative when final narration repeats HP changes (3.5335ms)
+✔ detached main-model backdrop review cannot overwrite a newer image in the same scene (3.3839ms)
+✔ narrated descent explicitly queues a new backdrop without a specialist veto (3.0134ms)
+✔ missing backdrop direction receives fresh scene evidence on the selected main model (6.3133ms)
+✔ request persistence works with cloned campaign reads and stale images stay in the gallery (4.2755ms)
+✔ a pending narrator image is deduplicated across different prompts in the same physical scene (2.9728ms)
+✔ spoken Act delivery survives final turn processing and uses the player voice (3.5971ms)
+✔ a failed scene review stays unresolved and visible instead of acknowledging old artwork (0.7816ms)
+✔ direction validates asset identities, finite intensities and required new-image prompts (1.1504ms)
+✔ narrator image tools bind to the final scene, while later physical changes supersede the request (0.1383ms)
+[DMaster][stream][TOOL RESULT] roll_dice: completed in 0.01s.
+✔ live activity isolates campaigns, unsubscribes, and cannot break a model turn (1.318ms)
+✔ live progress redacts credentials and works when console progress is disabled (1.5496ms)
+✔ debug stream rejects non-hosts before reading campaign state (24.6053ms)
+✔ host SSE delivers live tool progress without taking the turn lock and stops on abort (2.7209ms)
+✔ closing the debug viewer cancels its stream cleanly (0.7112ms)
+✔ scene dropdown offers the full saved gallery and the currently displayed backdrop (31.1534ms)
+[Image] Sized request (size=1344x768) failed; retrying without size. Cause: Unsupported size
+[Image] Provider does not accept size=1344x768; omitting that size for this endpoint/model.
+[Image] Sized request (size=1024x1024) failed; retrying without size. Cause: Unsupported size
+✔ NPC portraits request square dimensions and explicit framing (1.8995ms)
+✔ size fallback is isolated by dimensions and model (1.7546ms)
+✔ outages and authentication failures never disable image sizing (0.7146ms)
+✔ failed unsized fallback preserves the original error and size capability (0.526ms)
+✔ portrait tools refuse ambiguous or missing subjects before starting work (1.4111ms)
+✔ portrait generation cannot introduce a private planned NPC (0.3309ms)
+✔ slow NPC jobs stay pending, use square framing, and deduplicate until completion (6.0428ms)
+[Tool Error] Image generation failed for player-retry-test: Error: Provider failed
+    at D:\Dev\GH Projects\Mythweaver\tests\images.test.cjs:146:74
+    at Object.apply (node:internal/test_runner/mock/mock:805:20)
+    at D:\Dev\GH Projects\Mythweaver\src\lib\tools\registry.ts:631:60
+✔ player backfill preserves existing portraits and deduplicates slow jobs across prompt and kind changes (3.4094ms)
+[Tool Error] Image generation failed for player-retry-test: Error: Provider failed
+    at D:\Dev\GH Projects\Mythweaver\tests\images.test.cjs:146:74
+    at Object.apply (node:internal/test_runner/mock/mock:805:20)
+    at D:\Dev\GH Projects\Mythweaver\src\lib\tools\registry.ts:631:60
+[Tool Error] Image generation failed for player-retry-test: Error: Provider failed
+    at D:\Dev\GH Projects\Mythweaver\tests\images.test.cjs:146:74
+    at Object.apply (node:internal/test_runner/mock/mock:805:20)
+    at D:\Dev\GH Projects\Mythweaver\src\lib\tools\registry.ts:631:60
+✔ failed player portraits recover after cooldown with a bounded attempt count (4.0828ms)
+✔ profile completion queues a portrait even when the chat model omits the image tool (184.4327ms)
+✔ presence and backdrop events stay out of story playback while narrative scenes remain (1.1887ms)
+✔ clip fetch and unfinished response bodies have a total deadline (47.2467ms)
+✔ skip cancels a pending clip request immediately, even if the provider ignores abort (1.8566ms)
+✔ speech completion resolves normally and skip settles an audio wait with no ended event (6.5116ms)
+✔ stalled playback and a play promise that never settles cannot freeze subtitles (20.7729ms)
+✔ playback errors and autoplay denial resolve to the speech fallback path (0.7947ms)
+✔ a same-mood music cue advances once, avoids the current song, and retains its theme (60.7638ms)
+[DMaster][test-only][TURN] Starting action turn. Storyteller: . Scene and music direction: storyteller. Combined attacks: on.
+[DMaster][test-only][NARRATION] Step 1/16: waiting for .
+[DMaster][test-only][NARRATION] Step 1 answered in 0.00s: narrate_turn.
+[DMaster][test-only][TOOL RESULT] narrate_turn: invalid payload; requesting correction.
+[DMaster][test-only][NARRATION] Narration needs correction; requesting a valid turn payload.
+[DMaster][test-only][NARRATION] Step 2/16: waiting for .
+[DMaster][test-only][NARRATION] Step 2 answered in 0.00s: roll_dice, narrate_turn.
+[DMaster][test-only][DICE] Rolling dice on the server.
+[DMaster][test-only][TOOL CALL] Running roll_dice.
+[DMaster][test-only][TOOL RESULT] roll_dice: completed in 0.00s.
+[DMaster][test-only][TOOL RESULT] narrate_turn: invalid payload; requesting correction.
+[DMaster][test-only][NARRATION] Narration needs correction; requesting a valid turn payload.
+[DMaster][test-only][NARRATION] Step 3/16: waiting for .
+[DMaster][test-only][NARRATION] Step 3 answered in 0.00s: narrate_turn.
+[DMaster][test-only][TOOL RESULT] narrate_turn: accepted final story.
+[DMaster][test-only][NARRATION] Final story received; applying turn results.
+[DMaster][test-only][STAGE] Reviewing missing mood/combat direction with the storyteller.
+[DMaster][test-only][TURN] Ready in 0.01s — model 0.00s, tools 0.00s, stage 0.00s, voice preparation 0.00s. Background images/voice audio may still be running.
+✔ turn validation rejects parseable but unusable output (0.957ms)
+✔ double-encoded RP responses retain state, effects, and beat boundaries (0.6933ms)
+✔ existing JSON fallback formats remain supported (0.1416ms)
+✔ phone choices safely normalize nulls, labels, and legacy strings (0.1832ms)
+✔ context includes personality and object state without an unbounded image gallery (1.0216ms)
+✔ DM rejects empty and premature narration, then preserves separate effects and clears stale actions (14.2032ms)
+✔ rules-light D&D cast planning is private, paced, and does not receive the non-D&D guard (41.8684ms)
+✔ planned NPCs stay private until one idempotent promotion (0.2837ms)
+✔ cast plans normalize invalid model values to safe defaults (0.2456ms)
+✔ private cast plans persist without serializing into campaign responses (23.5456ms)
+✔ base64 provider output is saved to disk, never kept inline (7.963ms)
+✔ inline images anywhere in a campaign are lifted out and deduplicated (1.7999ms)
+✔ atomic writes replace the whole file (3.3673ms)
+✔ inline images with matching edges retain their distinct contents (1.9307ms)
+✔ ambience visuals reject unknown weather, deduplicate, and cap layers (0.4502ms)
+✔ chat requests never carry base64 images to the model (17.2369ms)
+✔ profile JSON is accepted in the shapes models actually return (0.3816ms)
+✔ stage catalog stays available to model schemas and beat validation (1.4761ms)
+✔ visual-only and new audio tools work without dropping their envelopes (2.3076ms)
+✔ SFX source labels are accurate and stopping cancels manifest-waiting cues (7.1395ms)
+✔ ambience stop cancels pending accents, active layers, and all fade timers (14.005ms)
+[DMaster][speech-test-only][VOICE] Synthesizing clip 1/3 with en-GB-Harry.
+[DMaster][speech-test-only][VOICE] Clip 1 ready in 0.02s (en-GB-Harry).
+[DMaster][speech-test-only][VOICE] Synthesizing clip 2/3 with en-GB-Emily.
+[DMaster][speech-test-only][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+[DMaster][speech-test-only][VOICE] Synthesizing clip 3/3 with en-GB-Harry.
+[DMaster][speech-test-only][VOICE] Clip 3 ready in 0.00s (en-GB-Harry).
+✔ narrator and characters get stable distinct API voices; manual overrides survive AI suggestions (1.5814ms)
+✔ uncast, invalid and unavailable voices stay silent without arbitrary replacement (0.9257ms)
+✔ narration panel does not render character names until explicitly revealed (3.4384ms)
+[DMaster][failed-speech-test-only][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+[DMaster][failed-speech-test-only][VOICE] Clip 1 failed after 0.00s; continuing available dialogue.
+[DMaster][failed-speech-test-only][VOICE] Synthesizing clip 2/2 with en-GB-Emily.
+[DMaster][failed-speech-test-only][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+✔ API speech batches switch voices clip by clip in order and retain audio metadata (25.3793ms)
+[DMaster][cancel-speech-test-only][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+[DMaster][cancel-speech-test-only][VOICE] Clip 1 cancelled after 0.00s; continuing available dialogue.
+✔ failed speech clips do not stop later dialogue and never expose raw provider errors (2.605ms)
+✔ releasing a batch aborts the current speech request and never starts the next one (1.4305ms)
+✔ host voice settings validate the catalog, preserve manual casting, and can reset to automatic (205.3304ms)
+✔ Act speech labels use the character voice, with narrator actions and no spoken heading (4.1249ms)
+✔ repeated NPC label is omitted and incorrectly character-tagged actions are narrated (1.1214ms)
+✔ mixed action/dialogue follows narrator -> character and plain Act stays with narrator (0.4964ms)
+✔ explicit speech boundaries are honored only when all visible text is preserved (0.2578ms)
+✔ subtitle expansion projects roles without replaying the beginning of a long beat (0.9329ms)
+✔ None mutes only dialogue, never narrator actions, and survives automatic casting (0.338ms)
+✔ every seated player can override only their own voice, including None (1.5166ms)
+[DMaster][mixed-runtime-test][VOICE] Synthesizing clip 1/1 with en-GB-Harry.
+[DMaster][mixed-runtime-test][VOICE] Clip 1, part 1/2: en-GB-Harry.
+[DMaster][mixed-runtime-test][VOICE] Clip 1, part 2/2: en-GB-Emily.
+✔ voice segments become one valid audio file in the original order (80.0627ms)
+[DMaster][mixed-runtime-test][VOICE] Combining 2 voice parts into one clip.
+[DMaster][mixed-runtime-test][VOICE] Clip 1 ready in 0.11s (en-GB-Harry).
+[DMaster][stalled-body][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+✔ mixed runtime synthesis uses each selected voice and serves a single combined clip (125.2919ms)
+✔ acting dialogue and two named characters share exact audio/subtitle identities (0.9763ms)
+✔ Vane-style italic introductions are narration even with incorrect saved role metadata (0.579ms)
+✔ single-quoted acting words use the actor voice while physical prose stays narrated (0.3246ms)
+✔ unintroduced voices explicitly fall back to narration and cannot borrow another character voice (0.2248ms)
+✔ explicit suitable voices may be shared instead of forcing an arbitrary replacement (0.15ms)
+[DMaster][stalled-body][VOICE] Clip 1 failed after 0.03s; continuing available dialogue.
+[DMaster][stalled-body][VOICE] Synthesizing clip 2/2 with en-GB-Emily.
+[DMaster][stalled-body][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+✔ synthesis body deadline releases a stalled clip and allows later dialogue to complete (43.2152ms)
+✔ unlabelled mixed Act lines speak their dialogue and emphasized sentences remain speech (0.8033ms)
+✔ automatic None keeps subtitle identity and narrator actions across save/load and suggestions (0.5818ms)
+✔ delivery follows the speaking character while actions retain natural narration (0.4152ms)
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+✔ synthesis sends role-specific instructions only to providers supporting them (3.4699ms)
+✔ host theme override persists independently of the AI selection and can be cleared (5.1772ms)
+ℹ tests 99
+ℹ suites 0
+ℹ pass 99
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1582.0551

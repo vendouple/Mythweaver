@@ -1,0 +1,1650 @@
+[
+ {
+  "name": "d20-strike-01",
+  "section": "Physical throw · eight files",
+  "seconds": 0.55,
+  "prompt": "heavy stone die single drop slate close dry. First corner strike, dense and low with a crisp leading edge. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 9238
+ },
+ {
+  "name": "d20-strike-02",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "polished stone knock granite isolated. Second hard contact from a different angle. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-edge-01",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "single hard resin dice tick tile. Bright edge tick. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-edge-02",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "small pebble tap slate close. Lower, rounder tick. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-edge-03",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "ceramic game piece light tick. Very light tipping contact. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-skid",
+  "section": "Physical throw · eight files",
+  "seconds": 0.75,
+  "prompt": "smooth stone scrape wet tile short. Short gritty slide with a steady middle. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12581
+ },
+ {
+  "name": "d20-rock",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "stone game piece rocking on table single clack. The little weight shift before the last tip. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-seat",
+  "section": "Physical throw · eight files",
+  "seconds": 0.5,
+  "prompt": "domino set down flat stone surface close. Flat, dry final contact with a definite stop. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-ripple",
+  "section": "The first world · four files",
+  "seconds": 1.2,
+  "prompt": "water drop shallow tray close ripple. A tiny splash on the first strike, with a thin sheet of water spreading out. Keep the attack separate from the stone hit. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "gold-trace",
+  "section": "The first world · four files",
+  "seconds": 1.8,
+  "prompt": "bowed brass thin rising harmonic. A delicate metallic thread as engraved lines light up. Avoid a melody. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "portal",
+  "section": "The first world · four files",
+  "seconds": 2.5,
+  "prompt": "underwater surface transition airy swell. Crossing the reflection or opening a magical passage. Favor a hollow middle that opens into air. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "keystone",
+  "section": "The first world · four files",
+  "seconds": 1.1,
+  "prompt": "heavy stone block slides into place thud. The bridge locks together. This should sound like the larger relative of d20-seat. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 18433
+ },
+ {
+  "name": "d20-lift",
+  "section": "D20 and lobby",
+  "seconds": 0.5,
+  "prompt": "small stone lift water suction foley. Grab and lift a wet die. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-release",
+  "section": "D20 and lobby",
+  "seconds": 0.5,
+  "prompt": "short soft air swish close. Fast flick leaves the hand. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-rim",
+  "section": "D20 and lobby",
+  "seconds": 0.6,
+  "prompt": "small brass rim tap muted ring. Die clips the brass boundary. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 10492
+ },
+ {
+  "name": "d20-pair-01",
+  "section": "D20 and lobby",
+  "seconds": 0.5,
+  "prompt": "two polished stones clack together. Two D20s collide hard. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-pair-02",
+  "section": "D20 and lobby",
+  "seconds": 0.5,
+  "prompt": "two resin dice light contact. Glancing collision during advantage. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-resonance",
+  "section": "D20 and lobby",
+  "seconds": 6.0,
+  "prompt": "low bowed metal resonance single sustained note. First impression of the giant die. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 97009
+ },
+ {
+  "name": "d20-fracture",
+  "section": "D20 and lobby",
+  "seconds": 1.2,
+  "prompt": "thick ice stress crack close isolated. Natural 1 or a fissure in the die. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "d20-radiance",
+  "section": "D20 and lobby",
+  "seconds": 2.4,
+  "prompt": "glass harmonics opening bright brass bloom. Natural 20. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 39331
+ },
+ {
+  "name": "facet-pass",
+  "section": "Creation and theme changes",
+  "seconds": 0.9,
+  "prompt": "smooth stone pass by low air movement. A facet or pillar crosses the lens. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "seal-open",
+  "section": "Creation and theme changes",
+  "seconds": 1.3,
+  "prompt": "engraved metal iris unlock rotate. The selected face opens during generation. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 21358
+ },
+ {
+  "name": "stone-rise",
+  "section": "Creation and theme changes",
+  "seconds": 3.0,
+  "prompt": "stone blocks grinding low masonry movement. Terraces rise in groups. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "eclipse",
+  "section": "Creation and theme changes",
+  "seconds": 4.0,
+  "prompt": "low pressure drop muffled wind drain. Menu roll 18, light disappears. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "meteor-pass",
+  "section": "Creation and theme changes",
+  "seconds": 1.7,
+  "prompt": "distant descending whistle soft fire trail. Menu roll 19, passing lights. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 28046
+ },
+ {
+  "name": "arch-failure",
+  "section": "Endings and credits",
+  "seconds": 4.0,
+  "prompt": "Stone bridge structural failure deep crack collapse. One structural break with a heavy middle and space for a separate debris tail. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "world-fold",
+  "section": "Endings and credits",
+  "seconds": 4.5,
+  "prompt": "Deep vacuum implosion reverse air pressure suction. A broad sound that contracts to a point. Try reversing the portal and stone rise before buying this. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 72767
+ },
+ {
+  "name": "last-ember",
+  "section": "Endings and credits",
+  "seconds": 1.0,
+  "prompt": "Single candle wick extinguish soft hiss. The last district goes dark. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "star-pin",
+  "section": "Endings and credits",
+  "seconds": 1.4,
+  "prompt": "Single crystal ping delicate long decay. One player star. Reuse with small pitch changes so the party sounds related. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "thread-release",
+  "section": "Endings and credits",
+  "seconds": 2.4,
+  "prompt": "Harp harmonic release airy string shimmer. The city takes over its own light. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 39331
+ },
+ {
+  "name": "time-hold",
+  "section": "Endings and credits",
+  "seconds": 2.2,
+  "prompt": "Frozen glass overtone tape stop soft. Motion hangs in the air. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 36405
+ },
+ {
+  "name": "rift-open",
+  "section": "Endings and credits",
+  "seconds": 1.8,
+  "prompt": "Deep resonant stone door seal splitting. An opening without a closing impact. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "ferry-creak",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "wooden boat hull creak gentle. Play as the ferry crosses the reflection. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "rail-flyby",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "electric commuter train fast pass, no horn. Play as the train crosses the window. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "glacier-song",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "distant lake ice singing. Play as the aurora opens. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "root-split",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "wet timber slowly cracking. Play as roots break through the chapel floor. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "wet-tires",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "distant car passing wet pavement. Play as headlamps sweep by. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "relay-bank",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "electrical relays switching in sequence. Pan the clicks down the runway. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "steam-whistle",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "distant steam locomotive whistle across canyon. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "fleet-ignition",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "interior hull vibration engine startup. Play as ships turn. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "iron-stairs",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "folding wrought iron steps. Play as the stairs unlock overhead. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "sail-fill",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "heavy canvas sail snapping full in wind. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "paper-lantern",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "thin paper flutter with warm flame. Play as lanterns lift. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "vault-rotate",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "ancient circular stone door rolling with grit. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "oven-door",
+  "section": "World accents",
+  "seconds": 1.5,
+  "prompt": "small cast iron oven latch and wooden handle. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "gold-engrave",
+  "section": "Extra details",
+  "seconds": 0.7,
+  "prompt": "engraver graver cutting copper plate close single stroke. A dry scratch as a river cuts into the die, just before the pitched gold-trace. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "ferry-wake",
+  "section": "Extra details",
+  "seconds": 3.0,
+  "prompt": "small rowboat bow wash close pass no motor. Water parts at the bow and carries us from tabletop to canyon. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "rail-doors",
+  "section": "Extra details",
+  "seconds": 1.3,
+  "prompt": "commuter train doors close isolated no beep. A sliding pair of doors seals with a rubber thump, cutting off the cathedral bell in Neon Grid. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 21358
+ },
+ {
+  "name": "arch-strain",
+  "section": "Extra details",
+  "seconds": 1.5,
+  "prompt": "stone under pressure grit stress creak no collapse. A short gritty groan as the keystone shifts before the span fails. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "d20-spin",
+  "section": "D20 and cinematic",
+  "seconds": 1.5,
+  "prompt": "stone die rapid spin tabletop slowing wobble. A polished stone die spins rapidly on one vertex, wavering before it stops. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "d20-drag",
+  "section": "D20 and cinematic",
+  "seconds": 0.8,
+  "prompt": "polished stone scrape wet slate close. A heavy faceted die scrapes across wet slate. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "d20-shatter",
+  "section": "D20 and cinematic",
+  "seconds": 2.5,
+  "prompt": "thick obsidian glass shatter heavy shards. Volcanic glass fractures into heavy pieces with a few bright chips. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "gold-retract",
+  "section": "D20 and cinematic",
+  "seconds": 2.0,
+  "prompt": "reverse delicate metal shimmer granular retract. A fine metallic shimmer drains backward through carved grooves. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "world-awaken",
+  "section": "D20 and cinematic",
+  "seconds": 4.0,
+  "prompt": "monumental stone resonance airy awakening no music. A deep restrained stone resonance opens into a living world. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "constellation-link",
+  "section": "D20 and cinematic",
+  "seconds": 0.8,
+  "prompt": "two glass star chimes linked soft. Two delicate star tones join with a tiny bright connection. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "armor-movement",
+  "section": "Gameplay and storytelling",
+  "seconds": 0.8,
+  "prompt": "subtle leather armor pieces move close foley. Quiet leather and armor shifting with one deliberate movement. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "sword-draw",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.0,
+  "prompt": "sword draw scabbard short clean. A blade clears its scabbard with a restrained metal ring. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "bow-draw",
+  "section": "Gameplay and storytelling",
+  "seconds": 0.9,
+  "prompt": "wood bowstring draw tension release no arrow. A bow bends under tension, string creaks, then holds. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "body-fall",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.2,
+  "prompt": "person falling onto dirt body impact foley. A person falls onto packed earth with clothing movement. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "monster-growl",
+  "section": "Gameplay and storytelling",
+  "seconds": 2.5,
+  "prompt": "fantasy monster low threatening growl breath. A low creature growl with rough breath and no words. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "distant-scream",
+  "section": "Gameplay and storytelling",
+  "seconds": 2.0,
+  "prompt": "distant frightened scream reverberant no words. A distant human cry quickly softened by space. isolated sound effect with its natural tail, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "breathing-heavy",
+  "section": "Gameplay and storytelling",
+  "seconds": 4.0,
+  "prompt": "exhausted human breathing close short. Tired, steady breathing after exertion without panic. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "torch-ignite",
+  "section": "Gameplay and storytelling",
+  "seconds": 0.8,
+  "prompt": "torch flint ignition wick catches. Flint spark, wick catch and a gentle flame flutter. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "chest-open",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.5,
+  "prompt": "old wooden treasure chest open hinge latch. A creaking wooden lid and a small latch settling. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "potion-drink",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.5,
+  "prompt": "small potion bottle cork uncork sip foley. A brief cork pull, liquid sip and bottle tilt. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "magic-dark",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.8,
+  "prompt": "dark magic pulse hollow low spectral. A shadowy spell pulse with a low hollow tail. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "magic-ice",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.8,
+  "prompt": "ice crystals forming crystalline frost crackle. Bright frost crystals spread with a crisp frozen crackle. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "magic-lightning",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.2,
+  "prompt": "fantasy lightning arc crackle short. A sharp electrical arc with a short sizzling tail. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "magic-fire",
+  "section": "Gameplay and storytelling",
+  "seconds": 1.3,
+  "prompt": "magical fire spell ignition burst. A compact flame rush with a clean ignition and soft crackle. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 21358
+ },
+ {
+  "name": "punch",
+  "section": "Combat",
+  "seconds": 0.5,
+  "prompt": "single body punch impact foley close. A single fist landing on a body, for bar brawls and unarmed fights. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "blade-hit",
+  "section": "Combat",
+  "seconds": 0.7,
+  "prompt": "sword slash flesh hit short no scream. A blade connecting with its target. sword covers the swing or a clash. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "miss-whoosh",
+  "section": "Combat",
+  "seconds": 0.5,
+  "prompt": "fast weapon swing whoosh miss. A swing that finds only air. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "gun-cock",
+  "section": "Combat",
+  "seconds": 0.7,
+  "prompt": "revolver hammer cock close single. A hammer cocked or slide racked before a shot, for western, noir, modern, postapoc and pulp. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "auto-fire",
+  "section": "Combat",
+  "seconds": 1.8,
+  "prompt": "short automatic rifle burst no echo. A short automatic burst, distinct from the single gunshot. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "energy-shield-hit",
+  "section": "Combat",
+  "seconds": 1.0,
+  "prompt": "sci-fi force field impact deflect hum. A force field absorbing a hit with a humming deflection. shield is wood or metal. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "cannon",
+  "section": "Combat",
+  "seconds": 2.5,
+  "prompt": "ship cannon single shot distant boom. A single cannon shot with a short rolling tail, for pirate, steampunk and boarding actions. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "blunt-hit",
+  "section": "Combat",
+  "seconds": 0.7,
+  "prompt": "heavy blunt weapon impact thud. A mace, hammer or club landing with a heavy thud. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "armor-hit",
+  "section": "Combat",
+  "seconds": 0.7,
+  "prompt": "sword strike on plate armor clang. A blow glancing off plate. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "crossbow",
+  "section": "Combat",
+  "seconds": 0.9,
+  "prompt": "crossbow trigger release bolt shot. A crossbow release with a hard mechanical snap, distinct from arrow. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "whip-crack",
+  "section": "Combat",
+  "seconds": 0.6,
+  "prompt": "single bullwhip crack. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 10492
+ },
+ {
+  "name": "bomb-fuse",
+  "section": "Combat",
+  "seconds": 2.5,
+  "prompt": "burning fuse sizzle short. A lit fuse hissing toward a blast. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "energy-blade",
+  "section": "Combat",
+  "seconds": 1.2,
+  "prompt": "sci-fi energy sword ignite swing hum. A humming energy blade igniting and swinging. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "steam-hiss",
+  "section": "Genre signatures",
+  "seconds": 1.5,
+  "prompt": "steam pipe valve release hiss short. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "gear-clank",
+  "section": "Genre signatures",
+  "seconds": 1.2,
+  "prompt": "heavy clockwork gears engage clank. Heavy gears engaging. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "floorboard-creak",
+  "section": "Genre signatures",
+  "seconds": 1.0,
+  "prompt": "single old floorboard creak under weight. One board giving under weight. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "door-slam",
+  "section": "Genre signatures",
+  "seconds": 1.0,
+  "prompt": "heavy door slam hard single. A hard slam, distinct from the latched door-close. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "light-flicker",
+  "section": "Genre signatures",
+  "seconds": 2.0,
+  "prompt": "fluorescent light flicker buzz electrical. A failing light buzzing on and off. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "phone-ring",
+  "section": "Genre signatures",
+  "seconds": 4.0,
+  "prompt": "vintage rotary phone ring two rings. Two rings, no answer. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "typewriter",
+  "section": "Genre signatures",
+  "seconds": 2.5,
+  "prompt": "typewriter few keystrokes and carriage bell. A few keystrokes and a carriage bell. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "hologram",
+  "section": "Genre signatures",
+  "seconds": 1.2,
+  "prompt": "hologram projection activate digital shimmer. A projection flickering on. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "ftl-jump",
+  "section": "Genre signatures",
+  "seconds": 3.0,
+  "prompt": "spaceship hyperspace jump whoosh boom. A ship leaping to faster-than-light. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "geiger",
+  "section": "Genre signatures",
+  "seconds": 2.5,
+  "prompt": "geiger counter clicking rising short. Clicks rising as radiation climbs. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "gong",
+  "section": "Genre signatures",
+  "seconds": 6.0,
+  "prompt": "single large gong strike long decay. One strike with its natural decay. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 97009
+ },
+ {
+  "name": "flyby",
+  "section": "Genre signatures",
+  "seconds": 1.4,
+  "prompt": "fast superhero flyby air whoosh. Someone passing at superhuman speed. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "super-landing",
+  "section": "Genre signatures",
+  "seconds": 1.8,
+  "prompt": "heavy ground impact landing concrete crack. A hero landing hard enough to crack the pavement. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "saloon-doors",
+  "section": "Genre signatures",
+  "seconds": 1.4,
+  "prompt": "saloon swinging doors creak flap. Swinging doors flapping shut. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "spurs",
+  "section": "Genre signatures",
+  "seconds": 2.0,
+  "prompt": "cowboy boots spurs jingle slow steps. A few slow steps with jingling spurs. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "boulder-roll",
+  "section": "Genre signatures",
+  "seconds": 4.0,
+  "prompt": "giant boulder rolling stone corridor rumble. A huge stone ball rolling down a passage. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "bat-swarm",
+  "section": "Genre signatures",
+  "seconds": 3.0,
+  "prompt": "bats swarm flutter burst cave. A burst of wings from the rafters. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "lighter-flick",
+  "section": "Genre signatures",
+  "seconds": 0.9,
+  "prompt": "zippo lighter open flick ignite. A metal lighter opening and catching. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "engine-start",
+  "section": "Genre signatures",
+  "seconds": 3.0,
+  "prompt": "car engine start rev short. An engine turning over and catching. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "car-door",
+  "section": "Genre signatures",
+  "seconds": 0.9,
+  "prompt": "car door close solid single. A car door closing with a solid thunk. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "helicopter-pass",
+  "section": "Genre signatures",
+  "seconds": 4.0,
+  "prompt": "helicopter flyover pass overhead. A helicopter passing overhead. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "robot-servo",
+  "section": "Genre signatures",
+  "seconds": 1.2,
+  "prompt": "robot servo motor movement whir. Servos whirring as a machine moves. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "kettle-whistle",
+  "section": "Genre signatures",
+  "seconds": 3.0,
+  "prompt": "tea kettle whistle rising short. A kettle coming to the boil. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "cat-purr",
+  "section": "Genre signatures",
+  "seconds": 3.0,
+  "prompt": "cat purring close short. A content cat close by. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "bamboo-knock",
+  "section": "Genre signatures",
+  "seconds": 1.0,
+  "prompt": "shishi odoshi bamboo fountain knock. A garden water fountain tipping and knocking on stone. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "wings-flap",
+  "section": "Creatures and exploration",
+  "seconds": 2.0,
+  "prompt": "large leathery wings flapping takeoff. Large leathery wings taking off, for dragons and gargoyles. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "hiss",
+  "section": "Creatures and exploration",
+  "seconds": 1.5,
+  "prompt": "large serpent hiss close. A large serpent's warning. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "wolf-howl",
+  "section": "Creatures and exploration",
+  "seconds": 4.0,
+  "prompt": "distant lone wolf howl night. A single distant howl at night. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "bones-rattle",
+  "section": "Creatures and exploration",
+  "seconds": 1.5,
+  "prompt": "skeleton bones rattle dry. Dry bones stirring, for undead and gothic scenes. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "water-drip",
+  "section": "Creatures and exploration",
+  "seconds": 1.2,
+  "prompt": "single cave water drip echo. A single drip echoing in a cave. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "lockpick",
+  "section": "Creatures and exploration",
+  "seconds": 2.0,
+  "prompt": "lockpicking pins clicking tension. Pins clicking under a tension wrench. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "map-unfold",
+  "section": "Creatures and exploration",
+  "seconds": 1.4,
+  "prompt": "old parchment map unrolled. An old map unrolled on a table. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "glass-clink",
+  "section": "Creatures and exploration",
+  "seconds": 0.8,
+  "prompt": "two tankards clink tavern toast no voices. Two tankards meeting in a toast. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "branch-snap",
+  "section": "Creatures and exploration",
+  "seconds": 0.5,
+  "prompt": "single dry twig snap underfoot. A twig breaking underfoot and giving someone away. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "bush-rustle",
+  "section": "Creatures and exploration",
+  "seconds": 1.4,
+  "prompt": "bush leaves rustle movement short. Something moving through undergrowth. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "portcullis",
+  "section": "Creatures and exploration",
+  "seconds": 4.0,
+  "prompt": "castle portcullis chain gate raise. An iron gate grinding up or slamming down. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "rope-bridge",
+  "section": "Creatures and exploration",
+  "seconds": 3.0,
+  "prompt": "rope bridge wood planks creak sway. Planks and rope creaking under weight. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "key-jingle",
+  "section": "Creatures and exploration",
+  "seconds": 1.0,
+  "prompt": "bunch of old keys jingle. A ring of keys taken from a belt. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "book-close",
+  "section": "Creatures and exploration",
+  "seconds": 0.7,
+  "prompt": "heavy old book close thump. A heavy tome shut with a dusty thump. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "bag-rummage",
+  "section": "Creatures and exploration",
+  "seconds": 1.8,
+  "prompt": "rummaging through leather bag items. Digging through a pack for something. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "ice-crack",
+  "section": "Creatures and exploration",
+  "seconds": 1.5,
+  "prompt": "frozen lake ice crack under weight. Ice splitting underfoot. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "tree-fall",
+  "section": "Creatures and exploration",
+  "seconds": 4.0,
+  "prompt": "tree crack splinter fall crash. A tree splintering and crashing down. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "rockslide",
+  "section": "Creatures and exploration",
+  "seconds": 4.0,
+  "prompt": "rockslide stones tumbling down slope. Rocks tumbling down a slope, larger than debris. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "lava-bubble",
+  "section": "Creatures and exploration",
+  "seconds": 2.5,
+  "prompt": "lava bubbling thick pop. Thick molten rock bubbling and popping. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "wagon-wheels",
+  "section": "Creatures and exploration",
+  "seconds": 4.0,
+  "prompt": "wooden wagon wheels rolling dirt road. A cart rolling over a rough road, for western and fantasy travel. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "crowd-cheer",
+  "section": "Creatures and exploration",
+  "seconds": 3.0,
+  "prompt": "crowd cheer short no words. A crowd roaring approval at an arena or coronation, with no words. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "magic-holy",
+  "section": "Magic schools",
+  "seconds": 1.8,
+  "prompt": "holy light spell radiant shimmer. A warm radiant blessing or smite. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "magic-poison",
+  "section": "Magic schools",
+  "seconds": 1.8,
+  "prompt": "poison acid spell bubbling hiss. A bubbling, hissing toxic spell. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "magic-earth",
+  "section": "Magic schools",
+  "seconds": 1.8,
+  "prompt": "earth magic stone burst rumble. Stone erupting from the ground. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "summon",
+  "section": "Magic schools",
+  "seconds": 3.0,
+  "prompt": "magic summoning swirl portal arrival. A creature or ally called into being. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "barrier-up",
+  "section": "Magic schools",
+  "seconds": 1.4,
+  "prompt": "magic barrier shield activate hum. A magical shield forming, the opposite of shield-break. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "invisibility",
+  "section": "Magic schools",
+  "seconds": 1.4,
+  "prompt": "invisibility spell fade shimmer out. A figure fading from sight. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 23030
+ },
+ {
+  "name": "player-leave",
+  "section": "Phone and lobby",
+  "seconds": 0.9,
+  "prompt": "The counterpart to join: a soft descending two-note. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "your-turn",
+  "section": "Phone and lobby",
+  "seconds": 0.7,
+  "prompt": "A gentle ping on a player's phone when it is their move. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "timer-warning",
+  "section": "Phone and lobby",
+  "seconds": 1.2,
+  "prompt": "A countdown is nearly up. Urgent but not harsh. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "error",
+  "section": "Phone and lobby",
+  "seconds": 0.5,
+  "prompt": "An invalid action or a lost connection. A soft buzz, gentler than code-denied. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "d20-shake",
+  "section": "Phone and lobby",
+  "seconds": 1.5,
+  "prompt": "dice shaking in cupped hands close. Dice rattled in cupped hands before a throw. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "menu-open",
+  "section": "Phone and lobby",
+  "seconds": 0.5,
+  "prompt": "A panel or sheet sliding open. Soft and airy. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "menu-close",
+  "section": "Phone and lobby",
+  "seconds": 0.5,
+  "prompt": "The matching close, slightly lower. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "notification",
+  "section": "Phone and lobby",
+  "seconds": 0.7,
+  "prompt": "A new message or prompt arriving on a phone. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 12163
+ },
+ {
+  "name": "reconnect",
+  "section": "Phone and lobby",
+  "seconds": 0.9,
+  "prompt": "A player's connection coming back, the counterpart to error. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 15089
+ },
+ {
+  "name": "darkness",
+  "section": "Cinematic stage effects",
+  "seconds": 1.8,
+  "prompt": "Descending shadow swell low filtered breath. Descending shadow swell or ominous low whoosh. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 29300
+ },
+ {
+  "name": "door-creak",
+  "section": "Doors and entrances",
+  "seconds": 2,
+  "prompt": "Slow wooden hinge creak. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "door-open",
+  "section": "Doors and entrances",
+  "seconds": 1.5,
+  "prompt": "General door latch and opening movement. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "door-close",
+  "section": "Doors and entrances",
+  "seconds": 1.2,
+  "prompt": "General door closing with a firm latch. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "knock",
+  "section": "Doors and entrances",
+  "seconds": 1.5,
+  "prompt": "Two or three clear knocks on wood. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "airlock-open",
+  "section": "Doors and entrances",
+  "seconds": 2,
+  "prompt": "Pneumatic seal release and mechanical slide. For Hyperlane, look for pneumatic pressure release as the dock unlocks. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "airlock-close",
+  "section": "Doors and entrances",
+  "seconds": 2,
+  "prompt": "Mechanical slide followed by a pressure seal. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "code-beep",
+  "section": "Technology and alerts",
+  "seconds": 0.5,
+  "prompt": "Short keypad input tone. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "code-success",
+  "section": "Technology and alerts",
+  "seconds": 1,
+  "prompt": "Clean ascending access-granted chime. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "code-denied",
+  "section": "Technology and alerts",
+  "seconds": 1,
+  "prompt": "Harsh descending rejection buzz. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "alarm",
+  "section": "Technology and alerts",
+  "seconds": 3,
+  "prompt": "Short repeating warning alarm. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "siren",
+  "section": "Technology and alerts",
+  "seconds": 3,
+  "prompt": "Urgent emergency siren burst. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "radio-static",
+  "section": "Technology and alerts",
+  "seconds": 1.5,
+  "prompt": "Brief radio crackle or transmission breakup. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "power-up",
+  "section": "Technology and alerts",
+  "seconds": 2.5,
+  "prompt": "Rising electrical or reactor startup swell. For Signal City, look for transformer rising energy pulse through the skyline. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "power-down",
+  "section": "Technology and alerts",
+  "seconds": 2.5,
+  "prompt": "Falling shutdown tone with a fading hum. For Ashfall, look for transformer sputter shutdown when the grid fails. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "explosion",
+  "section": "Combat and destruction",
+  "seconds": 3,
+  "prompt": "Cinematic blast with a short low-end tail. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "gunshot",
+  "section": "Combat and destruction",
+  "seconds": 1,
+  "prompt": "Punchy single gunshot without a long echo. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "laser",
+  "section": "Combat and destruction",
+  "seconds": 0.8,
+  "prompt": "Fast sci-fi energy shot. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "impact",
+  "section": "Combat and destruction",
+  "seconds": 1,
+  "prompt": "General heavy hit for collisions and blows. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "debris",
+  "section": "Combat and destruction",
+  "seconds": 2.5,
+  "prompt": "Loose masonry falling stones short tail. Falling stones, rubble, or scattered wreckage. Small fragments after the span gives way. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "glass-break",
+  "section": "Combat and destruction",
+  "seconds": 1.5,
+  "prompt": "Sharp window or bottle shatter. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "sword",
+  "section": "Combat and destruction",
+  "seconds": 1,
+  "prompt": "Fast blade swing or metal clash. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "arrow",
+  "section": "Combat and destruction",
+  "seconds": 1.2,
+  "prompt": "Bow release followed by a quick arrow pass. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "shield",
+  "section": "Combat and destruction",
+  "seconds": 0.8,
+  "prompt": "Solid metal or wooden shield block. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "footsteps",
+  "section": "Movement and creatures",
+  "seconds": 3,
+  "prompt": "Short neutral sequence of approaching footsteps. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "horse",
+  "section": "Movement and creatures",
+  "seconds": 2.5,
+  "prompt": "Brief hoofbeats or a horse snort and step. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "creature-roar",
+  "section": "Movement and creatures",
+  "seconds": 2.5,
+  "prompt": "Genre-neutral monster roar with no recognizable animal call. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "whisper",
+  "section": "Movement and creatures",
+  "seconds": 3,
+  "prompt": "Indistinct supernatural whisper with no intelligible words. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "thunder",
+  "section": "Weather and elements",
+  "seconds": 4,
+  "prompt": "Strong thunder crack with a compact rumble. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "fire-burst",
+  "section": "Weather and elements",
+  "seconds": 1.5,
+  "prompt": "Sudden ignition or magical flame burst. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "splash",
+  "section": "Weather and elements",
+  "seconds": 1.2,
+  "prompt": "Medium water impact. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "wind-gust",
+  "section": "Weather and elements",
+  "seconds": 1.5,
+  "prompt": "Fast gust or air displacement whoosh. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "magic",
+  "section": "Magic and the supernatural",
+  "seconds": 1.5,
+  "prompt": "General magical shimmer or spell release. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "spell-fail",
+  "section": "Magic and the supernatural",
+  "seconds": 1.5,
+  "prompt": "Unstable magical sputter and collapse. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "heal",
+  "section": "Magic and the supernatural",
+  "seconds": 2,
+  "prompt": "Gentle restorative shimmer with a soft resolution. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "trap",
+  "section": "Traps, locks, and items",
+  "seconds": 1,
+  "prompt": "Mechanical trigger followed by a quick snap. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "lock-click",
+  "section": "Traps, locks, and items",
+  "seconds": 0.5,
+  "prompt": "precision brass detent single click. Precise lock, latch, or mechanism click. Select a face or lock a world in place. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 8820
+ },
+ {
+  "name": "coin",
+  "section": "Traps, locks, and items",
+  "seconds": 1,
+  "prompt": "A few coins landing on a hard surface. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "item-pickup",
+  "section": "Traps, locks, and items",
+  "seconds": 0.8,
+  "prompt": "Small rewarding inventory pickup chime. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "reveal",
+  "section": "Additional story cues",
+  "seconds": 2.0,
+  "prompt": "gentle expansive reveal breath. Soft dramatic reveal accent. The full skyline first becomes visible. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "discovery",
+  "section": "Additional story cues",
+  "seconds": 1.5,
+  "prompt": "Restrained clue or secret-found chime. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "quest-complete",
+  "section": "Additional story cues",
+  "seconds": 2,
+  "prompt": "Brief milestone resolution. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "level-up",
+  "section": "Additional story cues",
+  "seconds": 2,
+  "prompt": "Rising achievement flourish. short clean game UI sound, subtle, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "spell-charge",
+  "section": "Additional story cues",
+  "seconds": 2,
+  "prompt": "Compact gathering-energy swell. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 33061
+ },
+ {
+  "name": "shield-break",
+  "section": "Additional story cues",
+  "seconds": 1.5,
+  "prompt": "Barrier crack and collapse. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "teleport",
+  "section": "Additional story cues",
+  "seconds": 1,
+  "prompt": "Quick displacement whoosh. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "glitch",
+  "section": "Additional story cues",
+  "seconds": 1,
+  "prompt": "Short signal breakup. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "scan",
+  "section": "Additional story cues",
+  "seconds": 1.5,
+  "prompt": "Electronic sweep. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "radio-call",
+  "section": "Additional story cues",
+  "seconds": 1.2,
+  "prompt": "Radio squelch without words. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 20105
+ },
+ {
+  "name": "reload",
+  "section": "Additional story cues",
+  "seconds": 1,
+  "prompt": "Mechanical magazine or chamber movement. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "ricochet",
+  "section": "Additional story cues",
+  "seconds": 0.8,
+  "prompt": "Single deflection whine. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "footsteps-stone",
+  "section": "Additional story cues",
+  "seconds": 2.5,
+  "prompt": "A few hard-floor steps. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "footsteps-water",
+  "section": "Additional story cues",
+  "seconds": 2.5,
+  "prompt": "A few shallow-water steps. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "footsteps-snow",
+  "section": "Additional story cues",
+  "seconds": 2.5,
+  "prompt": "A few packed-snow steps. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 40585
+ },
+ {
+  "name": "chain-rattle",
+  "section": "Additional story cues",
+  "seconds": 1.5,
+  "prompt": "Short loose-chain movement. For Brass Foundry, look for heavy chain taking tension on the first flywheel turn. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "page-turn",
+  "section": "Additional story cues",
+  "seconds": 0.8,
+  "prompt": "A single paper page, distinct from the generic beat cue. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 13835
+ },
+ {
+  "name": "quill-write",
+  "section": "Additional story cues",
+  "seconds": 1.0,
+  "prompt": "Short fountain pen stroke on textured paper. Brief pen or quill scratch. Optional single accent when the chronicle opens. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 17179
+ },
+ {
+  "name": "bell",
+  "section": "Additional story cues",
+  "seconds": 8.0,
+  "prompt": "distant single cathedral bell long decay. Single bell strike. Bell in the foreground and cathedral transition. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 129192
+ },
+ {
+  "name": "clock-tick",
+  "section": "Additional story cues",
+  "seconds": 3,
+  "prompt": "A few restrained clock ticks. isolated sound effect, dry, no music",
+  "status": "ok",
+  "bytes": 48944
+ },
+ {
+  "name": "crowd-gasp",
+  "section": "Additional story cues",
+  "seconds": 1.5,
+  "prompt": "Brief collective reaction without words. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 24702
+ },
+ {
+  "name": "applause",
+  "section": "Additional story cues",
+  "seconds": 4,
+  "prompt": "Short group applause. isolated sound effect, dry, no music, no speech, no intelligible words",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "intro-rise",
+  "section": "Additional story cues",
+  "seconds": 4.0,
+  "prompt": "cinematic airy swell no drums no hit. Optional opening-preview swell. Optional build toward the first wide shot. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 65244
+ },
+ {
+  "name": "outro-resolve",
+  "section": "Additional story cues",
+  "seconds": 3.0,
+  "prompt": "Quiet warm resolution glass harmonic tail. Optional finale-preview resolution. Keep it neutral enough to sit over a score. isolated sound effect with its natural tail, no music",
+  "status": "ok",
+  "bytes": 48944
+ }
+]

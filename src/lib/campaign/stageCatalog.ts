@@ -8,16 +8,18 @@ export const SFX_CUES = [
   "beat", "heartbeat", "rumble", "flash", "darkness",
   "door-creak", "door-open", "door-close", "knock",
   "airlock-open", "airlock-close", "code-beep", "code-success", "code-denied",
-  "alarm", "siren", "radio-static", "power-up", "power-down",
-  "explosion", "gunshot", "laser", "impact", "debris", "glass-break",
-  "sword", "arrow", "shield", "footsteps", "horse",
+  "alarm", "alarm-ship", "siren", "radio-static", "power-up", "power-down",
+  "explosion", "gunshot", "shotgun", "laser", "impact", "debris", "glass-break",
+  "sword", "arrow", "arrow-flyby", "shield", "footsteps", "horse",
   "thunder", "fire-burst", "splash", "wind-gust",
   "magic", "portal", "spell-fail", "creature-roar", "whisper",
   "trap", "lock-click", "coin", "item-pickup", "heal",
-  "reveal", "discovery", "quest-complete", "level-up", "spell-charge", "shield-break",
-  "teleport", "glitch", "scan", "radio-call", "reload", "ricochet",
+  "reveal", "discovery", "spell-charge", "shield-break",
+  "teleport", "glitch", "scan", "radio-call", "reload", "ricochet", "ricochet-metal",
   "footsteps-stone", "footsteps-water", "footsteps-snow", "chain-rattle",
   "page-turn", "quill-write", "bell", "clock-tick", "crowd-gasp", "applause",
+  "vault-open", "vault-open-light", "vault-open-heavy", "sliding-door-heavy", "sliding-door-heavy-close",
+  "vault-close", "vault-close-light", "vault-close-heavy", "safe-dial", "safe-dial-old",
   "intro-rise", "outro-resolve"
 ] as const;
 

@@ -330,21 +330,74 @@ const SKIES: Partial<Record<ThemeKey, [string, string, string]>> = {
 function sky(kit: Kit) {
   const stops = SKIES[kit.visual.key];
   if (!kit.full || !stops) return;
-  const [zenith, mid, horizon] = stops;
-  const texture = kit.track(canvasTexture(4, 256, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, zenith);
-    g.addColorStop(0.42, mid);
-    g.addColorStop(0.62, horizon);
-    g.addColorStop(0.7, mid);
-    g.addColorStop(1, zenith);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 4, 256);
+  // Bake seamless cloud density at several scales. The sky moves by sampling
+  // this small repeating texture twice, including on integrated phone GPUs.
+  const noise = kit.track(canvasTexture(256, 256, (ctx) => {
+    const pixels = ctx.createImageData(256, 256);
+    const random = mulberry32(1731);
+    for (let cells = 4; cells <= 64; cells *= 2) {
+      const lattice = Float32Array.from({ length: cells * cells }, () => random());
+      const sample = (x: number, y: number) => lattice[(y % cells) * cells + x % cells];
+      const weight = 520 / cells;
+      for (let y = 0; y < 256; y++) {
+        const v = y * cells / 256;
+        const row = Math.floor(v);
+        const fy = THREE.MathUtils.smoothstep(v - row, 0, 1);
+        for (let x = 0; x < 256; x++) {
+          const u = x * cells / 256;
+          const col = Math.floor(u);
+          const fx = THREE.MathUtils.smoothstep(u - col, 0, 1);
+          const top = THREE.MathUtils.lerp(sample(col, row), sample(col + 1, row), fx);
+          const bottom = THREE.MathUtils.lerp(sample(col, row + 1), sample(col + 1, row + 1), fx);
+          const i = (y * 256 + x) * 4;
+          pixels.data[i] += weight * THREE.MathUtils.lerp(top, bottom, fy);
+          pixels.data[i + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
   }));
-  const mesh = new THREE.Mesh(kit.track(new THREE.PlaneGeometry(kit.W * 4, kit.H * 4)), kit.track(new THREE.MeshBasicMaterial({ map: texture, fog: false, depthWrite: false })));
+  noise.wrapS = noise.wrapT = THREE.RepeatWrapping;
+  noise.colorSpace = THREE.NoColorSpace;
+  const material = kit.track(new THREE.ShaderMaterial({
+    depthWrite: false,
+    uniforms: {
+      clouds: { value: noise }, time: { value: 0 },
+      zenith: { value: new THREE.Color(stops[0]) }, middle: { value: new THREE.Color(stops[1]) },
+      horizon: { value: new THREE.Color(stops[2]) }, lightTint: { value: new THREE.Color(kit.visual.secondary) }
+    },
+    vertexShader: `
+      varying vec2 skyUv;
+      void main() {
+        skyUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 skyUv;
+      uniform sampler2D clouds;
+      uniform float time;
+      uniform vec3 zenith, middle, horizon, lightTint;
+      void main() {
+        vec2 uv = skyUv;
+        vec2 wind = vec2(time * .002, time * .0004);
+        vec2 p = uv * vec2(3.8, 2.9);
+        float broad = texture2D(clouds, p + wind).r;
+        float detail = texture2D(clouds, p * 2.9 - wind + broad * .17).r;
+        float density = smoothstep(.30, .73, .73 * broad + .27 * detail);
+        float band = exp(-abs(uv.y - .47) * 9.);
+        float glow = exp(-length((uv - vec2(.55, .52)) * vec2(2., 1.)) * 10.);
+        vec3 base = mix(zenith, middle, band);
+        base = mix(base, horizon, band * .65 + glow * .25);
+        vec3 mist = horizon * .74 + lightTint * (.048 + glow * .18);
+        gl_FragColor = vec4(mix(base, mist, density * (.4 + band * .5)), 1.);
+        #include <colorspace_fragment>
+      }`
+  }));
+  const mesh = new THREE.Mesh(kit.track(new THREE.PlaneGeometry(kit.W * 4, kit.H * 4)), material);
   mesh.position.set(0, kit.H * 0.15, kit.Z - 34);
   mesh.renderOrder = -20;
   kit.root.add(mesh);
+  return material.uniforms.time;
 }
 
 /** Jagged ridge profile across the width. */
@@ -572,10 +625,13 @@ export function createThemeEnvironment(scene: THREE.Scene, visual: ThemeVisual, 
     rand: mulberry32(visual.key.split("").reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7))
   };
   kit.glow = kit.track(glowTexture());
-  sky(kit);
+  const skyTime = sky(kit);
   const update = builder(kit);
   return {
-    update,
+    update: (frame) => {
+      if (skyTime) skyTime.value = frame.t;
+      update(frame);
+    },
     dispose: () => {
       scene.remove(root);
       for (const item of disposables) item.dispose();
@@ -586,6 +642,70 @@ export function createThemeEnvironment(scene: THREE.Scene, visual: ThemeVisual, 
 /* ═══════════════════════════════════════════════════════════════════════
    1. FANTASY — Aurora Vale
    ═══════════════════════════════════════════════════════════════════════ */
+/** A river threads between two banks. Sharing the cone geometry keeps the
+ * entire forest to one draw call, even where the near trees have three tiers. */
+function buildValley(kit: Kit) {
+  const { W, H, Z } = kit;
+  const random = mulberry32(4819);
+  const waterVertices: number[] = [];
+  const waterColors: number[] = [];
+  const groundVertices: number[] = [];
+  const groundColors: number[] = [];
+  const indices: number[] = [];
+  const count = 48;
+  const river = (f: number) => W * (.09 + Math.sin(f * 7) * .08 + f * .04);
+  for (let i = 0; i <= count; i++) {
+    const f = i / count;
+    const z = Z - 7 + f * 19;
+    const width = W * (.005 + .045 * f);
+    const y = -H * (.12 + f * .035);
+    const shimmer = new THREE.Color("#355368").lerp(new THREE.Color("#9386b3"), random() * .6);
+    for (const side of [-1, 1]) {
+      groundVertices.push(side * W, y - .035, z);
+      const ground = new THREE.Color("#263140").lerp(new THREE.Color("#0a1322"), f);
+      groundColors.push(ground.r, ground.g, ground.b);
+      waterVertices.push(river(f) + side * width, y, z);
+      waterColors.push(shimmer.r, shimmer.g, shimmer.b);
+    }
+    if (i < count) {
+      const j = i * 2;
+      indices.push(j, j + 1, j + 2, j + 1, j + 3, j + 2);
+    }
+  }
+  const water = kit.track(new THREE.BufferGeometry());
+  water.setAttribute("position", new THREE.Float32BufferAttribute(waterVertices, 3));
+  water.setAttribute("color", new THREE.Float32BufferAttribute(waterColors, 3));
+  water.setIndex(indices);
+  const ribbon = new THREE.Mesh(water, kit.track(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })));
+  kit.root.add(ribbon);
+
+  const ground = kit.track(new THREE.BufferGeometry());
+  ground.setAttribute("position", new THREE.Float32BufferAttribute(groundVertices, 3));
+  ground.setAttribute("color", new THREE.Float32BufferAttribute(groundColors, 3));
+  ground.setIndex(indices);
+  kit.root.add(new THREE.Mesh(ground, ribbon.material));
+
+  const trees = kit.track(new THREE.InstancedMesh(kit.track(new THREE.ConeGeometry(1, 1, 7)),
+    kit.track(new THREE.MeshBasicMaterial({ fog: false })), 180 * 3));
+  const branch = new THREE.Object3D();
+  const color = new THREE.Color();
+  for (let i = 0; i < 180; i++) {
+    const f = random();
+    const side = i % 2 ? 1 : -1;
+    const x = river(f) + side * W * (.018 + f * .05 + random() * .39);
+    const h = H * (.022 + random() * .06);
+    for (let tier = 0; tier < 3; tier++) {
+      branch.position.set(x, -H * (.12 + f * .035) + h * (.22 + tier * .25), Z - 7 + f * 19);
+      branch.scale.set(h * (.29 - tier * .06), h * .59, h * (.29 - tier * .06));
+      branch.updateMatrix();
+      trees.setMatrixAt(i * 3 + tier, branch.matrix);
+      color.set("#172c39").lerp(new THREE.Color("#070e1c"), f).multiplyScalar(.75 + tier * .14);
+      trees.setColorAt(i * 3 + tier, color);
+    }
+  }
+  kit.root.add(trees);
+}
+
 function buildFantasy(kit: Kit): Frame {
   const { W, H, Z, visual } = kit;
   const curtainTex = kit.track(canvasTexture(512, 256, (ctx) => {
@@ -615,6 +735,7 @@ function buildFantasy(kit: Kit): Frame {
 
   if (kit.full) {
     silhouette(kit, ridge(kit, -H * 0.2, H * 0.22, 22, 0.8), -H, Z - 9, "#0a0c1c", { color: visual.secondary, opacity: 0.25 });
+    buildValley(kit);
     // A castle on the far ridge: keep, two towers with pointed roofs.
     const c = W * 0.18;
     const b = -H * 0.06;

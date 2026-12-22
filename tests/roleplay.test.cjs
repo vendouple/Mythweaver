@@ -70,6 +70,8 @@ test("context includes personality and object state without an unbounded image g
 
 test("DM rejects empty and premature narration, then preserves separate effects and clears stale actions", async (t) => {
   const campaign = campaignFixture();
+  const portraitRecovery = [];
+  t.mock.method(require("../src/lib/tools/registry.ts"), "queueMissingPlayerPortraits", (snapshot) => portraitRecovery.push(snapshot.id));
   for (const name of ["logCampaignDebug", "logCampaignEvent", "saveCampaign"]) t.mock.method(store, name, async () => {});
   t.mock.method(store, "getCampaign", async () => campaign);
   t.mock.method(store, "startCampaignDraft", () => {});
@@ -105,6 +107,7 @@ test("DM rejects empty and premature narration, then preserves separate effects 
   assert.deepEqual(campaign.partyActions, []);
   assert.equal(campaign.playerActions.hero[0].title, "Ask");
   assert.equal(campaign.narrationFailure, undefined);
+  assert.deepEqual(portraitRecovery, [campaign.id]);
 });
 
 test("rules-light D&D cast planning is private, paced, and does not receive the non-D&D guard", async (t) => {

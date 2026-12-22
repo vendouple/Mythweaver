@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Campaign } from "@/lib/campaign/types";
 import { loadSeat, StoredSeat } from "@/lib/client/api";
+import { THEME_SHOWCASE, type ThemeKey } from "@/components/three/themeVisuals";
+import FateScene from "@/components/three/FateScene";
 import Portal from "@/components/Portal";
 import CreateWizard from "@/components/CreateWizard";
 import HostExperience from "@/components/HostExperience";
@@ -12,13 +14,13 @@ import DebugShowcase from "@/components/DebugShowcase";
 
 type View =
   | { kind: "portal" }
-  | { kind: "create"; voiceServer?: VoiceServerSettings }
+  | { kind: "create"; voiceSettings?: VoiceSettings }
   | { kind: "host"; campaignId: string }
   | { kind: "join"; initialCode?: string }
   | { kind: "debug" }
   | { kind: "controller"; seat: StoredSeat };
 
-type VoiceServerSettings = { host: string; port: number; voiceId?: string };
+type VoiceSettings = { voiceId?: string };
 
 /**
  * Thin shell: reads the URL once (?controller=1 / ?code= for phones,
@@ -26,6 +28,7 @@ type VoiceServerSettings = { host: string; port: number; voiceId?: string };
  * right experience. All state lives with the server; this is just a door.
  */
 export default function Home() {
+  const [previewTheme, setPreviewTheme] = useState<ThemeKey>("none");
   const [view, setView] = useState<View | null>(null);
 
   useEffect(() => {
@@ -72,28 +75,40 @@ export default function Home() {
 
   if (!view) return <div className="screen boot" />;
 
+  // The stage stays mounted while a host browses worlds, opens setup
+  // or joins a table. Only the controls in front of it change.
+  if (view.kind === "portal" || view.kind === "create" || view.kind === "join") {
+    const face = previewTheme === "none" ? 20 : Object.keys(THEME_SHOWCASE).indexOf(previewTheme) + 1;
+    return (
+      <div className="foyer">
+        <FateScene mode="menu" theme={previewTheme} face={face} />
+        {view.kind === "portal" ? (
+          <Portal
+            world={previewTheme}
+            onThemeChange={setPreviewTheme}
+            onCreate={(voiceSettings) => setView({ kind: "create", voiceSettings })}
+            onResume={openHost}
+            onJoin={() => {
+              setUrl("controller=1");
+              setView({ kind: "join" });
+            }}
+            onDebug={() => {
+              setUrl("debug=1");
+              setView({ kind: "debug" });
+            }}
+          />
+        ) : view.kind === "create" ? (
+          <CreateWizard previewTheme={previewTheme} voiceSettings={view.voiceSettings} onBack={toPortal} onCreated={(campaign: Campaign) => openHost(campaign.id)} />
+        ) : (
+          <JoinFlow previewTheme={previewTheme} initialCode={view.initialCode} onSeated={seatPlayer} onBack={toPortal} />
+        )}
+      </div>
+    );
+  }
+
   switch (view.kind) {
-    case "portal":
-      return (
-        <Portal
-          onCreate={(voiceServer) => setView({ kind: "create", voiceServer })}
-          onResume={openHost}
-          onJoin={() => {
-            setUrl("controller=1");
-            setView({ kind: "join" });
-          }}
-          onDebug={() => {
-            setUrl("debug=1");
-            setView({ kind: "debug" });
-          }}
-        />
-      );
-    case "create":
-      return <CreateWizard voiceServer={view.voiceServer} onBack={toPortal} onCreated={(campaign: Campaign) => openHost(campaign.id)} />;
     case "host":
       return <HostExperience campaignId={view.campaignId} onExit={toPortal} />;
-    case "join":
-      return <JoinFlow initialCode={view.initialCode} onSeated={seatPlayer} onBack={toPortal} />;
     case "debug":
       return <DebugShowcase onExit={toPortal} />;
     case "controller":

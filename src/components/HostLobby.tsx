@@ -4,16 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, accentColor, Campaign } from "@/lib/client/api";
 import { playSfx } from "@/lib/client/sfx";
-import WorldForge from "@/components/three/WorldForge";
+import FateScene from "@/components/three/FateScene";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 
-/**
- * The Gathering. The TV shows the table code like an inscription over a
- * summoning circle; as each phone joins, a hero card materializes with its
- * portrait being forged live by the Weaver.
- */
-export default function HostLobby({ campaign, theme }: { campaign: Campaign; theme?: ThemeKey | string | null }) {
+type Gathering = Pick<Campaign, "id" | "title" | "players" | "joinCode" | "startingStory" | "campaignType" | "isRandomized" | "partyLeaderId">;
+
+// Match each player's seal and star in the closing credits.
+export default function HostLobby({ campaign, theme }: { campaign: Gathering; theme?: ThemeKey | string | null }) {
   const visual = themeVisual(theme);
   useThemeSkin(visual.key);
   const [joinUrl, setJoinUrl] = useState("");
@@ -51,16 +49,7 @@ export default function HostLobby({ campaign, theme }: { campaign: Campaign; the
 
   return (
     <div className="lobby screen" data-music-theme={visual.key}>
-      {/* The unforged world: its fragments drift as wireframe ghosts and close
-          ranks with every hero who takes a seat. `arrivals` fires the in-scene
-          arrival rite — a thread of light strikes into the circle and claims a
-          place — so a hero joining is an EVENT in 3D, not just a brighter glow. */}
-      <WorldForge
-        mode="lobby"
-        drama={0.3 + Math.min(campaign.players.length * 0.14, 0.65)}
-        arrivals={campaign.players.length}
-        theme={visual.key}
-      />
+      <FateScene mode="lobby" theme={visual.key} arrivals={campaign.players.length} />
       <div className="portal-veil" />
 
       <header className="lobby-mast">
@@ -83,7 +72,7 @@ export default function HostLobby({ campaign, theme }: { campaign: Campaign; the
           </div>
           {joinUrl ? (
             <div className="join-qr">
-              <QRCodeSVG value={joinUrl} size={148} bgColor="transparent" fgColor={visual.accentBright} level="M" />
+              <QRCodeSVG value={joinUrl} size={148} marginSize={4} bgColor="#fff6df" fgColor="#091223" level="M" />
             </div>
           ) : null}
           <span className="join-hint">Scan with a phone, or visit this address and enter the code.</span>
@@ -99,18 +88,15 @@ export default function HostLobby({ campaign, theme }: { campaign: Campaign; the
               return (
                 <div key={player.id} className={`hero-card ${forging ? "forging" : "arrived"}`} style={{ borderColor: color }}>
                   <div className="hero-portrait" style={{ boxShadow: `0 0 22px ${color}44 inset` }}>
-                    {player.portraitUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={player.portraitUrl} alt={player.characterName || player.name} />
-                    ) : (
-                      <span className={`forge-circle ${failed ? "failed" : ""}`} aria-hidden />
-                    )}
+                    <span className="hero-seal" aria-hidden style={{ color }}>
+                      {(player.characterName || player.name).trim().charAt(0).toUpperCase()}
+                    </span>
                     {campaign.partyLeaderId === player.id ? <span className="hero-crown" title="Party leader">♛</span> : null}
                   </div>
                   <span className="hero-name" style={{ color }}>{player.characterName || player.name}</span>
                   <span className="hero-player">{player.name}</span>
                   <span className={`hero-status ${failed ? "failed" : ""}`}>
-                    {forging ? "The Weaver forges their likeness…" : failed ? "The forge sputtered — rejoin to retry" : player.status || "Ready"}
+                    {forging ? "Preparing character…" : failed ? "The forge sputtered — rejoin to retry" : player.status || "Ready"}
                   </span>
                 </div>
               );

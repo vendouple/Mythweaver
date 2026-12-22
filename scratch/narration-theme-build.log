@@ -1,0 +1,69 @@
+
+> local-ai-dnd@0.1.0 build
+> next build
+
+  ▲ Next.js 14.2.35
+  - Environments: .env
+  - Experiments (use with caution):
+    · instrumentationHook
+
+   Creating an optimized production build ...
+Failed to compile.
+
+src\app\layout.tsx
+An error occurred in `next/font`.
+
+TypeError: Cannot read properties of null (reading '1')
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:112:78
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Promise.all (index 9)
+    at async nextFontGoogleFontLoader (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:94:33)
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+    at async D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\next-font-loader\index.js:76:87
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+
+src\app\layout.tsx
+An error occurred in `next/font`.
+
+TypeError: Cannot read properties of null (reading '1')
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:112:78
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Promise.all (index 9)
+    at async nextFontGoogleFontLoader (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:94:33)
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+    at async D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\next-font-loader\index.js:76:87
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+    at tryRunOrWebpackError (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:312989)
+    at __webpack_require_module__ (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:131165)
+    at __nested_webpack_require_153728__ (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:130607)
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:131454
+    at symbolIterator (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:14444)
+    at done (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:14824)
+    at Hook.eval [as callAsync] (eval at create (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:13:28858), <anonymous>:15:1)
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:130328
+    at symbolIterator (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:14402)
+    at timesSync (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:5027)
+-- inner error --
+TypeError: Cannot read properties of null (reading '1')
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:112:78
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async Promise.all (index 9)
+    at async nextFontGoogleFontLoader (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\@next\font\dist\google\loader.js:94:33)
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+    at async D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\next-font-loader\index.js:76:87
+    at async Span.traceAsyncFn (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\trace\trace.js:154:20)
+    at Object.<anonymous> (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\css-loader\src\index.js??ruleSet[1].rules[14].oneOf[2].use[1]!D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\next-font-loader\index.js??ruleSet[1].rules[14].oneOf[2].use[2]!D:\Dev\GH Projects\Mythweaver\node_modules\next\font\google\target.css?{"path":"src\\app\\layout.tsx","import":"Cormorant_Garamond","arguments":[{"subsets":["latin"],"weight":["400","500","600"],"style":["normal","italic"],"variable":"--font-serif"}],"variableName":"serif"}:1:7)
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:922493
+    at Hook.eval [as call] (eval at create (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:13:28636), <anonymous>:7:1)
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:131198
+    at tryRunOrWebpackError (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:312943)
+    at __webpack_require_module__ (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:131165)
+    at __nested_webpack_require_153728__ (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:130607)
+    at D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\webpack\bundle5.js:28:131454
+    at symbolIterator (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:14444)
+    at done (D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\compiled\neo-async\async.js:1:14824)
+
+Generated code for D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\css-loader\src\index.js??ruleSet[1].rules[14].oneOf[2].use[1]!D:\Dev\GH Projects\Mythweaver\node_modules\next\dist\build\webpack\loaders\next-font-loader\index.js??ruleSet[1].rules[14].oneOf[2].use[2]!D:\Dev\GH Projects\Mythweaver\node_modules\next\font\google\target.css?{"path":"src\\app\\layout.tsx","import":"Cormorant_Garamond","arguments":[{"subsets":["latin"],"weight":["400","500","600"],"style":["normal","italic"],"variable":"--font-serif"}],"variableName":"serif"}
+
+
+> Build failed because of webpack errors

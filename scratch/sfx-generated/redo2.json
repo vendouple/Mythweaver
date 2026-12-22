@@ -1,0 +1,26 @@
+[
+ {
+  "name": "redo2/vault-close--v0",
+  "section": "vault-close · round 2",
+  "seconds": 4.5,
+  "prompt": "(Not new. Your vault-open v1, which you said sounds like closing.) Bank vault door opening: a large steel handle wheel spun by hand with ratcheting clicks, several thick locking bolts retracting with deep metallic clunks, then the massive steel door swinging slowly open on heavy hinges with a low creak"
+ },
+ {
+  "name": "redo2/vault-close--v1",
+  "section": "vault-close · round 2",
+  "seconds": 5.0,
+  "prompt": "Bank vault being locked, in this order: the massive steel door swings shut with a deep heavy thud, then a large steel handle wheel is turned several full rotations with loud ratcheting clicks, then thick locking bolts slide home one after another with heavy metallic clunks"
+ },
+ {
+  "name": "redo2/vault-close--v2",
+  "section": "vault-close · round 2",
+  "seconds": 5.0,
+  "prompt": "Close-up of a heavy vault locking mechanism after the door is shut: a big spoked steel wheel spinning with a long continuous ratchet, gears grinding inside the door, then three heavy steel bolts shooting into place with deep resonant clanks"
+ },
+ {
+  "name": "redo2/vault-close--v3",
+  "section": "vault-close · round 2",
+  "seconds": 5.0,
+  "prompt": "Heavy vault door closing and sealing: a slow creaking swing, a resonant steel slam, a motorized rotating lock mechanism whirring and clicking for two seconds, then one final deep clunk as it locks"
+ }
+]

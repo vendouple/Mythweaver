@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { bgmDuck } from "@/lib/client/audio";
+import { playSpeechAudio, speechRequest } from "./speechPlayback";
 
 export type SpeechStatus = "idle" | "pending" | "playing" | "done" | "failed";
 
 const CLIP_POLL_MS = 450;
-const CLIP_WAIT_MS = 90_000;
+const CLIP_WAIT_MS = 45_000;
 
 function clipUrl(campaignId: string, batchId: string, clipId: string, hostToken: string) {
   const query = new URLSearchParams({ action: "clip", campaignId, batchId, clipId, hostToken });
@@ -22,11 +23,14 @@ export function useTtsSpeech(campaignId: string, batchId: string | undefined, ho
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const serialRef = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
   const volumeRef = useRef(volume);
   const [status, setStatus] = useState<SpeechStatus>("idle");
 
   const stop = useCallback(() => {
     serialRef.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -51,22 +55,25 @@ export function useTtsSpeech(campaignId: string, batchId: string | undefined, ho
     stop();
     if (!enabled || !batchId || !clipId) return false;
     const serial = serialRef.current;
+    const controller = new AbortController();
+    requestRef.current = controller;
     setStatus("pending");
     const deadline = Date.now() + CLIP_WAIT_MS;
 
     try {
-      let response: Response | undefined;
+      let response: Awaited<ReturnType<typeof speechRequest>> | undefined;
       while (Date.now() < deadline && serial === serialRef.current) {
-        response = await fetch(clipUrl(campaignId, batchId, clipId, hostToken), { cache: "no-store" });
-        if (response.ok) break;
+        response = await speechRequest(clipUrl(campaignId, batchId, clipId, hostToken), controller.signal, Math.min(15000, Math.max(1, deadline - Date.now())));
+        if (response.blob) break;
         // 409 means the server still has the clip queued. Other results are a
         // permanent per-beat fallback (missing, failed, expired, or auth).
         if (response.status !== 409) throw new Error(`clip unavailable (${response.status})`);
         await new Promise<void>((resolve) => window.setTimeout(resolve, CLIP_POLL_MS));
       }
-      if (!response?.ok || serial !== serialRef.current) throw new Error("clip was not ready");
+      if (!response?.blob || serial !== serialRef.current) throw new Error("clip was not ready");
 
-      const blob = await response.blob();
+      const blob = response.blob;
+      const textOnlyHold = response.partial;
       if (!blob.size || serial !== serialRef.current) throw new Error("empty clip");
       const objectUrl = URL.createObjectURL(blob);
       objectUrlRef.current = objectUrl;
@@ -74,26 +81,30 @@ export function useTtsSpeech(campaignId: string, batchId: string | undefined, ho
       audioRef.current = audio;
       audio.volume = Math.max(0, Math.min(1, volumeRef.current));
 
-      await new Promise<void>((resolve, reject) => {
-        audio.onended = () => resolve();
-        audio.onerror = () => reject(new Error("audio playback failed"));
-        audio.play().then(() => {
+      await playSpeechAudio(audio, controller.signal, () => {
           if (serial === serialRef.current) {
             bgmDuck(true);
             setStatus("playing");
           }
-        }).catch(reject);
       });
       if (serial !== serialRef.current) return false;
       bgmDuck(false);
       setStatus("done");
-      return true;
+      return !textOnlyHold;
     } catch {
       if (serial === serialRef.current) {
         bgmDuck(false);
         setStatus("failed");
       }
       return false;
+    } finally {
+      if (serial === serialRef.current) {
+        audioRef.current?.pause();
+        audioRef.current = null;
+        if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+        objectUrlRef.current = null;
+        requestRef.current = null;
+      }
     }
   }, [batchId, campaignId, enabled, hostToken, stop]);
 

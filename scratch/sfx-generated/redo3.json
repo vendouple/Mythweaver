@@ -1,0 +1,38 @@
+[
+ {
+  "name": "redo3/vault-open-light--v1",
+  "section": "vault-open-light · matches vault-close-light",
+  "seconds": 4.0,
+  "prompt": "Opening a small steel strongroom door, in this order: a steel handle wheel turned two rotations with ratcheting clicks, a few locking bolts sliding back with metallic clunks, then the steel door swinging open on its hinges with a short creak"
+ },
+ {
+  "name": "redo3/vault-open-light--v2",
+  "section": "vault-open-light · matches vault-close-light",
+  "seconds": 3.5,
+  "prompt": "Hotel room wall safe sized vault door unlocking: a quick spin of a small wheel handle with light ratchet clicks, a single bolt clack, the thick steel door swinging open, close perspective, dry"
+ },
+ {
+  "name": "redo3/vault-open--v0",
+  "section": "vault-open · middle, bank / safe room / bunker",
+  "seconds": 4.0,
+  "prompt": "(Your current vault-open pick, kept for comparison.) Huge circular steel vault door swinging open slowly, deep metallic groan and the resonant boom of thick steel, large empty concrete room"
+ },
+ {
+  "name": "redo3/vault-open--v1",
+  "section": "vault-open · middle, bank / safe room / bunker",
+  "seconds": 5.0,
+  "prompt": "Bank vault opening, the reverse of locking it: a motorized lock mechanism whirring and clicking for two seconds, a deep clunk as the bolts release, then the heavy steel door swinging slowly open with a long resonant creak"
+ },
+ {
+  "name": "redo3/vault-open-heavy--v1",
+  "section": "vault-open-heavy · matches vault-close-heavy",
+  "seconds": 5.0,
+  "prompt": "Massive high-security facility door opening: three huge steel bolts withdrawing with deep resonant clanks, gears grinding inside the door, a big spoked wheel spinning with a long continuous ratchet, then the giant door starting to move with a low rumble"
+ },
+ {
+  "name": "redo3/vault-open-heavy--v2",
+  "section": "vault-open-heavy · matches vault-close-heavy",
+  "seconds": 5.0,
+  "prompt": "Enormous armored warehouse door unlocking and sliding open: heavy locking bars retracting with clanks, a warning buzzer, then a motorized steel door rolling sideways on rails with a deep grinding rumble, inside a large concrete hall"
+ }
+]

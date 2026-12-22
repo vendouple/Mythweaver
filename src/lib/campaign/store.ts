@@ -28,7 +28,8 @@ import {
 } from "./types";
 import { createId, createJoinCode } from "@/lib/utils/ids";
 import { MUSIC_THEMES, MusicTheme } from "./musicTheme";
-import { isSafeTtsServerHost } from "@/lib/tts/config";
+import { normalizeCharacterVoices } from "@/lib/tts/casting";
+import { prepareSpeechEvent, validatedSpeechParts } from "./speechParts";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "./stageCatalog";
 import { decodeInlineImage, externalizeInlineImages, saveImageBuffer, writeFileAtomic } from "./assets";
 
@@ -338,8 +339,7 @@ export async function createCampaign(
     ttsEnabled: true,
     ttsVoiceId: undefined,
     ttsVolume: 1,
-    ttsServerPort: 5123,
-    ttsServerHost: "127.0.0.1",
+    ttsCharacterVoices: {},
     ttsBatchId: undefined,
     createdAt: now,
     updatedAt: now
@@ -491,6 +491,7 @@ export function isValidImageUrl(url: string | undefined | null): boolean {
 }
 
 export function safePushDisplayEvent(campaign: Campaign, event: Omit<DisplayEvent, "id" | "createdAt"> & { id?: string; createdAt?: string }) {
+  event = prepareSpeechEvent({ ...event, id: event.id || "", createdAt: event.createdAt || "" });
   const contentTrimmed = String(event.content || "").trim();
 
   // Enforce deduplication for narration and dialogue events
@@ -512,6 +513,7 @@ export function safePushDisplayEvent(campaign: Campaign, event: Omit<DisplayEven
     speaker: event.speaker,
     playerId: event.playerId,
     content: event.content !== undefined ? contentTrimmed : undefined,
+    speechParts: validatedSpeechParts(event.speechParts, contentTrimmed),
     dice: event.dice,
     itemUsed: event.itemUsed,
     abilityUsed: event.abilityUsed,
@@ -560,6 +562,8 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
       : undefined,
     players,
     startingStory: String(raw.startingStory || raw.memory || ""),
+    attackReceipts: Array.isArray(raw.attackReceipts) ? raw.attackReceipts.filter(r => r &&
+      typeof r.key === "string" && typeof r.signature === "string" && r.result && typeof r.result === "object" && !Array.isArray(r.result)).slice(-64) : undefined,
     storyCharacters: Array.isArray(raw.storyCharacters) ? raw.storyCharacters.map(normalizeStoryCharacter) : [],
     currentScene,
     overview: String(raw.overview || currentScene),
@@ -576,6 +580,14 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     images: Array.isArray(raw.images) ? raw.images : [],
     portraits: Array.isArray(raw.portraits) ? raw.portraits : [],
     currentImageUrl: raw.currentImageUrl,
+    sceneDescription: typeof raw.sceneDescription === "string" ? raw.sceneDescription : undefined,
+    directionTurnId: typeof raw.directionTurnId === "string" ? raw.directionTurnId : undefined,
+    musicCueId: typeof raw.musicCueId === "string" ? raw.musicCueId : undefined,
+    backdropRequest: raw.backdropRequest && typeof raw.backdropRequest.id === "string" && typeof raw.backdropRequest.scene === "string" &&
+      typeof raw.backdropRequest.prompt === "string" && typeof raw.backdropRequest.startedAt === "string" &&
+      ["pending", "ready", "failed", "superseded"].includes(raw.backdropRequest.status) ? raw.backdropRequest : undefined,
+    backdropReview: raw.backdropReview && typeof raw.backdropReview.scene === "string" && typeof raw.backdropReview.description === "string" &&
+      typeof raw.backdropReview.imageUrl === "string" ? raw.backdropReview : undefined,
     backdropScene: raw.backdropScene ? String(raw.backdropScene) : undefined,
     ambience: normalizeAmbience(raw.ambience),
     effects: normalizeEffects(raw.effects),
@@ -645,12 +657,7 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     ttsEnabled: raw.ttsEnabled !== undefined ? !!raw.ttsEnabled : true,
     ttsVoiceId: typeof raw.ttsVoiceId === "string" && raw.ttsVoiceId.trim() ? raw.ttsVoiceId.trim() : undefined,
     ttsVolume: Number.isFinite(Number(raw.ttsVolume)) ? Math.max(0, Math.min(1, Number(raw.ttsVolume))) : 1,
-    ttsServerPort: Number.isInteger(Number(raw.ttsServerPort)) && Number(raw.ttsServerPort) >= 1 && Number(raw.ttsServerPort) <= 65535
-      ? Number(raw.ttsServerPort)
-      : 5123,
-    ttsServerHost: typeof raw.ttsServerHost === "string" && isSafeTtsServerHost(raw.ttsServerHost)
-      ? raw.ttsServerHost.trim()
-      : "127.0.0.1",
+    ttsCharacterVoices: normalizeCharacterVoices(raw.ttsCharacterVoices),
     // Transient in-memory registry pointer (not durable): trim or drop.
     ttsBatchId: typeof raw.ttsBatchId === "string" && raw.ttsBatchId.trim() ? raw.ttsBatchId.trim() : undefined,
     createdAt: String(raw.createdAt || now),
@@ -685,13 +692,14 @@ function normalizeEndingCast(raw: unknown): EndingCastMember[] | undefined {
         playerId: typeof item.playerId === "string" && item.playerId.trim() ? item.playerId.trim() : undefined,
         name: typeof item.name === "string" && item.name.trim() ? item.name.trim() : undefined,
         title: typeof item.title === "string" && item.title.trim() ? item.title.trim() : undefined,
+        deed: typeof item.deed === "string" ? item.deed.trim().slice(0, 120) || undefined : undefined,
         fate: typeof item.fate === "string" && item.fate.trim() ? item.fate.trim() : undefined,
         stats: normalizeEndingStats(item.stats)?.slice(0, 4)
       };
       return member;
     })
     // Keep an entry only if it can be matched to a player and carries something.
-    .filter((m) => (m.playerId || m.name) && (m.title || m.fate || m.stats))
+    .filter((m) => (m.playerId || m.name) && (m.title || m.deed || m.fate || m.stats))
     .slice(0, 12);
   return cast.length ? cast : undefined;
 }
@@ -707,6 +715,7 @@ function normalizeEnding(raw: unknown): CampaignEnding | undefined {
     title,
     summary,
     worldFate: typeof item.worldFate === "string" && item.worldFate.trim() ? item.worldFate.trim().slice(0, 160) : undefined,
+    legacy: typeof item.legacy === "string" ? item.legacy.trim().slice(0, 180) || undefined : undefined,
     epitaph: typeof item.epitaph === "string" && item.epitaph.trim() ? item.epitaph.trim().slice(0, 120) : undefined,
     endedAt: String(item.endedAt || new Date().toISOString()),
     highlights: Array.isArray(item.highlights)
@@ -855,6 +864,7 @@ export function endCampaign(
     title: string;
     summary: string;
     worldFate?: string;
+    legacy?: string;
     epitaph?: string;
     highlights?: string[];
     stats?: Array<{ label: string; value: string }>;
@@ -864,8 +874,7 @@ export function endCampaign(
   const kind = ENDING_KINDS.includes(payload.kind as EndingKind) ? (payload.kind as EndingKind) : "bittersweet";
   const title = (payload.title || "The End").trim() || "The End";
   const summary = (payload.summary || "The saga closes.").trim() || "The saga closes.";
-  // Both optional: the outro has a per-kind fallback for the world's fate and
-  // simply omits the epitaph, so a DM that skips them still gets a whole reel.
+  const legacy = typeof payload.legacy === "string" ? payload.legacy.trim().slice(0, 180) || undefined : undefined;
   const worldFate = typeof payload.worldFate === "string" ? payload.worldFate.trim().slice(0, 160) || undefined : undefined;
   const epitaph = typeof payload.epitaph === "string" ? payload.epitaph.trim().slice(0, 120) || undefined : undefined;
   const highlights = Array.isArray(payload.highlights)
@@ -875,7 +884,7 @@ export function endCampaign(
   const cast = normalizeEndingCast(payload.cast);
   const endedAt = new Date().toISOString();
   campaign.status = "completed";
-  campaign.ending = { kind, title, summary, worldFate, epitaph, endedAt, highlights, stats, cast };
+  campaign.ending = { kind, title, summary, worldFate, legacy, epitaph, endedAt, highlights, stats, cast };
   campaign.ambience = {
     mood: "outro",
     intensity: 0.7,
@@ -1071,6 +1080,7 @@ function normalizeDisplayEvents(events: unknown[] | undefined, fallbackScene: st
       speaker: item.speaker,
       playerId: item.playerId,
       content: item.content,
+      speechParts: validatedSpeechParts(item.speechParts, String(item.content || "")),
       dice: item.dice,
       itemUsed: item.itemUsed,
       abilityUsed: item.abilityUsed,
@@ -1256,6 +1266,11 @@ export function getFocusedLocation(campaign: Campaign): Location {
  */
 export function applyFocus(campaign: Campaign, loc: Location) {
   ensureLocations(campaign);
+  if (campaign.focusedLocationId !== loc.id) {
+    campaign.sceneDescription = loc.description || undefined;
+    campaign.backdropReview = undefined;
+    if (campaign.backdropRequest?.status === "pending") campaign.backdropRequest.status = "superseded";
+  }
   campaign.focusedLocationId = loc.id;
   if (loc.name) campaign.currentScene = loc.name;
   if (typeof loc.description === "string" && loc.description.trim()) campaign.overview = loc.description;
