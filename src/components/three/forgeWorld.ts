@@ -85,6 +85,22 @@ export function createIsland(visual: ThemeVisual, tracker: Tracker, rand: () => 
     side: THREE.DoubleSide,
     transparent: true
   }));
+  // Sample in the assembled island's coordinates: adjacent sectors share a
+  // grain direction at rest, and carry that same engraving as they separate.
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = "attribute vec3 strataPosition; varying vec3 vStone;\n" + shader.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\nvStone = strataPosition;"
+    );
+    shader.fragmentShader = "varying vec3 vStone;\n" + shader.fragmentShader.replace(
+      "#include <color_fragment>", `#include <color_fragment>
+      float fold = sin(vStone.x * 1.6 + vStone.z * .9) * .38 + sin(vStone.z * 3.1) * .12;
+      float strata = sin(vStone.y * 11. + fold * 3.);
+      float facets = sin(vStone.x * 7. + vStone.z * 4.) * sin(vStone.z * 8. - vStone.y * 3.);
+      float cliff = smoothstep(.05, .65, -vStone.y);
+      diffuseColor.rgb *= .94 + facets * .065 + cliff * strata * .16;
+      diffuseColor.rgb += cliff * smoothstep(.94, 1., strata) * vec3(.028, .022, .032);`
+    );
+  };
   const crystals = tracker.track(new THREE.MeshBasicMaterial({
     color: new THREE.Color(visual.accentBright),
     transparent: true,
@@ -126,7 +142,33 @@ export function createIsland(visual: ThemeVisual, tracker: Tracker, rand: () => 
       colors[v * 3 + 1] = color.g;
       colors[v * 3 + 2] = color.b;
     }
-    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    // Close both radial cuts using the actual displaced rim. Each band has
+    // its own vertices so its mineral strata stay crisp when shards part.
+    const vertices = Array.from(pos.array);
+    const pigment = Array.from(colors);
+    const indices = Array.from(geometry.index!.array);
+    const seam = new THREE.Color(visual.accentBright);
+    const innerRock = new THREE.Color(visual.secondary).lerp(rockHi, .76);
+    for (const edge of [0, 7]) {
+      for (let row = 2; row < points.length - 1; row++) {
+        const outer = edge * points.length + row;
+        const next = outer + 1;
+        const base = vertices.length / 3;
+        const tint = innerRock.clone().multiplyScalar(.6 + .42 * (row % 3));
+        if (row === 4 || row === 7) tint.lerp(seam, .32);
+        for (const [index, radial] of [[outer, 0], [outer, 1], [next, 1], [next, 0]]) {
+          vertices.push(pos.getX(index) * radial, pos.getY(index), pos.getZ(index) * radial);
+          pigment.push(tint.r, tint.g, tint.b);
+        }
+        indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    }
+    geometry.setAttribute("strataPosition", new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(pigment, 3));
+    geometry.deleteAttribute("uv");
+    geometry.deleteAttribute("normal");
+    geometry.setIndex(indices);
     geometry.computeBoundingBox();
     const center = new THREE.Vector3();
     geometry.boundingBox!.getCenter(center);
@@ -154,6 +196,71 @@ export function createIsland(visual: ThemeVisual, tracker: Tracker, rand: () => 
     });
   }
   return { group, chunks, material, crystals, radius: 6.3 };
+}
+
+/** The instrument supporting the island. Twenty lamps echo the forge die.
+ * Its inner band can carry the table's actual progress without a DOM overlay. */
+export function createForgeDial(visual: ThemeVisual, tracker: Tracker) {
+  const group = new THREE.Group();
+  const rim = tracker.track(new THREE.MeshStandardMaterial({
+    color: visual.secondary, metalness: .48, roughness: .42, emissive: visual.secondary, emissiveIntensity: .12
+  }));
+  const light = tracker.track(new THREE.MeshBasicMaterial({
+    color: visual.accentBright, transparent: true, opacity: .75, depthWrite: false,
+    blending: THREE.AdditiveBlending
+  }));
+  const radius = 7.8;
+  const hoopGeometry = tracker.track(new THREE.TorusGeometry(radius, .045, 6, 120));
+  for (const size of [1, .93]) {
+    const hoop = new THREE.Mesh(hoopGeometry, rim);
+    hoop.rotation.x = Math.PI / 2;
+    hoop.scale.setScalar(size);
+    group.add(hoop);
+  }
+  const ticks = tracker.track(new THREE.InstancedMesh(tracker.track(new THREE.BoxGeometry(.055, .08, .5)), rim, 100));
+  const pins = tracker.track(new THREE.InstancedMesh(tracker.track(new THREE.OctahedronGeometry(.19)), light, 20));
+  const mark = new THREE.Object3D();
+  for (let i = 0; i < 100; i++) {
+    const angle = i / 100 * TAU;
+    mark.position.set(Math.sin(angle) * radius * .965, 0, Math.cos(angle) * radius * .965);
+    mark.rotation.y = angle;
+    mark.scale.set(1, 1, i % 5 === 0 ? 1 : .4);
+    mark.updateMatrix();
+    ticks.setMatrixAt(i, mark.matrix);
+    if (i % 5 === 0) {
+      mark.position.y = .15;
+      mark.scale.set(1, 1.7, 1);
+      mark.updateMatrix();
+      pins.setMatrixAt(i / 5, mark.matrix);
+    }
+  }
+  group.add(ticks, pins);
+  const arcGeometry = tracker.track(new THREE.TorusGeometry(radius * .965, .042, 5, 160));
+  const arc = new THREE.Mesh(arcGeometry, light);
+  arc.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+  arc.scale.y = -1;
+  group.add(arc);
+  // TorusGeometry indices run around the entire circle once per tube side.
+  // Reorder by angular segment so drawRange reveals a continuous arc.
+  const source = arcGeometry.index!.array;
+  const ordered: number[] = [];
+  for (let seg = 0; seg < 160; seg++) {
+    for (let side = 0; side < 5; side++) {
+      const start = (side * 160 + seg) * 6;
+      for (let k = 0; k < 6; k++) ordered.push(source[start + k]);
+    }
+  }
+  arcGeometry.setIndex(ordered);
+  return {
+    group,
+    update(fraction: number, energy: number) {
+      const amount = THREE.MathUtils.clamp(fraction, 0, 1);
+      pins.count = Math.round(amount * 20);
+      arcGeometry.setDrawRange(0, Math.round(amount * 160) * 30);
+      light.opacity = .6 + Math.min(1, energy) * .35;
+      rim.emissiveIntensity = .15 + Math.min(1, energy) * .3;
+    }
+  };
 }
 
 /* ── the D20 ──────────────────────────────────────────────────────────── */
@@ -211,9 +318,25 @@ void main() {
   float lit = 1.0 - step(uLit + 0.5, vNum);
   float shown = uShowAmt * (1.0 - step(0.5, abs(vNum - uShow)));
   float light = 0.3 + 0.7 * max(dot(n, normalize(vec3(0.35, 0.8, 0.5))), 0.0);
-  vec3 col = uBase * light + uRim * fres * (0.55 + uHeat * 1.2);
-  col += uRim * uHeat * 0.18;
-  col += uGlyph * glyph * (0.12 + lit * 0.7 + shown * 2.6 + uHeat * 0.4);
+  // Lapis under polished gold. Measure distance to all three edges in
+  // face space, so even a small die keeps a clean, bevelled silhouette.
+  vec2 face = fract(vUv * vec2(5., 4.));
+  float d = min(face.y - .1, (.95 - face.y) * .45 - abs(face.x - .5) * .91);
+  float aa = max(fwidth(d), .001);
+  float rail = 1. - smoothstep(.014 - aa, .014 + aa, d);
+  float inlay = 1. - smoothstep(.002, .002 + aa, abs(d - .046));
+  vec3 refl = reflect(-v, n);
+  float seam = noise(vLocal * 5. + vec3(uTime * .04)) * .7 + noise(vLocal * 14.) * .3;
+  float vein = pow(max(0., 1. - abs(seam - .52) * 10.), 3.);
+  float sky = smoothstep(-.35, .9, refl.y);
+  float glint = pow(max(0., 1. - abs(refl.x + refl.y * .55 + .25)), 12.);
+  vec3 col = mix(vec3(.004,.009,.035), vec3(.038,.135,.32), sky) * (.46 + seam);
+  col += uBase * .11 * light + vec3(.16,.29,.53) * (fres + glint * .65);
+  col += uRim * (vein * .055 + fres * .21 + uHeat * .018);
+  vec3 metal = mix(vec3(1.,.55,.14), uGlyph, .35) * (.5 + light + glint + uHeat * .28);
+  col = mix(col, metal, max(rail, inlay * .55));
+  col += vec3(1.,.83,.46) * (1. - smoothstep(0., aa + .003, d)) * .8;
+  col += mix(metal, uGlyph, .45) * glyph * (.38 + lit * .58 + shown * 1.3 + uHeat * .25);
   if (uGold > 0.001) {
     col = mix(col, col * uGoldCol * 1.6, uGold * 0.6) + uGoldCol * (glyph * 1.2 + fres * 0.8) * uGold;
   }
@@ -265,15 +388,33 @@ function numberAtlas(font: string) {
       const cx = (k % 5) * cw;
       const cy = Math.floor(k / 5) * ch;
       // Triangle border (uv A(.08,.1) B(.92,.1) C(.5,.95), canvas y flipped).
-      ctx.strokeStyle = "rgba(255,255,255,0.35)";
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx + 0.14 * cw, cy + 0.86 * ch);
       ctx.lineTo(cx + 0.86 * cw, cy + 0.86 * ch);
       ctx.lineTo(cx + 0.5 * cw, cy + 0.12 * ch);
       ctx.closePath();
       ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,1)";
+      // Three spear points at each corner of the engraved triangle.
+      ctx.save();
+      ctx.translate(cx + 128, cy + 158);
+      ctx.scale(1, 1.16);
+      ctx.fillStyle = "#fff";
+      for (let corner = 0; corner < 3; corner++) {
+        ctx.beginPath();
+        ctx.moveTo(0, -108);
+        ctx.lineTo(7, -83);
+        ctx.lineTo(0, -68);
+        ctx.lineTo(-7, -83);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -57, 4, 0, TAU);
+        ctx.fill();
+        ctx.rotate(TAU / 3);
+      }
+      ctx.restore();
+      ctx.fillStyle = "#fff";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = `700 ${k + 1 >= 10 ? 78 : 92}px ${font}`;

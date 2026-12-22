@@ -3,10 +3,11 @@
 // TEMPORARY dev-only harness for eyeballing the Weaving sigil + forge:
 //   /weavetest?theme=scifi&p=0.4      — fixed progress
 //   /weavetest?theme=horror           — animated (timer-driven, works hidden)
-//   /weavetest?rm=1&p=0.85            — force reduced-motion: WorldForge renders
+//   /weavetest?rm=1&p=0.85            — force reduced-motion: FateScene renders
 //                                       one synchronous frame, exercising the
 //                                       whole frame path without RAF
-//   /weavetest?lobby=1&theme=western  — bare lobby-mode WorldForge
+//   /weavetest?lobby=1&theme=western  — bare lobby-mode FateScene
+//   /weavetest?gather=1&theme=pirate — host lobby with example seats
 //   /weavetest?hook=1&stopAt=0.57     — exercises useWeaveProgress directly:
 //                                       climbs via real phase/status signals,
 //                                       then flips `complete` while progress
@@ -17,7 +18,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Weaving from "@/components/Weaving";
-import WorldForge from "@/components/three/WorldForge";
+import HostLobby from "@/components/HostLobby";
+import { themeVisual } from "@/components/three/themeVisuals";
+import FateScene from "@/components/three/FateScene";
 import { useWeaveProgress } from "@/lib/client/weaveProgress";
 import type { DmPhase } from "@/lib/campaign/types";
 
@@ -95,6 +98,7 @@ export default function WeaveTest() {
   const [progress, setProgress] = useState(0);
   const [theme, setTheme] = useState("fantasy");
   const [fixed, setFixed] = useState<number | null>(null);
+  const [gather, setGather] = useState(false);
   const [lobby, setLobby] = useState(false);
   const [hook, setHook] = useState(false);
   const [stopAt, setStopAt] = useState(0.57);
@@ -104,6 +108,7 @@ export default function WeaveTest() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setTheme(params.get("theme") || "fantasy");
+    setGather(params.get("gather") === "1");
     setLobby(params.get("lobby") === "1");
     setHook(params.get("hook") === "1");
     setSlow(params.get("slow") === "1");
@@ -142,10 +147,16 @@ export default function WeaveTest() {
 
   if (!ready) return null;
   if (hook) return <HookHarness stopAt={stopAt} slow={slow} />;
+  if (gather) return <HostLobby theme={theme} campaign={{
+    id: "preview", title: "The Ashen Crown", joinCode:"TEST42",
+    startingStory: "The last ferry waits below the city gates. When the cathedral bell rings a third time, the tide will swallow the road.",
+    players: [["Vess Aldemar","Jo","cyan"],["Brother Quill","Sam","gold"]].map(([characterName,name,color]) =>
+      ({id:name, characterName,name,color,stats:[],inventory:[],abilities:[],notes:""}))
+  }} />;
   if (lobby) {
     return (
       <div className="lobby screen">
-        <WorldForge mode="lobby" drama={0.6} theme={theme} />
+        <FateScene mode="lobby" arrivals={2} theme={themeVisual(theme).key} />
       </div>
     );
   }

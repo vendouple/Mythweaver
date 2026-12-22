@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { runDungeonMaster, resolveExplorationRound, advanceCombatAndRunEnemies, serverLog, serverError } from "@/lib/aqua/chat";
-import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, reconcilePresence, ensureLocations, getPlayerLocation } from "@/lib/campaign/store";
+import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, reconcilePresence, ensureLocations, getPlayerLocation, logCampaignEvent } from "@/lib/campaign/store";
+import { createId } from "@/lib/utils/ids";
 import { turnMode, allLockedIn, armExplorationDeadline, syncFocusedMirror, isPlayersLocationActive, getActiveLocation } from "@/lib/campaign/turns";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const requestStartedAt = Date.now();
+  const requestId = createId("request");
+  let lockWaitMs = 0;
   let campaignId = "";
   let playerId = "";
   try {
@@ -16,7 +20,9 @@ export async function POST(request: Request) {
     serverLog("API chat", `Incoming POST request | Campaign: ${campaignId} | Player: ${playerId} | Action: "${action}"`);
     if (!campaignId || !playerId || !action.trim()) return NextResponse.json({ error: "campaignId, playerId, and action are required" }, { status: 400 });
 
+    const waitingAt = Date.now();
     const release = await getCampaignLock(campaignId).acquire();
+    lockWaitMs = Date.now() - waitingAt;
     try {
       const campaign = await getCampaign(campaignId);
       const player = campaign.players.find((item) => item.id === playerId);
@@ -152,5 +158,9 @@ export async function POST(request: Request) {
       { error: `The storyteller stumbled${detail ? ` (${detail})` : ""} — your choices were restored. The host can switch models or retry from the Host tab.` },
       { status: 500 }
     );
+  } finally {
+    if (campaignId) void logCampaignEvent(campaignId, "INFO", "Narration", "Action request finished", {
+      requestId, durationMs: Date.now() - requestStartedAt, lockWaitMs
+    });
   }
 }

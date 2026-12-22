@@ -1,4 +1,4 @@
-﻿export type Role = "system" | "user" | "assistant" | "tool";
+export type Role = "system" | "user" | "assistant" | "tool";
 export type CampaignType = "tabletop" | "dnd";
 
 /** How often the DM should call for d20 checks. */
@@ -291,6 +291,8 @@ export type DiceEvent = {
 };
 
 export type DisplayEvent = {
+  /** Optional validated voice-role boundaries; visible content remains unchanged. */
+  speechParts?: Array<{ role: "narrator" | "character"; text: string; speaker?: string }>;
   id: string;
   type: "narration" | "dialogue" | "playerAction" | "dice" | "scene" | "system";
   speaker?: string;
@@ -426,7 +428,9 @@ export type EndingCastMember = {
   name?: string;
   /** Epithet / title earned, e.g. "The Salt-Blind Prophet". */
   title?: string;
-  /** 1-2 sentence fate: what they did across the saga and how they ended. */
+  /** A specific choice this player made at the table. */
+  deed?: string;
+  /** Where the closing scene left the character. */
   fate?: string;
   /** Optional personal tallies for their credit card (deeds, kills, lies). */
   stats?: EndingStat[];
@@ -441,13 +445,15 @@ export type CampaignEnding = {
   summary: string;
   /**
    * One line on what became of the WORLD, not the party — the outro's finale
-   * shows the campaign's own island meeting its fate, and this is the caption
+   * shows the campaign's landscape meeting its fate, and this is the caption
    * under it. Without it the reel falls back to a generic line per kind
    * ("The world they fought for still stands."), which is true of every saga
    * and therefore about none of them.
    */
   worldFate?: string;
-  /** A short closing line held under FIN on the final frame. */
+  /** The lasting consequence of a party choice, even on defeat. */
+  legacy?: string;
+  /** A short closing line held on the final frame. */
   epitaph?: string;
   /** When the ending was sealed. */
   endedAt: string;
@@ -460,6 +466,8 @@ export type CampaignEnding = {
 };
 
 export type Campaign = {
+  /** Recent server-resolved strikes, keyed by action/turn and strike ID to avoid duplicate damage. */
+  attackReceipts?: Array<{ key: string; signature: string; result: Record<string, unknown> }>;
   id: string;
   title: string;
   joinCode: string;
@@ -511,6 +519,17 @@ export type Campaign = {
   images: SceneImage[];
   portraits: PortraitImage[];
   currentImageUrl?: string;
+  /** Final physical description, supplied by the main storyteller. */
+  sceneDescription?: string;
+  directionTurnId?: string;
+  musicCueId?: string;
+  /** Identity/revision of the artwork request, separate from the image on screen. */
+  backdropRequest?: {
+    id: string; turnId?: string; scene: string; locationId?: string; description?: string;
+    status: "pending" | "ready" | "failed" | "superseded";
+    prompt: string; startedAt: string;
+  };
+  backdropReview?: { scene: string; description: string; imageUrl: string; locationId?: string };
   /**
    * The scene text the current backdrop depicts. The server compares this to
    * currentScene after each turn: when the scene has moved materially and the
@@ -608,7 +627,7 @@ export type Campaign = {
    * Undefined → the neutral mood roots. See lib/campaign/musicTheme.ts.
    */
   musicTheme?: string;
-  /** Host-selected BGM shelf. Leaves the campaign's visual theme untouched. */
+  /** Host override for the score, TV presentation, and controller skin. */
   musicThemeOverride?: string;
   isRandomized?: boolean;
   campaignLength?: "auto" | "short" | "medium" | "long" | "extra_long" | "infinite";
@@ -641,10 +660,8 @@ export type Campaign = {
   ttsEnabled?: boolean;
   ttsVoiceId?: string;
   ttsVolume?: number;
-  /** Local port used by the standalone TTS server (default 5123). */
-  ttsServerPort?: number;
-  /** LAN address of the standalone TTS server (default 127.0.0.1). */
-  ttsServerHost?: string;
+  /** Persistent API voice assignments; manual choices override automatic casting. */
+  ttsCharacterVoices?: Record<string, { voiceId: string; source: "auto" | "manual"; delivery?: "natural" | "robotic" }>;
   /**
    * Transient in-memory registry pointer to the live TTS clip batch for the
    * current turn (see lib/tts/runtime.ts). NOT durable — batches live only in

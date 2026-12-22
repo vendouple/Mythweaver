@@ -22,13 +22,18 @@ import { ambienceSetScene, ambienceStop, ambienceAccent } from "@/lib/client/amb
 import { playSfx, sfxStop } from "@/lib/client/sfx";
 import { parseInline, plainText, renderInline, renderTokens } from "@/lib/client/markup";
 import { useTtsSpeech } from "@/lib/client/speech";
-import { ttsServerStatus, ttsSidecarHealthy } from "@/lib/client/tts";
+import { CampaignThemeSettings } from "./CampaignThemeSettings";
+import DirectorDebugFeed from "./DirectorDebugFeed";
+import { NarrationSettings } from "./NarrationSettings";
+import SideNotifications from "./SideNotifications";
+import { isSideNotification } from "@/lib/campaign/notifications";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
-import { expandDisplayEvent } from "@/lib/campaign/beats";
+import { expandPlaybackEvent } from "@/lib/campaign/beats";
 import StageAtmosphere, { AtmosphereHandle } from "@/components/three/StageAtmosphere";
 import DiceTheater, { DiceRollData } from "@/components/three/DiceTheater";
 import CosmosCanvas from "@/components/three/CosmosCanvas";
 import WorldForge from "@/components/three/WorldForge";
+import FateScene from "@/components/three/FateScene";
 import OutroTheater from "@/components/three/OutroTheater";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
@@ -247,7 +252,7 @@ export default function HostStage({
       );
       if (recap) {
         beatFxFiredRef.current.add(recap.id); // don't replay its linked effect
-        const [firstRecapBeat, ...remainingRecapBeats] = expandDisplayEvent(recap);
+        const [firstRecapBeat, ...remainingRecapBeats] = expandPlaybackEvent(recap, campaign);
         setCurrentBeat(firstRecapBeat);
         queueRef.current.push(...remainingRecapBeats);
         setShownChars(plainText(parseInline(firstRecapBeat.content || "")).length);
@@ -259,13 +264,14 @@ export default function HostStage({
     for (const event of campaign.displayEvents) {
       if (seen.has(event.id)) continue;
       seen.add(event.id);
-      for (const beat of expandDisplayEvent(event)) queueRef.current.push(beat);
+      if (isSideNotification(event)) continue;
+      for (const beat of expandPlaybackEvent(event, campaign)) queueRef.current.push(beat);
       added = true;
     }
     if (added) setPump((n) => n + 1);
     // campaign.status only steers the one-time recap decision above; re-running
     // on a status change is a no-op once every event is already seen.
-  }, [campaign.displayEvents, campaign.status]);
+  }, [campaign]);
 
   const playersById = useMemo(() => {
     const map = new Map<string, Player>();
@@ -590,6 +596,17 @@ export default function HostStage({
   /* Director drawer                                                     */
   /* ------------------------------------------------------------------ */
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activityCampaign, setActivityCampaign] = useState<string | null>(null);
+  const activityEnabled = activityCampaign === campaign.id;
+  useEffect(() => {
+    try { setActivityCampaign(localStorage.getItem(`mythweaver:director-debug:${campaign.id}`) === "on" ? campaign.id : null); }
+    catch { setActivityCampaign(null); }
+  }, [campaign.id]);
+  const toggleActivity = () => {
+    const enabled = !activityEnabled;
+    setActivityCampaign(enabled ? campaign.id : null);
+    try { localStorage.setItem(`mythweaver:director-debug:${campaign.id}`, enabled ? "on" : "off"); } catch { /* Session toggle still works. */ }
+  };
   const [accent, setAccent] = useState("gold");
   useEffect(() => {
     setAccent(initAccent() || currentAccent());
@@ -598,16 +615,6 @@ export default function HostStage({
   const [swayBusy, setSwayBusy] = useState(false);
   const [paintPrompt, setPaintPrompt] = useState("");
   const [paintBusy, setPaintBusy] = useState(false);
-  const [voices, setVoices] = useState<Array<{ id: string; fileName: string }>>([]);
-  const [ttsBusy, setTtsBusy] = useState(false);
-  const [ttsMsg, setTtsMsg] = useState<string | null>(null);
-  const [ttsHealth, setTtsHealth] = useState<"checking" | "online" | "offline">("checking");
-  const [ttsApi, setTtsApi] = useState<{ model?: string } | null>(null);
-  const [ttsHostInput, setTtsHostInput] = useState("");
-  const [ttsPortInput, setTtsPortInput] = useState("");
-  useEffect(() => { setTtsHostInput(campaign.ttsServerHost ?? "127.0.0.1"); }, [campaign.ttsServerHost]);
-  useEffect(() => { setTtsPortInput(String(campaign.ttsServerPort ?? 5123)); }, [campaign.ttsServerPort]);
-
   const sendSway = async () => {
     if (!sway.trim()) return;
     setSwayBusy(true);
@@ -663,51 +670,6 @@ export default function HostStage({
   const toggleSetting = (key: string, value: boolean) => {
     api.party({ campaignId: campaign.id, action: "updateSettings", [key]: value, hostToken: tvToken }).catch(() => undefined);
   };
-
-  const updateTtsSetting = (settings: Record<string, unknown>) => {
-    api.party({ campaignId: campaign.id, action: "updateSettings", ...settings, hostToken: tvToken }).catch(() => undefined);
-  };
-
-  const toggleTtsEnabled = async () => {
-    if (ttsBusy) return;
-    const nextEnabled = campaign.ttsEnabled === false;
-    setTtsMsg(null);
-    if (nextEnabled) {
-      setTtsBusy(true);
-      const healthy = await ttsSidecarHealthy(campaign.ttsServerHost, campaign.ttsServerPort);
-      setTtsBusy(false);
-      if (!healthy) {
-        setTtsMsg(ttsApi
-          ? "The hosted voice API isn't configured — set TTS_API_KEY in .env and restart."
-          : "Voice server isn't running — start TTS/run_tts.bat and try again.");
-        return;
-      }
-    }
-    updateTtsSetting({ ttsEnabled: nextEnabled });
-  };
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    fetch(`/api/tts?action=voices&host=${encodeURIComponent(campaign.ttsServerHost ?? "127.0.0.1")}&port=${campaign.ttsServerPort ?? 5123}`, { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : { voices: [] })
-      .then((data) => setVoices(Array.isArray(data.voices) ? data.voices : []))
-      .catch(() => setVoices([]));
-  }, [drawerOpen, campaign.ttsServerHost, campaign.ttsServerPort]);
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    let cancelled = false;
-    const check = async () => {
-      if (!cancelled) setTtsHealth("checking");
-      const status = await ttsServerStatus(campaign.ttsServerHost, campaign.ttsServerPort);
-      if (cancelled) return;
-      setTtsApi(status.provider === "api" ? { model: status.model } : null);
-      setTtsHealth(status.online ? "online" : "offline");
-    };
-    void check();
-    const interval = window.setInterval(() => { void check(); }, 10_000);
-    return () => { cancelled = true; window.clearInterval(interval); };
-  }, [drawerOpen, campaign.ttsServerHost, campaign.ttsServerPort]);
 
   // Narration target status (read-only on the TV): show which model/provider
   // is currently selected, and who the party leader is (the one who can
@@ -942,7 +904,7 @@ export default function HostStage({
   const speakerColor = (beat: Beat): string | undefined => {
     const player = playerBySpeaker(beat);
     if (player?.color) return accentColor(player.color);
-    const npc = campaign.storyCharacters.find((item) => item.name === beat.speaker);
+    const npc = campaign.storyCharacters.find((item) => item.name.toLowerCase() === beat.speaker?.trim().toLowerCase());
     if (npc?.color) return accentColor(npc.color);
     return undefined;
   };
@@ -950,7 +912,7 @@ export default function HostStage({
   const speakerPortrait = (beat: Beat): string | undefined => {
     const player = playerBySpeaker(beat);
     if (player?.portraitUrl) return player.portraitUrl;
-    return campaign.storyCharacters.find((item) => item.name === beat.speaker)?.portraitUrl;
+    return campaign.storyCharacters.find((item) => item.name.toLowerCase() === beat.speaker?.trim().toLowerCase())?.portraitUrl;
   };
 
   const isNarrator = (beat: Beat) =>
@@ -995,7 +957,7 @@ export default function HostStage({
       // `seenRef.current` is null on the very first render, and treating that as
       // "everything is unseen" made a reload of an already-finished saga wait on
       // a beat before showing the credits.
-      (!!seenRef.current && campaign.displayEvents.some((event) => !seenRef.current?.has(event.id))));
+      (!!seenRef.current && campaign.displayEvents.some((event) => !isSideNotification(event) && !seenRef.current?.has(event.id))));
 
   // The outro plays for a truly completed saga, or for any finale picked in
   // the debug gallery (which never touches the stored campaign).
@@ -1024,6 +986,7 @@ export default function HostStage({
       onClick={skip}
     >
       {/* Painted backdrop with Ken Burns crossfade */}
+      <SideNotifications key={campaign.id} events={campaign.displayEvents} />
       <div className="stage-backdrop">
         {layers.map((layer, index) => (
           // eslint-disable-next-line @next/next/no-img-element
@@ -1042,7 +1005,7 @@ export default function HostStage({
           can see — on a smart TV that is the difference between a smooth
           finale and a stuttering one. */}
       {activeEnding || debugScene ? null : (
-        <StageAtmosphere ref={atmosphereRef} mood={mood} intensity={intensity} theme={visual.key} visuals={campaign.ambience?.visuals} />
+        <StageAtmosphere fullWorld={layers.length === 0} ref={atmosphereRef} mood={mood} intensity={intensity} theme={visual.key} visuals={campaign.ambience?.visuals} />
       )}
 
       <div className="stage-grain" aria-hidden />
@@ -1070,6 +1033,11 @@ export default function HostStage({
           </span>
         ) : null}
         {campaign.ambience?.note ? <span className="stage-ambience-note">{campaign.ambience.note}</span> : null}
+        {campaign.backdropRequest?.scene === campaign.currentScene && campaign.backdropRequest.status === "pending" ? (
+          <span className="stage-ambience-note" role="status">Painting this scene…</span>
+        ) : campaign.backdropRequest?.scene === campaign.currentScene && campaign.backdropRequest.status === "failed" ? (
+          <span className="stage-ambience-note" role="status">Scene painting paused · use Nudge to retry</span>
+        ) : null}
         {/* Standing summons: late heroes can join mid-tale from this code. */}
         <span className="stage-join-chip" title="New heroes can join any time — the Weaver will stitch them in">
           ⟡ Join · <strong>{campaign.joinCode}</strong>
@@ -1115,7 +1083,7 @@ export default function HostStage({
       <aside className="stage-rail right">
         {npcsOnStage.map((npc: StoryCharacter) => {
           const color = accentColor(npc.color, "#9aa4c0");
-          const speaking = currentBeat?.speaker === npc.name;
+          const speaking = currentBeat?.speaker?.toLowerCase() === npc.name.toLowerCase();
           const hp = (npc.stats || []).find((stat) => stat.name.toUpperCase() === "HP");
           const isGroup = npc.isGroup || (npc.count !== undefined && npc.count !== 1);
           const remaining = npc.count;
@@ -1188,6 +1156,7 @@ export default function HostStage({
         ) : null}
       </section>
 
+      {activityEnabled && !debugMode ? <DirectorDebugFeed key={campaign.id} campaignId={campaign.id} hostToken={tvToken} /> : null}
       {/* Oracle sigil — the DM is weaving */}
       {campaign.dmStatus || debugSigil ? (
         <div className="oracle-sigil" role="status">
@@ -1201,6 +1170,7 @@ export default function HostStage({
         <OutroTheater
           key={`${activeEnding.kind}-${visual.key}-${debugOutro ? previewKey : "live"}`}
           ending={activeEnding}
+          events={campaign.displayEvents}
           players={campaign.players}
           campaignTitle={campaign.title}
           theme={visual.key}
@@ -1209,13 +1179,13 @@ export default function HostStage({
       ) : null}
 
       {activeDice ? (
-        <DiceTheater key={activeDice.id} roll={activeDice} muted={muted} onDone={() => setActiveDice(null)} />
+        <DiceTheater theme={visual.key} key={activeDice.id} roll={activeDice} muted={muted} onDone={() => setActiveDice(null)} />
       ) : null}
 
       {/* Utility chrome */}
       <div className="stage-tools" onClick={(event) => event.stopPropagation()}>
         <button className="tool-chip" onClick={() => setTomeOpen((open) => !open)}>Tome</button>
-        {!debugMode ? <button className="tool-chip" onClick={() => setDrawerOpen((open) => !open)}>Director</button> : null}
+        {!debugMode ? <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => setDrawerOpen((open) => !open)}>Director</button> : null}
         {debugMode ? <button className={`tool-chip ${debugOpen ? "attention" : ""}`} onClick={() => setDebugOpen((open) => !open)}>Gallery</button> : null}
       </div>
 
@@ -1225,12 +1195,14 @@ export default function HostStage({
           {debugScene === "cosmos" ? (
             <CosmosCanvas accent={visual.accent} drama={0.85} theme={visual.key} />
           ) : debugScene === "forge-lobby" ? (
+            <FateScene mode="lobby" theme={visual.key} arrivals={campaign.players.length} />
+          ) : debugScene === "island" ? (
             <WorldForge mode="lobby" drama={0.75} accent={visual.accent} theme={visual.key} />
           ) : (
             <Weaving key={previewKey} title={campaign.title} progress={loomProgress} complete={loomProgress >= 1} theme={visual.key} />
           )}
           <button className="ghost-button debug-scene-close" onClick={stopPreview}>
-            ✕ Close {debugScene === "cosmos" ? "cosmos" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
+            ✕ Close {debugScene === "island" ? "island" : debugScene === "cosmos" ? "cosmos" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
           </button>
         </div>
       ) : null}
@@ -1262,7 +1234,7 @@ export default function HostStage({
             <button className="ghost-button" onClick={() => setTomeOpen(false)}>✕</button>
           </div>
           <div className="tome-scroll">
-            {campaign.displayEvents.slice(-40).map((event) => (
+            {campaign.displayEvents.filter(event => !isSideNotification(event)).slice(-40).map((event) => (
               <div key={event.id} className={`tome-entry type-${event.type}`}>
                 <span className="tome-speaker" style={{ color: speakerColor(event) }}>
                   {event.type === "dice" && event.dice
@@ -1278,10 +1250,10 @@ export default function HostStage({
 
       {/* Director's drawer */}
       {drawerOpen ? (
-        <aside className="director panel" onClick={(event) => event.stopPropagation()}>
+        <aside id="director-drawer" aria-label="Director’s drawer" className="director panel" onClick={(event) => event.stopPropagation()}>
           <div className="tome-head">
             <h3 className="panel-subtitle">Director&apos;s Drawer</h3>
-            <button className="ghost-button" onClick={() => setDrawerOpen(false)}>✕</button>
+            <button className="ghost-button" aria-label="Close director’s drawer" onClick={() => setDrawerOpen(false)}>✕</button>
           </div>
 
           <label className="director-label">Whisper to the Weaver</label>
@@ -1289,6 +1261,7 @@ export default function HostStage({
             className="field textarea slim"
             rows={3}
             placeholder="Sway the story: “introduce a rival crew”, “raise the stakes”, “wrap this scene soon”…"
+            aria-label="Whisper to the Weaver"
             value={sway}
             onChange={(event) => setSway(event.target.value)}
           />
@@ -1296,11 +1269,18 @@ export default function HostStage({
             {swayBusy ? "Whispering…" : "✦ Whisper"}
           </button>
 
+          <CampaignThemeSettings campaign={campaign} onChange={theme => api.party({ campaignId: campaign.id, action: "setMusicTheme", theme, hostToken: tvToken })} />
+          <label className="director-label">Live debugging</label>
+          <button className={`chip-toggle ${activityEnabled ? "selected" : ""}`} role="switch" aria-checked={activityEnabled} onClick={toggleActivity}>
+            Live model activity {activityEnabled ? "on" : "off"}
+          </button>
+          <p className="panel-hint small">Streams request status, tool calls, outcomes, and timing above the loading indicator. Private model reasoning is not included. Saved on this screen for this campaign.</p>
           <label className="director-label">Paint a new backdrop</label>
           <textarea
             className="field textarea slim"
             rows={2}
             placeholder="Describe the vista to paint…"
+            aria-label="Backdrop description"
             value={paintPrompt}
             onChange={(event) => setPaintPrompt(event.target.value)}
           />
@@ -1379,67 +1359,7 @@ export default function HostStage({
             ))}
           </div>
 
-          <label className="director-label">Table voice <span className="beta-tag">beta</span></label>
-          {ttsApi ? (
-            <p className="panel-hint small">
-              Hosted voice API{ttsApi.model ? ` (${ttsApi.model})` : ""}: <strong>{ttsHealth === "online" ? "ready" : ttsHealth === "offline" ? "not configured" : "checking…"}</strong>.
-            </p>
-          ) : (
-          <p className="panel-hint small">
-            Voice server: <strong>{ttsHealth === "online" ? "online" : ttsHealth === "offline" ? "offline" : "checking…"}</strong> at {campaign.ttsServerHost ?? "127.0.0.1"}:{campaign.ttsServerPort ?? 5123}.
-            {ttsHealth === "offline" ? <> Set the server below, then start TTS/run_tts.bat if needed.</> : null}
-          </p>
-          )}
-          {ttsApi ? null : <>
-          <div className="portal-voice-fields">
-            <input className="field slim" value={ttsHostInput} onChange={(event) => setTtsHostInput(event.target.value)} placeholder="Voice server host" aria-label="Voice server host" />
-            <input className="field slim" type="number" min="1" max="65535" value={ttsPortInput} onChange={(event) => setTtsPortInput(event.target.value)} aria-label="Voice server port" />
-          </div>
-          <button
-            className="ghost-button"
-            disabled={ttsBusy}
-            onClick={() => {
-              const port = Number(ttsPortInput);
-              if (!Number.isInteger(port) || port < 1 || port > 65535 || !ttsHostInput.trim()) {
-                setTtsMsg("Enter a valid voice-server host and port.");
-                return;
-              }
-              updateTtsSetting({ ttsServerHost: ttsHostInput.trim(), ttsServerPort: port });
-            }}
-          >
-            Save voice server
-          </button>
-          </>}
-          <div className="director-toggles">
-            <button
-              className={`chip-toggle tiny ${campaign.ttsEnabled !== false ? "selected" : ""}`}
-              disabled={ttsBusy}
-              onClick={toggleTtsEnabled}
-            >
-              {ttsBusy ? "Checking voice server…" : `Voice narration ${campaign.ttsEnabled === false ? "off" : "on"}`}
-            </button>
-          </div>
-          {ttsMsg ? <p className="panel-hint small">{ttsMsg}</p> : null}
-          <select
-            className="field"
-            value={campaign.ttsVoiceId || ""}
-            disabled={voices.length === 0}
-            onChange={(event) => updateTtsSetting({ ttsVoiceId: event.target.value })}
-          >
-            <option value="">{voices.length ? "Default voice" : "No voices available"}</option>
-            {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.id}</option>)}
-          </select>
-          <label className="music-slider">
-            <span>Voice</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={Math.round((campaign.ttsVolume ?? 1) * 100)}
-              onChange={(event) => updateTtsSetting({ ttsVolume: Number(event.target.value) / 100 })}
-            />
-            <span className="music-pct">{Math.round((campaign.ttsVolume ?? 1) * 100)}%</span>
-          </label>
+          {drawerOpen ? <NarrationSettings campaign={campaign} onChange={settings => api.party({ campaignId: campaign.id, action: "updateSettings", ...settings, hostToken: tvToken })} /> : null}
 
           <label className="director-label">Narration model</label>
           <p className="panel-hint small">

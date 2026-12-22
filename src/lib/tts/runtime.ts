@@ -1,50 +1,32 @@
 import { createId } from "@/lib/utils/ids";
 import { isValidVoiceId } from "./voices";
-import { ttsServerHost } from "./config";
-import { ttsApiConfig, ttsProvider } from "./provider";
+import { ttsApiConfig } from "./provider";
+import { dmProgress, seconds } from "@/lib/aqua/progress";
+import { combineSpeechAudio } from "./mix";
 
-/**
- * Server-only, ephemeral turn-scoped TTS clip registry.
- *
- * Audio is synthesized by the standalone local server (`TTS/main.py`) which
- * exposes:
- *   GET  {base}/health     -> { status, voices: string[], ... }
- *   POST {base}/synthesize -> JSON { text, voiceId, exaggeration?, cfgWeight? }
- *                             returns `audio/wav` bytes with
- *                             `X-Audio-Duration` / `X-Audio-Sample-Rate` headers.
- *
- * With TTS_PROVIDER=api the same batches are synthesized by an
- * OpenAI-compatible `POST {base}/audio/speech` endpoint instead (see
- * ./provider.ts) — the rest of this module is provider-agnostic.
- *
- * Batches are keyed by campaign + batch id and live entirely in memory —
- * nothing is persisted to disk and no generated clips are committed anywhere.
- * Clips are generated sequentially in the order supplied. Any failed call
- * marks that clip `failed` and generation continues; the batch call never
- * throws for a single bad clip.
- *
- * This module is server-only and must never be imported from client code.
- */
+/** Server-only API speech batches; audio lives in memory until presentation finishes. */
 
 export type ClipStatus = "pending" | "ready" | "failed" | "cancelled";
 export type BatchStatus = "pending" | "generating" | "ready" | "failed" | "cancelled";
 
 export type ClipRequest = {
+  segments?: Array<{ text: string; voiceId: string; delivery?: "narrator" | "natural" | "robotic" }>;
+  textOnlyHold?: boolean;
   /** Stable subtitle chunk id (the same id the TV is currently presenting). */
   id: string;
   text: string;
   voiceId: string;
-  exaggeration?: number;
-  cfgWeight?: number;
+  delivery?: "narrator" | "natural" | "robotic";
 };
 
 export type Clip = {
+  segments?: Array<{ text: string; voiceId: string; delivery?: "narrator" | "natural" | "robotic" }>;
+  textOnlyHold?: boolean;
   id: string;
   index: number;
   text: string;
   voiceId: string;
-  exaggeration?: number;
-  cfgWeight?: number;
+  delivery?: "narrator" | "natural" | "robotic";
   status: ClipStatus;
   contentType?: string;
   durationSeconds?: number;
@@ -54,6 +36,7 @@ export type Clip = {
 };
 
 export type ClipReadResult = {
+  textOnlyHold?: boolean;
   buffer: Buffer;
   contentType: string;
   byteLength: number;
@@ -72,6 +55,7 @@ export type BatchSummary = {
 type StoredClip = Clip & { audio?: Buffer };
 
 type Batch = {
+  abort?: AbortController;
   id: string;
   campaignId: string;
   createdAt: number;
@@ -81,24 +65,14 @@ type Batch = {
   generating: boolean;
 };
 
-const DEFAULT_SIDECAR_URL = "http://127.0.0.1:5123";
-const DEFAULT_TIMEOUT_MS = 120_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60_000;
 const MAX_TTL_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
-function sidecarBaseUrl(host?: string, port?: number): string {
-  if (Number.isInteger(port) && port! >= 1 && port! <= 65535) {
-    return `http://${ttsServerHost(host)}:${port}`;
-  }
-  const raw = process.env.TTS_SIDECAR_URL?.trim();
-  const base = raw && raw.length > 0 ? raw : DEFAULT_SIDECAR_URL;
-  return base.replace(/\/+$/, "");
-}
-
 function requestTimeoutMs(): number {
-  const value = Number(process.env.TTS_SIDECAR_TIMEOUT_MS);
-  return Number.isFinite(value) && value > 0 ? value : DEFAULT_TIMEOUT_MS;
+  const value = Number(process.env.TTS_API_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? Math.min(value, 40_000) : DEFAULT_TIMEOUT_MS;
 }
 
 function ttlMs(): number {
@@ -168,7 +142,7 @@ function computeBatchStatus(batch: Batch): BatchStatus {
  * Create a batch and kick off sequential generation in the background.
  * Returns the batch summary immediately; poll `getBatch` for progress.
  */
-export function createBatch(campaignId: string, clips: ClipRequest[], sidecarHost?: string, sidecarPort?: number): BatchSummary {
+export function createBatch(campaignId: string, clips: ClipRequest[]): BatchSummary {
   ensureSweeper();
 
   const batch: Batch = {
@@ -183,18 +157,19 @@ export function createBatch(campaignId: string, clips: ClipRequest[], sidecarHos
       index,
       text: c.text,
       voiceId: c.voiceId,
-      exaggeration: c.exaggeration,
-      cfgWeight: c.cfgWeight,
+      delivery: c.delivery,
+      segments: c.segments,
+      textOnlyHold: c.textOnlyHold,
       status: "pending" as ClipStatus,
     })),
   };
 
   batches.set(keyFor(campaignId, batch.id), batch);
-  void runBatch(batch, sidecarHost, sidecarPort);
+  void runBatch(batch);
   return toSummary(batch);
 }
 
-async function runBatch(batch: Batch, sidecarHost?: string, sidecarPort?: number): Promise<void> {
+async function runBatch(batch: Batch): Promise<void> {
   if (batch.generating) return;
   batch.generating = true;
   touch(batch);
@@ -206,7 +181,7 @@ async function runBatch(batch: Batch, sidecarHost?: string, sidecarPort?: number
         if (clip.status === "pending") clip.status = "cancelled";
         continue;
       }
-      await generateClip(batch, clip, sidecarHost, sidecarPort);
+      await generateClip(batch, clip);
       touch(batch);
     }
   } finally {
@@ -221,7 +196,7 @@ async function runBatch(batch: Batch, sidecarHost?: string, sidecarPort?: number
   }
 }
 
-async function generateClip(batch: Batch, clip: StoredClip, sidecarHost?: string, sidecarPort?: number): Promise<void> {
+async function generateClip(batch: Batch, clip: StoredClip): Promise<void> {
   // Validate the voice id against discovered voices before hitting the model.
   if (!isValidVoiceId(clip.voiceId)) {
     clip.status = "failed";
@@ -230,78 +205,64 @@ async function generateClip(batch: Batch, clip: StoredClip, sidecarHost?: string
   }
 
   const controller = new AbortController();
+  batch.abort = controller;
+  const startedAt = Date.now();
+  dmProgress(batch.campaignId, "VOICE", `Synthesizing clip ${clip.index + 1}/${batch.clips.length} with ${clip.voiceId}.`);
   const timeout = setTimeout(() => controller.abort(), requestTimeoutMs());
   try {
-    if (ttsProvider() === "api") {
-      await generateApiClip(clip, controller.signal);
-      return;
+    const segments = clip.segments?.length ? clip.segments : [{ text: clip.text, voiceId: clip.voiceId, delivery: clip.delivery }];
+    if (segments.length > 32) throw new Error("Too many speech parts");
+    const responses = [];
+    // At most two independent speech calls at once; Promise.all preserves part order.
+    for (let offset = 0; offset < segments.length; offset += 2) {
+      if (controller.signal.aborted) throw new Error("Speech cancelled");
+      const group = await Promise.all(segments.slice(offset, offset + 2).map((part, index) => {
+        if (segments.length > 1) dmProgress(batch.campaignId, "VOICE", `Clip ${clip.index + 1}, part ${offset + index + 1}/${segments.length}: ${part.voiceId}.`);
+        return synthesizeSpeech(part.text, part.voiceId, controller.signal, part.delivery);
+      }));
+      responses.push(...group);
     }
-    const response = await fetch(`${sidecarBaseUrl(sidecarHost, sidecarPort)}/synthesize`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text: clip.text,
-        voiceId: clip.voiceId,
-        exaggeration: clip.exaggeration,
-        cfgWeight: clip.cfgWeight,
-      }),
-      signal: controller.signal,
-      // Ensure this is never cached.
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      let message = `sidecar responded ${response.status}`;
-      try {
-        const payload = (await response.json()) as { error?: string };
-        if (payload?.error) message = payload.error;
-      } catch {
-        // keep the generic message
-      }
-      throw new Error(message);
-    }
-
-    const contentType = response.headers.get("content-type") ?? "audio/wav";
-    const durationHeader = response.headers.get("x-audio-duration");
-    const sampleRateHeader = response.headers.get("x-audio-sample-rate");
-    const buffer = Buffer.from(await response.arrayBuffer());
-
-    clip.audio = buffer;
-    clip.contentType = contentType;
-    clip.byteLength = buffer.byteLength;
-    clip.durationSeconds = durationHeader ? Number(durationHeader) : undefined;
-    clip.sampleRate = sampleRateHeader ? Number(sampleRateHeader) : undefined;
+    if (responses.length > 1) dmProgress(batch.campaignId, "VOICE", `Combining ${responses.length} voice parts into one clip.`);
+    clip.audio = responses.length === 1 ? responses[0].buffer : await combineSpeechAudio(responses.map(r => r.buffer), controller.signal);
+    clip.contentType = responses.length === 1 ? responses[0].contentType : "audio/wav";
+    clip.byteLength = clip.audio.byteLength;
     clip.status = "ready";
     clip.error = undefined;
+    dmProgress(batch.campaignId, "VOICE", `Clip ${clip.index + 1} ready in ${seconds(Date.now() - startedAt)} (${clip.voiceId}).`);
   } catch (error) {
+    controller.abort();
     // Never throw: a failed call marks the clip failed and the batch moves on.
     clip.status = batch.cancelled ? "cancelled" : "failed";
     clip.error = error instanceof Error ? error.message : String(error);
+    dmProgress(batch.campaignId, "VOICE", `Clip ${clip.index + 1} ${clip.status} after ${seconds(Date.now() - startedAt)}; continuing available dialogue.`);
   } finally {
+    batch.abort = undefined;
     clearTimeout(timeout);
   }
 }
 
-/**
- * Synthesize one clip through an OpenAI-compatible /audio/speech endpoint.
- * Chatterbox's `exaggeration` knob has no direct equivalent, so a high value
- * is folded into the style instructions when instructions are in use.
- */
-async function generateApiClip(clip: StoredClip, signal: AbortSignal): Promise<void> {
+/** Generate one clip through the configured API speech endpoint. */
+async function synthesizeSpeech(text: string, voiceId: string, signal: AbortSignal, delivery: "narrator" | "natural" | "robotic" = "natural"): Promise<{ buffer: Buffer; contentType: string }> {
   const config = ttsApiConfig();
   if (!config.apiKey) throw new Error("TTS_API_KEY is not set");
-  // A voice id left over from the local sidecar (e.g. "clyde") means nothing to
-  // the API — fall back to the configured default instead of failing the clip.
-  const voice = config.voices.includes(clip.voiceId) ? clip.voiceId : config.defaultVoice;
-  const instructions = config.instructions
-    ? `${config.instructions}${(clip.exaggeration ?? 0) >= 0.7 ? " Deliver it with heightened, theatrical emotion." : ""}`
-    : "";
-  const response = await fetch(`${config.baseUrl}/audio/speech`, {
+  if (!config.voices.includes(voiceId)) throw new Error("Speech voice is unavailable");
+  const voice = voiceId;
+  const direction = delivery === "robotic"
+    ? "Use deliberate mechanical diction, controlled even timing, and restrained pitch variation. Remain intelligible. Do not add sound effects or spoken stage directions."
+    : delivery === "narrator"
+      ? "Tell the scene naturally to people at a table. Use clear, conversational phrasing, varied rhythm and restrained emotion. Avoid an announcer cadence, constant suspense or exaggerated drama. Let punctuation guide brief pauses. Read only the supplied text."
+      : "Speak as a person addressing someone in the scene. Use natural phrasing, contractions as written, and emotion grounded in the words. Avoid a polished announcer cadence or exaggerated acting. Do not add filler, laughter, breaths or stage directions. Read only the supplied text.";
+  const instructions = config.supportsInstructions ? [config.instructions, direction].filter(Boolean).join("\n") : "";
+  let cancel: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      (async () => {
+    const response = await fetch(`${config.baseUrl}/audio/speech`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${config.apiKey}` },
     body: JSON.stringify({
       model: config.model,
-      input: clip.text,
+      input: text,
       voice,
       response_format: config.format,
       ...(instructions ? { instructions } : {}),
@@ -311,18 +272,20 @@ async function generateApiClip(clip: StoredClip, signal: AbortSignal): Promise<v
     cache: "no-store",
   });
   if (!response.ok) {
-    const detail = (await response.text().catch(() => "")).slice(0, 200);
-    throw new Error(`TTS API responded ${response.status}${detail ? `: ${detail}` : ""}`);
+    throw new Error(`TTS API responded ${response.status}`);
   }
   const buffer = Buffer.from(await response.arrayBuffer());
-  clip.audio = buffer;
-  clip.contentType = response.headers.get("content-type")?.startsWith("audio/") ? response.headers.get("content-type")! : config.contentType;
-  clip.byteLength = buffer.byteLength;
-  // The client measures duration from the decoded audio when this is absent.
-  clip.durationSeconds = undefined;
-  clip.sampleRate = undefined;
-  clip.status = "ready";
-  clip.error = undefined;
+  if (!buffer.length) throw new Error("TTS API returned empty audio");
+    return { buffer, contentType: response.headers.get("content-type")?.startsWith("audio/") ? response.headers.get("content-type")! : config.contentType };
+      })(),
+      new Promise<never>((_, reject) => {
+        cancel = () => reject(new Error("Speech synthesis cancelled or timed out"));
+        signal.addEventListener("abort", cancel, { once: true });
+        if (signal.aborted) cancel();
+      })
+    ]);
+  } finally { if (cancel) signal.removeEventListener("abort", cancel); }
+
 }
 
 /** Fetch a batch summary (no audio bytes). */
@@ -354,6 +317,7 @@ export function readClip(campaignId: string, batchId: string, clipId: string): C
   if (!clip || clip.status !== "ready" || !clip.audio) return undefined;
   return {
     buffer: clip.audio,
+    textOnlyHold: clip.textOnlyHold,
     contentType: clip.contentType ?? "audio/wav",
     byteLength: clip.byteLength ?? clip.audio.byteLength,
     durationSeconds: clip.durationSeconds,
@@ -362,14 +326,13 @@ export function readClip(campaignId: string, batchId: string, clipId: string): C
 }
 
 /**
- * Request cancellation. In-flight clip generation is not aborted mid-call
- * (the sidecar serializes synthesis anyway), but any pending clips are marked
- * cancelled and no further generation starts.
+ * Abort in-flight API speech and cancel pending clips when a batch is released.
  */
 export function cancelBatch(campaignId: string, batchId: string): boolean {
   const batch = batches.get(keyFor(campaignId, batchId));
   if (!batch) return false;
   batch.cancelled = true;
+  batch.abort?.abort();
   touch(batch);
   for (const clip of batch.clips) {
     if (clip.status === "pending") clip.status = "cancelled";
@@ -379,6 +342,7 @@ export function cancelBatch(campaignId: string, batchId: string): boolean {
 
 /** Release a single batch, dropping all audio from memory. */
 export function releaseBatch(campaignId: string, batchId: string): boolean {
+  cancelBatch(campaignId, batchId);
   return batches.delete(keyFor(campaignId, batchId));
 }
 
@@ -387,6 +351,7 @@ export function releaseCampaign(campaignId: string): number {
   let removed = 0;
   for (const [key, batch] of batches) {
     if (batch.campaignId === campaignId) {
+      cancelBatch(campaignId, batch.id);
       batches.delete(key);
       removed += 1;
     }
@@ -394,36 +359,12 @@ export function releaseCampaign(campaignId: string): number {
   return removed;
 }
 
-/** Health passthrough for the sidecar. */
-export async function sidecarHealth(host?: string, port?: number): Promise<unknown> {
-  if (ttsProvider() === "api") {
-    const config = ttsApiConfig();
-    // No network probe: a paid endpoint shouldn't be pinged every 10s by the
-    // status light. A missing key is the one failure we can know up front.
-    if (!config.apiKey) throw new Error("TTS_PROVIDER=api but TTS_API_KEY is not set");
-    return { status: "ok", provider: "api", model: config.model, voices: config.voices, defaultVoice: config.defaultVoice };
-  }
-  const controller = new AbortController();
-  // A status light must fail fast if a LAN server disappears; synthesis keeps
-  // its longer, separately configured timeout.
-  const timeout = setTimeout(() => controller.abort(), Math.min(requestTimeoutMs(), 5_000));
-  try {
-    const response = await fetch(`${sidecarBaseUrl(host, port)}/health`, {
-      method: "GET",
-      signal: controller.signal,
-      cache: "no-store",
-    });
-    const health = await response.json();
-    return health && typeof health === "object" ? { provider: "local", ...health } : health;
-  } finally {
-    clearTimeout(timeout);
-  }
+/** Configuration status; never spends a speech request for a status light. */
+export async function speechHealth() {
+  const config = ttsApiConfig();
+  if (!config.apiKey) throw new Error("TTS_API_KEY is not set");
+  return { status: "ok", provider: "api", model: config.model, supportsInstructions: config.supportsInstructions, voices: config.voices, defaultVoice: config.defaultVoice };
 }
-
-/** Return the voice ids advertised by a standalone server. */
-export async function sidecarVoiceIds(host?: string, port?: number): Promise<string[]> {
-  const health = await sidecarHealth(host, port) as { voices?: unknown };
-  return Array.isArray(health.voices)
-    ? health.voices.filter((voice): voice is string => typeof voice === "string" && isValidVoiceId(voice))
-    : [];
+export async function speechVoiceIds(): Promise<string[]> {
+  return (await speechHealth()).voices.filter(isValidVoiceId);
 }

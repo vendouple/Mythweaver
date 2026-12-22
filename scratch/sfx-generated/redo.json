@@ -1,0 +1,170 @@
+[
+ {
+  "name": "redo/error--v1",
+  "section": "error · redo",
+  "seconds": 0.6,
+  "prompt": "Two quick soft synth tones stepping down, muted rounded sine wave, gentle negative mobile app notification, very short, no music"
+ },
+ {
+  "name": "redo/error--v2",
+  "section": "error · redo",
+  "seconds": 0.6,
+  "prompt": "Single soft muffled wooden thunk with a brief low hum, gentle app error feedback, dry, very short"
+ },
+ {
+  "name": "redo/code-denied--v1",
+  "section": "code-denied · redo",
+  "seconds": 1.0,
+  "prompt": "Security keypad access denied: two short harsh square-wave buzzes, the second one lower, electronic door lock rejection, dry"
+ },
+ {
+  "name": "redo/code-denied--v2",
+  "section": "code-denied · redo",
+  "seconds": 1.0,
+  "prompt": "Sci-fi computer terminal access denied, a low distorted buzzer blast sliding down in pitch, dry"
+ },
+ {
+  "name": "redo/alarm--v1",
+  "section": "alarm · redo",
+  "seconds": 3.0,
+  "prompt": "Facility warning alarm, a loud two-tone electronic klaxon repeating three times, in a concrete hallway"
+ },
+ {
+  "name": "redo/alarm--v2",
+  "section": "alarm · redo",
+  "seconds": 3.0,
+  "prompt": "Spaceship red alert, a low pulsing whoop alarm cycling three times through metal corridors"
+ },
+ {
+  "name": "redo/alarm--v3",
+  "section": "alarm · redo",
+  "seconds": 3.0,
+  "prompt": "Old mechanical alarm bell ringing continuously, metal clapper hammering a steel bell, loud"
+ },
+ {
+  "name": "redo/arrow--v1",
+  "section": "arrow · redo",
+  "seconds": 1.5,
+  "prompt": "Archery: a wooden bow's string twangs on release, the arrow whooshes away fast and thuds into a wooden target, dry"
+ },
+ {
+  "name": "redo/arrow--v2",
+  "section": "arrow · redo",
+  "seconds": 1.2,
+  "prompt": "Single arrow flying past the listener, a close fast whizz from left to right with a short feather flutter, dry"
+ },
+ {
+  "name": "redo/ricochet--v1",
+  "section": "ricochet · redo",
+  "seconds": 1.0,
+  "prompt": "Bullet ricochet off a rock: a sharp ping followed by a high descending whine, western gunfight, outdoors"
+ },
+ {
+  "name": "redo/ricochet--v2",
+  "section": "ricochet · redo",
+  "seconds": 1.0,
+  "prompt": "Bullet striking a steel plate, a bright metallic spark ping and a short whizz as it deflects away, dry"
+ },
+ {
+  "name": "redo/item-pickup--v1",
+  "section": "item-pickup · redo",
+  "seconds": 0.8,
+  "prompt": "Bright two-note rising glass chime with a soft sparkle tail, cheerful video game item collect sound"
+ },
+ {
+  "name": "redo/item-pickup--v2",
+  "section": "item-pickup · redo",
+  "seconds": 0.8,
+  "prompt": "Small metallic coin ting with a light magical shimmer, fantasy game loot pickup"
+ },
+ {
+  "name": "redo/crowd-gasp--v1",
+  "section": "crowd-gasp · redo",
+  "seconds": 2.0,
+  "prompt": "Large audience inhaling sharply in shock at the same moment, one collective gasp from many people, breath only, no voices, no words"
+ },
+ {
+  "name": "redo/crowd-gasp--v2",
+  "section": "crowd-gasp · redo",
+  "seconds": 2.0,
+  "prompt": "Theater audience surprised reaction, dozens of people make a short startled ooh together, indistinct, no words"
+ },
+ {
+  "name": "redo/vault-rotate--v1",
+  "section": "vault-rotate · Lost Temple stone door",
+  "seconds": 4.0,
+  "prompt": "Massive round stone door rolling sideways along a carved track, deep grinding rumble, sand and grit crunching under it, ending with a heavy stone thud as it stops, inside an ancient tomb"
+ },
+ {
+  "name": "redo/vault-rotate--v2",
+  "section": "vault-rotate · Lost Temple stone door",
+  "seconds": 4.0,
+  "prompt": "Huge circular stone wheel door turning on its axis in a temple, low gravelly grinding, dust trickling down, deep resonant stone tones echoing in a cavern"
+ },
+ {
+  "name": "redo/vault-rotate--v3",
+  "section": "vault-rotate · Lost Temple stone door",
+  "seconds": 3.5,
+  "prompt": "Heavy stone slab sliding open in a hidden temple passage, rough gritty scrape and rumble, small pebbles falling onto the floor"
+ },
+ {
+  "name": "redo/vault-open--v1",
+  "section": "vault-open · modern bank vault (new cue)",
+  "seconds": 4.5,
+  "prompt": "Bank vault door opening: a large steel handle wheel spun by hand with ratcheting clicks, several thick locking bolts retracting with deep metallic clunks, then the massive steel door swinging slowly open on heavy hinges with a low creak"
+ },
+ {
+  "name": "redo/vault-open--v2",
+  "section": "vault-open · modern bank vault (new cue)",
+  "seconds": 4.5,
+  "prompt": "High-security vault unlocking: an electronic beep, a motor hum, a sequence of heavy steel bolts retracting one after another, a pressure seal hissing as it releases, then the door swinging open"
+ },
+ {
+  "name": "redo/vault-open--v3",
+  "section": "vault-open · modern bank vault (new cue)",
+  "seconds": 4.0,
+  "prompt": "Huge circular steel vault door swinging open slowly, deep metallic groan and the resonant boom of thick steel, large empty concrete room"
+ },
+ {
+  "name": "redo/vault-close--v1",
+  "section": "vault-close · modern bank vault (new cue)",
+  "seconds": 3.5,
+  "prompt": "Massive steel bank vault door swinging shut with a deep resonant slam, then locking bolts driving home with heavy metallic clunks"
+ },
+ {
+  "name": "redo/vault-close--v2",
+  "section": "vault-close · modern bank vault (new cue)",
+  "seconds": 3.5,
+  "prompt": "Heavy steel vault door closing, then its handle wheel spun to lock with ratcheting clicks and one final deep clunk"
+ },
+ {
+  "name": "redo/safe-dial--v1",
+  "section": "safe-dial · safecracking (new cue)",
+  "seconds": 3.0,
+  "prompt": "Close-up safecracking: a combination dial turning slowly with fine tumbler clicks, a pause, then one heavier click as the lock gives, dry"
+ },
+ {
+  "name": "redo/safe-dial--v2",
+  "section": "safe-dial · safecracking (new cue)",
+  "seconds": 3.0,
+  "prompt": "Old cast iron safe: the dial spun back and forth with ratcheting clicks, then the handle turns and the heavy safe door clunks open, dry"
+ },
+ {
+  "name": "redo/gunshot--v1",
+  "section": "gunshot · redo",
+  "seconds": 1.0,
+  "prompt": "Single revolver shot fired close to the listener, an extremely sharp loud crack with a hard transient and a deep chest-thumping low punch, very short tail, outdoors, no ricochet"
+ },
+ {
+  "name": "redo/gunshot--v2",
+  "section": "gunshot · redo",
+  "seconds": 1.2,
+  "prompt": "Single pump shotgun blast, a massive boom with heavy low-end punch and a short rough tail, close perspective"
+ },
+ {
+  "name": "redo/gunshot--v3",
+  "section": "gunshot · redo",
+  "seconds": 1.0,
+  "prompt": "Single 9mm pistol shot inside a small concrete room, a sharp snappy crack with a heavy punch and a short tight slap-back off the walls"
+ }
+]

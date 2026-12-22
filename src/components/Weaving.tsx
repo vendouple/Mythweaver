@@ -2,21 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import WorldForge from "@/components/three/WorldForge";
+import FateScene from "@/components/three/FateScene";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 
-/**
- * Full-screen interlude between the lobby and the living stage — and it is
- * ALL the Worldforge now. The campaign's world assembles live in 3D while the
- * ground inscription ring doubles as the progress sigil: a bright arc
- * inscribes it clockwise, a percent glyph rides its near edge, and the title
- * hangs in the sky — every readout lives inside the three.js scene. The only
- * DOM chrome left is the standing join summons (late heroes must be able to
- * scan a real QR code) and an invisible progressbar for screen readers.
- * Progress is monotonic (`useWeaveProgress` upstream), so the build only ever
- * advances.
- */
+/** Keep the real progress and join code readable even on a TV without WebGL. */
 export default function Weaving({
   title,
   progress,
@@ -45,29 +35,24 @@ export default function Weaving({
 
   return (
     <div className="weaving screen" data-music-theme={visual.key}>
-      <WorldForge mode="weaving" progress={progress} theme={visual.key} title={title} />
+      <FateScene mode="weave" progress={progress} theme={visual.key} />
       <div className="portal-veil weaving-veil" />
-      <div className="weaving-scan" aria-hidden />
-
-      {/* The scene carries every visible readout; this is for screen readers. */}
-      <div
-        className="sr-only"
-        role="progressbar"
-        aria-valuenow={percent}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`Weaving ${title}`}
-      >
-        {percent}%
+      <div className="weave-caption">
+        <span>{visual.copy.kicker}</span>
+        <h1>{title}</h1>
+        <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`Weaving ${title}`}>
+          <i style={{ width: `${percent}%` }} />
+        </div>
+        <strong>{percent}%</strong>
       </div>
 
       {joinCode ? (
-        <aside className="weaving-summons panel">
-          <span className="summons-label">Late to the table?</span>
+        <aside className="weaving-summons">
+          <span className="summons-label">Join the table</span>
           <div className="weaving-summons-row">
             {joinUrl ? (
               <div className="join-qr small">
-                <QRCodeSVG value={joinUrl} size={84} bgColor="transparent" fgColor={visual.accentBright} level="M" />
+                <QRCodeSVG value={joinUrl} size={80} bgColor="#fff5db" fgColor="#0a1326" marginSize={3} level="M" />
               </div>
             ) : null}
             <div className="weaving-summons-code">
@@ -76,7 +61,6 @@ export default function Weaving({
                   <span key={index} className="join-code-glyph small" style={{ animationDelay: `${index * 0.12}s` }}>{char}</span>
                 ))}
               </span>
-              <span className="join-hint">Scan or enter the code — you&apos;ll be seated the moment the world is ready.</span>
             </div>
           </div>
         </aside>

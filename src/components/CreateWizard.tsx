@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { api, Campaign } from "@/lib/client/api";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import type { ThemeKey } from "@/components/three/themeVisuals";
+import { useThemeSkin } from "@/lib/client/skin";
 import { createId } from "@/lib/utils/ids";
 
 type PlannedNpc = {
@@ -28,21 +29,20 @@ const LENGTHS: Array<{ value: string; label: string; sub: string }> = [
   { value: "infinite", label: "Endless", sub: "It ends when you stop" }
 ];
 
-const STEP_NAMES = ["The Discipline", "The Premise", "The Summons"];
+const STEP_NAMES = ["Rules", "Premise", "Cast", "Review"];
 
-/**
- * Three visible phases raise a table. Private cast planning happens behind the
- * premise before the host speaks the summons.
- */
 export default function CreateWizard({
+  previewTheme,
   onBack,
   onCreated,
-  voiceServer
+  voiceSettings
 }: {
+  previewTheme: ThemeKey;
   onBack: () => void;
   onCreated: (campaign: Campaign) => void;
-  voiceServer?: { host: string; port: number; voiceId?: string };
+  voiceSettings?: { voiceId?: string };
 }) {
+  useThemeSkin(previewTheme);
   const [step, setStep] = useState<Step>(0);
   const [campaignType, setCampaignType] = useState<"tabletop" | "dnd">("tabletop");
   const [rulesMode, setRulesMode] = useState<"casual" | "full">("casual");
@@ -57,7 +57,6 @@ export default function CreateWizard({
   const [confirmReveal, setConfirmReveal] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const visibleStep = step === 0 ? 0 : step === 3 ? 2 : 1;
 
   const oracle = async (label: string, task: () => Promise<void>) => {
     setBusy(label);
@@ -132,9 +131,7 @@ export default function CreateWizard({
         rulesMode: campaignType === "dnd" ? rulesMode : "casual",
         difficulty,
         rollMode,
-        ttsServerHost: voiceServer?.host,
-        ttsServerPort: voiceServer?.port,
-        ttsVoiceId: voiceServer?.voiceId
+        ttsVoiceId: voiceSettings?.voiceId
       });
       onCreated(campaign);
     });
@@ -163,7 +160,6 @@ export default function CreateWizard({
 
   return (
     <div className="wizard screen">
-      <CosmosCanvas drama={0.35} />
       <div className="portal-veil" />
 
       <div className="wizard-frame panel">
@@ -171,7 +167,7 @@ export default function CreateWizard({
           <button className="ghost-button" aria-label="Back" disabled={busy !== null} onClick={back}>←</button>
           <div className="wizard-steps">
             {STEP_NAMES.map((name, index) => (
-              <span key={name} className={`wizard-step ${index === visibleStep ? "current" : index < visibleStep ? "done" : ""}`}>
+              <span key={name} aria-current={index === step ? "step" : undefined} className={`wizard-step ${index === step ? "current" : index < step ? "done" : ""}`}>
                 {name}
               </span>
             ))}
@@ -182,7 +178,7 @@ export default function CreateWizard({
 
         {step === 0 ? (
           <section className="wizard-body">
-            <h2 className="panel-title">Choose the discipline</h2>
+            <h2 className="panel-title">Choose your rules</h2>
             <div className="choice-grid">
               <button className={`choice-card ${campaignType === "tabletop" ? "selected" : ""}`} aria-pressed={campaignType === "tabletop"} onClick={() => setCampaignType("tabletop")}>
                 <span className="choice-title">Story Engine</span>
@@ -205,7 +201,7 @@ export default function CreateWizard({
               </div>
             ) : null}
 
-            <h3 className="panel-subtitle">How long should the tale run?</h3>
+            <h3 className="panel-subtitle">Campaign length</h3>
             <div className="choice-row wrap">
               {LENGTHS.map((length) => (
                 <button
@@ -219,7 +215,7 @@ export default function CreateWizard({
               ))}
             </div>
 
-            <h3 className="panel-subtitle">How hard should fate push?</h3>
+            <h3 className="panel-subtitle">Difficulty</h3>
             <div className="choice-row wrap">
               {([
                 { value: "easy", label: "Easy", sub: "Forgiving DCs, partials" },
@@ -238,7 +234,7 @@ export default function CreateWizard({
               ))}
             </div>
 
-            <h3 className="panel-subtitle">How often do the dice speak?</h3>
+            <h3 className="panel-subtitle">Dice rolls</h3>
             <div className="choice-row wrap">
               {([
                 { value: "light", label: "Light", sub: "Climactic only" },
@@ -387,9 +383,9 @@ export default function CreateWizard({
 
         {step === 3 ? (
           <section className="wizard-body">
-            <h2 className="panel-title">Speak the summons</h2>
+            <h2 className="panel-title">Review your campaign</h2>
             <div className="summons-review">
-              <div className="summons-line"><span>Discipline</span><strong>{campaignType === "dnd" ? `Dungeons & Dragons — ${rulesMode === "full" ? "full 5e" : "rules-light"}` : "Story Engine"}</strong></div>
+              <div className="summons-line"><span>Rules</span><strong>{campaignType === "dnd" ? `Dungeons & Dragons — ${rulesMode === "full" ? "full 5e" : "rules-light"}` : "Story Engine"}</strong></div>
               <div className="summons-line"><span>Length</span><strong>{LENGTHS.find((l) => l.value === campaignLength)?.label}</strong></div>
               <div className="summons-line"><span>Difficulty</span><strong>{difficulty}</strong></div>
               <div className="summons-line"><span>Dice</span><strong>{rollMode}</strong></div>
@@ -409,16 +405,9 @@ export default function CreateWizard({
           </section>
         ) : null}
 
-        {step < 3 && step !== 2 ? (
+        {step < 3 && (step !== 2 || castVisibility !== null) ? (
           <footer className="wizard-foot">
-            <button className="primary-button" disabled={!canAdvance || busy !== null} onClick={next}>
-              Continue →
-            </button>
-          </footer>
-        ) : null}
-        {step === 2 && castVisibility !== null ? (
-          <footer className="wizard-foot">
-            <button className="primary-button" disabled={!canAdvance || busy !== null} onClick={next}>Continue →</button>
+            <button className="primary-button" disabled={!canAdvance || busy !== null} onClick={next}>Continue</button>
           </footer>
         ) : null}
       </div>

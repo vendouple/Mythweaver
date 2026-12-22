@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { cast, cutStone, facing, type Throw } from "./castStone";
+import { playSfx } from "@/lib/client/sfx";
+import { themeVisual } from "./themeVisuals";
 import type { DiceOutcome } from "@/lib/campaign/types";
 
 export type DiceRollData = {
@@ -32,154 +35,42 @@ const OUTCOME_LABELS: Record<DiceOutcome, string> = {
   "partial-success": "Partial Success",
   failure: "Failure",
   "hard-failure": "Hard Failure",
-  "critical-failure": "Catastrophe"
+  "critical-failure": "Catastrophe",
 };
-
-
-/* ------------------------------------------------------------------ */
-/* Textures                                                            */
-/* ------------------------------------------------------------------ */
-
-/**
- * 5x4 atlas of engraved numerals, one cell per d20 face.
- *
- * The old atlas was a flat slate rectangle with a glowing numeral floating in
- * it, so every face looked like a screen rather than a surface. This one builds
- * an actual die face: a stone triangle inset inside the cell (the triangle
- * matters — the UVs are triangular, so a rectangular design bled across the
- * bevels), a brushed radial sheen, a chamfer highlight on the two upper edges
- * and shadow on the lower, and the numeral CUT INTO it — dark incision first,
- * then a bright rim offset up-left, which is how engraving reads under a key
- * light. The 20 and the 1 get extra treatment so a crit is unmistakable.
- */
-function makeD20Atlas(accent: string) {
-  const size = 1024;
-  const cell = size / 5;
-  const cellH = size / 5;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = Math.ceil(cellH * 4);
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#070a11";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let value = 1; value <= 20; value += 1) {
-    const col = (value - 1) % 5;
-    const row = Math.floor((value - 1) / 5);
-    const x0 = col * cell;
-    const y0 = row * cellH;
-    const cx = x0 + cell / 2;
-    const cy = y0 + cellH * 0.58;
-    const isTop = value === 20;
-    const isBottom = value === 1;
-
-    ctx.save();
-    // Clip to the face's triangle, apex up — matches the UV layout exactly.
-    ctx.beginPath();
-    ctx.moveTo(cx, y0 + cellH * 0.04);
-    ctx.lineTo(x0 + cell * 0.97, y0 + cellH * 0.96);
-    ctx.lineTo(x0 + cell * 0.03, y0 + cellH * 0.96);
-    ctx.closePath();
-    ctx.clip();
-
-    // Stone body: a vertical gradient so the face has a lit top and dark base.
-    const body = ctx.createLinearGradient(0, y0, 0, y0 + cellH);
-    if (isTop) {
-      body.addColorStop(0, "#3b3320");
-      body.addColorStop(1, "#171308");
-    } else if (isBottom) {
-      body.addColorStop(0, "#3a1a1c");
-      body.addColorStop(1, "#150809");
-    } else {
-      body.addColorStop(0, "#232a3c");
-      body.addColorStop(1, "#0c1018");
-    }
-    ctx.fillStyle = body;
-    ctx.fillRect(x0, y0, cell, cellH);
-
-    // Brushed sheen sweeping off the upper-left, as if from the key light.
-    const sheen = ctx.createRadialGradient(
-      x0 + cell * 0.34, y0 + cellH * 0.3, cell * 0.03,
-      x0 + cell * 0.34, y0 + cellH * 0.3, cell * 0.8
-    );
-    sheen.addColorStop(0, "rgba(255,255,255,0.13)");
-    sheen.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = sheen;
-    ctx.fillRect(x0, y0, cell, cellH);
-
-    // Fine speckle: keeps the stone from looking like flat vector art.
-    ctx.globalAlpha = 0.05;
-    for (let s = 0; s < 90; s += 1) {
-      const sx = x0 + ((s * 37) % 100) / 100 * cell;
-      const sy = y0 + ((s * 61) % 100) / 100 * cellH;
-      ctx.fillStyle = s % 3 === 0 ? "#ffffff" : "#000000";
-      ctx.fillRect(sx, sy, 2.5, 2.5);
-    }
-    ctx.globalAlpha = 1;
-
-    // Chamfer: the bevel that every real die has where the faces meet.
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(x0 + cell * 0.06, y0 + cellH * 0.93);
-    ctx.lineTo(cx, y0 + cellH * 0.08);
-    ctx.lineTo(x0 + cell * 0.94, y0 + cellH * 0.93);
-    ctx.strokeStyle = "rgba(255,255,255,0.16)";
-    ctx.lineWidth = cell * 0.035;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(x0 + cell * 0.06, y0 + cellH * 0.93);
-    ctx.lineTo(x0 + cell * 0.94, y0 + cellH * 0.93);
-    ctx.strokeStyle = "rgba(0,0,0,0.55)";
-    ctx.lineWidth = cell * 0.045;
-    ctx.stroke();
-
-    // An inlaid rim line, offset in from the chamfer — the maker's border.
-    ctx.beginPath();
-    ctx.moveTo(cx, y0 + cellH * 0.2);
-    ctx.lineTo(x0 + cell * 0.83, y0 + cellH * 0.86);
-    ctx.lineTo(x0 + cell * 0.17, y0 + cellH * 0.86);
-    ctx.closePath();
-    ctx.strokeStyle = isTop || isBottom ? `${accent}55` : "rgba(190,205,235,0.16)";
-    ctx.lineWidth = cell * 0.012;
-    ctx.stroke();
-
-    // The numeral, ENGRAVED: a dark cut, then a light rim offset up-left.
-    const label = String(value);
-    const fontSize = Math.round(cellH * (label.length > 1 ? 0.34 : 0.4));
-    ctx.font = `700 ${fontSize}px Cinzel, 'Times New Roman', serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    // Cut shadow, pushed down-right into the stone.
-    ctx.fillStyle = "rgba(0,0,0,0.85)";
-    ctx.fillText(label, cx + fontSize * 0.035, cy + fontSize * 0.04);
-    // Bright rim catching the light on the upper-left lip of the incision.
-    ctx.fillStyle = isBottom ? "#ff9a86" : accent;
-    ctx.shadowColor = isTop || isBottom ? accent : "rgba(0,0,0,0)";
-    ctx.shadowBlur = isTop || isBottom ? cell * 0.09 : 0;
-    ctx.fillText(label, cx - fontSize * 0.022, cy - fontSize * 0.026);
-    ctx.shadowBlur = 0;
-
-    // The 6/9 underline, so an upside-down face is never ambiguous.
-    if (value === 6 || value === 9) {
-      ctx.fillStyle = accent;
-      ctx.fillRect(cx - cell * 0.07, cy + fontSize * 0.36, cell * 0.14, cell * 0.018);
-    }
-    ctx.restore();
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
-}
 
 /** Pip layout per face value, in a -1..1 square. */
 const PIPS: Record<number, Array<[number, number]>> = {
   1: [[0, 0]],
-  2: [[-0.44, -0.44], [0.44, 0.44]],
-  3: [[-0.46, -0.46], [0, 0], [0.46, 0.46]],
-  4: [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]],
-  5: [[-0.44, -0.44], [0.44, -0.44], [0, 0], [-0.44, 0.44], [0.44, 0.44]],
-  6: [[-0.42, -0.48], [0.42, -0.48], [-0.42, 0], [0.42, 0], [-0.42, 0.48], [0.42, 0.48]]
+  2: [
+    [-0.44, -0.44],
+    [0.44, 0.44],
+  ],
+  3: [
+    [-0.46, -0.46],
+    [0, 0],
+    [0.46, 0.46],
+  ],
+  4: [
+    [-0.42, -0.42],
+    [0.42, -0.42],
+    [-0.42, 0.42],
+    [0.42, 0.42],
+  ],
+  5: [
+    [-0.44, -0.44],
+    [0.44, -0.44],
+    [0, 0],
+    [-0.44, 0.44],
+    [0.44, 0.44],
+  ],
+  6: [
+    [-0.42, -0.48],
+    [0.42, -0.48],
+    [-0.42, 0],
+    [0.42, 0],
+    [-0.42, 0.48],
+    [0.42, 0.48],
+  ],
 };
 
 /**
@@ -216,8 +107,8 @@ function makeValueTexture(value: number, accent: string, pipped: boolean) {
 
   ctx.globalAlpha = 0.05;
   for (let s = 0; s < 200; s += 1) {
-    const sx = ((s * 41) % 100) / 100 * size;
-    const sy = ((s * 67) % 100) / 100 * size;
+    const sx = (((s * 41) % 100) / 100) * size;
+    const sy = (((s * 67) % 100) / 100) * size;
     ctx.fillStyle = s % 3 === 0 ? "#ffffff" : "#000000";
     ctx.fillRect(sx, sy, 3, 3);
   }
@@ -343,72 +234,6 @@ function buildRoundedDie(radius: number): THREE.BufferGeometry {
 /* Geometry                                                            */
 /* ------------------------------------------------------------------ */
 
-type D20Build = {
-  geometry: THREE.BufferGeometry;
-  /** Quaternion that presents face `value` upright toward +Z. */
-  presentation: THREE.Quaternion[];
-};
-
-/** Icosahedron with per-face atlas UVs and precomputed landing rotations. */
-function buildD20(): D20Build {
-  // IcosahedronGeometry is already non-indexed; calling toNonIndexed would only
-  // warn. Per-face UVs need the un-shared vertices this already has.
-  const geometry = new THREE.IcosahedronGeometry(1, 0);
-  const position = geometry.getAttribute("position");
-  const faceCount = position.count / 3; // 20
-  const uvs = new Float32Array(position.count * 2);
-  const presentation: THREE.Quaternion[] = [];
-
-  const a = new THREE.Vector3();
-  const b = new THREE.Vector3();
-  const c = new THREE.Vector3();
-  const mid = new THREE.Vector3();
-  const normal = new THREE.Vector3();
-  const upish = new THREE.Vector3();
-  const xAxis = new THREE.Vector3();
-  const basis = new THREE.Matrix4();
-
-  for (let face = 0; face < faceCount; face += 1) {
-    const col = face % 5;
-    const row = Math.floor(face / 5);
-    const u0 = col / 5;
-    const v0 = 1 - (row + 1) / 4;
-    const cw = 1 / 5;
-    const ch = 1 / 4;
-    const pad = 0.16;
-    // v0 = apex (number top), v1/v2 = base corners.
-    uvs[face * 6 + 0] = u0 + cw / 2;
-    uvs[face * 6 + 1] = v0 + ch * (1 - pad * 0.6);
-    uvs[face * 6 + 2] = u0 + cw * pad;
-    uvs[face * 6 + 3] = v0 + ch * pad;
-    uvs[face * 6 + 4] = u0 + cw * (1 - pad);
-    uvs[face * 6 + 5] = v0 + ch * pad;
-
-    a.fromBufferAttribute(position, face * 3);
-    b.fromBufferAttribute(position, face * 3 + 1);
-    c.fromBufferAttribute(position, face * 3 + 2);
-    mid.copy(b).add(c).multiplyScalar(0.5);
-    normal.copy(b).sub(a).cross(c.clone().sub(a)).normalize();
-    // Ensure outward normal.
-    if (normal.dot(a) < 0) normal.negate();
-    upish.copy(a).sub(mid);
-    upish.addScaledVector(normal, -upish.dot(normal)).normalize();
-    xAxis.copy(upish).cross(normal).normalize();
-
-    // Local frame (x', up, normal) → world (X, Y, Z): rotation = basis⁻¹.
-    basis.makeBasis(xAxis, upish, normal);
-    presentation.push(new THREE.Quaternion().setFromRotationMatrix(basis.clone().transpose()));
-  }
-
-  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  geometry.computeVertexNormals();
-  return { geometry, presentation };
-}
-
-/* ------------------------------------------------------------------ */
-/* Sound                                                               */
-/* ------------------------------------------------------------------ */
-
 function playRollSound(critical: "high" | "low" | null) {
   try {
     const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -484,20 +309,15 @@ function playRollSound(critical: "high" | "low" | null) {
 /* Component                                                           */
 /* ------------------------------------------------------------------ */
 
-/**
- * Full-screen dice cinematic. A d20 (or a fistful of dice for other
- * notations) drops out of darkness, tumbles with decaying spin, and is
- * snapped onto its rolled face — the face texture mapping is exact, so the
- * die genuinely lands showing the number the server rolled. Advantage and
- * disadvantage throw two dice and let the loser sink into shadow.
- */
 export default function DiceTheater({
   roll,
+  theme,
   compact = false,
   muted = false,
-  onDone
+  onDone,
 }: {
   roll: DiceRollData;
+  theme?: string | null;
   compact?: boolean;
   muted?: boolean;
   onDone: () => void;
@@ -517,24 +337,31 @@ export default function DiceTheater({
   })();
   const isDual = (roll.d20Mode === "advantage" || roll.d20Mode === "disadvantage") && roll.rolls.length >= 2;
   const chosenIndex = isDual
-    ? (roll.d20Mode === "advantage"
-        ? (roll.rolls[0] >= roll.rolls[1] ? 0 : 1)
-        : (roll.rolls[0] <= roll.rolls[1] ? 0 : 1))
+    ? roll.d20Mode === "advantage"
+      ? roll.rolls[0] >= roll.rolls[1]
+        ? 0
+        : 1
+      : roll.rolls[0] <= roll.rolls[1]
+        ? 0
+        : 1
     : 0;
-  const headline = isDual ? roll.rolls[chosenIndex] : roll.total;
+  const headline = roll.total;
   const critical: "high" | "low" | null =
-    roll.outcome === "critical-success" || (isD20 && headline === 20)
+    roll.outcome === "critical-success" ||
+    (isD20 && (isDual || roll.rolls.length === 1) && roll.rolls[chosenIndex] === 20)
       ? "high"
-      : roll.outcome === "critical-failure" || (isD20 && headline === 1)
+      : roll.outcome === "critical-failure" ||
+          (isD20 && (isDual || roll.rolls.length === 1) && roll.rolls[chosenIndex] === 1)
         ? "low"
         : null;
+  const visual = themeVisual(theme);
   const accent = roll.isNpc
     ? "#c48a8a"
     : critical === "high"
       ? "#ffd76a"
       : critical === "low"
         ? "#ff6a5c"
-        : "#e6c378";
+        : visual.accentBright;
   const outcomeLabel = roll.outcome ? OUTCOME_LABELS[roll.outcome] : null;
 
   useEffect(() => {
@@ -542,7 +369,15 @@ export default function DiceTheater({
     if (!mount) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      setPhase("reveal");
+      if (!muted) playRollSound(critical);
+      const timer = window.setTimeout(() => onDoneRef.current(), compact ? 2000 : 2900);
+      return () => window.clearTimeout(timer);
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setClearColor(0x000000, 0);
     mount.appendChild(renderer.domElement);
@@ -553,10 +388,10 @@ export default function DiceTheater({
     camera.lookAt(0, 0, 0);
 
     scene.add(new THREE.AmbientLight(0x404868, 1.4));
-    const key = new THREE.PointLight(0xe6c378, 60, 40, 1.8);
+    const key = new THREE.PointLight(visual.accentBright, 60, 40, 1.8);
     key.position.set(-4, 5, 5);
     scene.add(key);
-    const fill = new THREE.PointLight(0x5f6cff, 22, 30, 2);
+    const fill = new THREE.PointLight(visual.secondary, 22, 30, 2);
     fill.position.set(5, -3, 3);
     scene.add(fill);
 
@@ -576,20 +411,26 @@ export default function DiceTheater({
 
     /** Aim a die's presented face at the camera from its resting spot. */
     const aimAtCamera = (restX: number) => {
-      const toCamera = camera.position.clone().sub(new THREE.Vector3(restX, 0, 0)).normalize();
+      const toCamera = camera.position
+        .clone()
+        .sub(new THREE.Vector3(restX, 0, 0))
+        .normalize();
       return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), toCamera);
     };
 
+    let faceRotations: THREE.Quaternion[] | undefined;
     if (isD20) {
-      const { geometry, presentation } = buildD20();
-      // The die itself carries the outcome's color, so a triumph is a gold die
-      // and a catastrophe a red one before the label even appears.
-      const atlas = makeD20Atlas(accent);
+      const { geometry, map: atlas } = cutStone();
+      const presentation = Array.from({ length: 20 }, (_, i) => facing(i + 1));
+      faceRotations = presentation;
       const material = new THREE.MeshStandardMaterial({
         map: atlas,
         roughness: 0.32,
-        metalness: 0.55,
-        flatShading: true
+        metalness: 0.24,
+        emissiveMap: atlas,
+        emissive: 0xffce83,
+        emissiveIntensity: 0.32,
+        flatShading: true,
       });
       disposables.push(geometry, atlas, material);
 
@@ -605,12 +446,12 @@ export default function DiceTheater({
           spin: new THREE.Vector3(
             (Math.random() * 6 + 7) * (Math.random() < 0.5 ? -1 : 1),
             (Math.random() * 6 + 7) * (Math.random() < 0.5 ? -1 : 1),
-            (Math.random() * 4 + 3) * (Math.random() < 0.5 ? -1 : 1)
+            (Math.random() * 4 + 3) * (Math.random() < 0.5 ? -1 : 1),
           ),
           startQ: new THREE.Quaternion(),
           targetQ: aimAtCamera(restX).multiply(presentation[Math.max(0, Math.min(19, value - 1))]),
           restX,
-          dim: isDual && index !== chosenIndex
+          dim: isDual && index !== chosenIndex,
         });
       });
     } else {
@@ -638,14 +479,14 @@ export default function DiceTheater({
           other(faceCount - 1),
           value,
           // Opposite the rolled face: n+1-value, as on a real die.
-          Math.max(1, faceCount + 1 - value)
+          Math.max(1, faceCount + 1 - value),
         ];
         const materials = faceValues.map((faceValue) => {
           const texture = makeValueTexture(faceValue, accent, pipped);
           const material = new THREE.MeshStandardMaterial({
             map: texture,
             roughness: 0.42,
-            metalness: 0.45
+            metalness: 0.45,
           });
           disposables.push(texture, material);
           return material;
@@ -660,12 +501,12 @@ export default function DiceTheater({
           spin: new THREE.Vector3(
             (Math.random() * 5 + 6) * (Math.random() < 0.5 ? -1 : 1),
             (Math.random() * 5 + 6) * (Math.random() < 0.5 ? -1 : 1),
-            (Math.random() * 3 + 2) * (Math.random() < 0.5 ? -1 : 1)
+            (Math.random() * 3 + 2) * (Math.random() < 0.5 ? -1 : 1),
           ),
           startQ: new THREE.Quaternion(),
           targetQ: aimAtCamera(restX),
           restX,
-          dim: false
+          dim: false,
         });
       });
     }
@@ -688,25 +529,127 @@ export default function DiceTheater({
       transparent: true,
       opacity: 0,
       depthWrite: false,
-      blending: THREE.AdditiveBlending
+      blending: THREE.AdditiveBlending,
     });
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), glowMaterial);
     glow.position.set(0, -1.2, -1);
     scene.add(glow);
     disposables.push(glowTexture, glowMaterial, glow.geometry);
 
-    if (!muted) playRollSound(critical);
+    // An engraved casting surface gives the drop a point of contact. Each
+    // die casts a soft shadow that tightens as it gets closer to the table.
+    const engravings = document.createElement("canvas");
+    engravings.width = engravings.height = 512;
+    const ink = engravings.getContext("2d")!;
+    ink.translate(256, 256);
+    const felt = ink.createRadialGradient(0, -35, 0, 0, 0, 246);
+    felt.addColorStop(0, visual.ambient);
+    felt.addColorStop(0.94, visual.fog);
+    felt.addColorStop(1, "transparent");
+    ink.fillStyle = felt;
+    ink.fillRect(-256, -256, 512, 512);
+    ink.strokeStyle = visual.accent;
+    ink.fillStyle = visual.accentBright;
+    ink.globalAlpha = 0.8;
+    for (const r of [179, 211, 220]) {
+      ink.beginPath();
+      ink.arc(0, 0, r, 0, Math.PI * 2);
+      ink.stroke();
+    }
+    ink.font = "18px serif";
+    ink.textAlign = "center";
+    const glyphs = Array.from(visual.glyphs);
+    for (let i = 0; i < 40; i++) {
+      ink.save();
+      ink.rotate((i * Math.PI) / 20);
+      ink.fillRect(-1, -217, 2, 5);
+      if (i % 2 === 0) ink.fillText(glyphs[(i / 2) % glyphs.length], 0, -188);
+      ink.restore();
+    }
+    const sealTexture = new THREE.CanvasTexture(engravings);
+    sealTexture.colorSpace = THREE.SRGBColorSpace;
+    const surface = new THREE.Group();
+    surface.position.set(0, -1.07, -0.2);
+    surface.rotation.x = -1.21;
+    const tableGeometry = new THREE.PlaneGeometry(1, 1);
+    const tableMaterial = new THREE.MeshBasicMaterial({ map: sealTexture, transparent: true, depthWrite: false });
+    const table = new THREE.Mesh(tableGeometry, tableMaterial);
+    table.scale.set(Math.max(6, Math.abs(dice[0]?.restX || 0) * 2 + 3.5), 5.4, 1);
+    surface.add(table);
+    scene.add(surface);
+    const impactMaterial = new THREE.MeshBasicMaterial({ color: accent, transparent: true, depthWrite: false });
+    const wave = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 90), impactMaterial);
+    wave.position.z = 0.018;
+    surface.add(wave);
+    const shadowMaterial = new THREE.MeshBasicMaterial({
+      map: glowTexture,
+      color: 0x000000,
+      transparent: true,
+      depthWrite: false,
+    });
+    const shadows = dice.map(() => {
+      const shadow = new THREE.Mesh(tableGeometry, shadowMaterial);
+      shadow.position.z = 0.025;
+      surface.add(shadow);
+      return shadow;
+    });
+    disposables.push(tableGeometry, tableMaterial, sealTexture, impactMaterial, wave.geometry, shadowMaterial);
 
+    let simulation: Throw | undefined,
+      cancelled = false,
+      hit = -1;
+    const slope = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1.29);
+    const centre = new THREE.Vector3();
+    let fit = scale;
+    if (isD20 && !reducedMotion) {
+      dice.forEach((d) => (d.mesh.visible = false));
+      void cast(shownRolls)
+        .then((result) => {
+          if (cancelled) return;
+          simulation = result;
+          const bounds = new THREE.Box3();
+          for (const track of result.tracks) bounds.expandByPoint(track[result.length].p);
+          bounds.getCenter(centre);
+          const size = bounds.getSize(new THREE.Vector3());
+          fit = Math.min(
+            scale * 0.84,
+            (Math.abs(dice[0].restX) * 2 + scale * 2) / (size.x + 2),
+            4 / (size.z + 2),
+          );
+          dice.forEach((d) => (d.mesh.visible = true));
+        })
+        .catch(() => {
+          dice.forEach((d) => (d.mesh.visible = true));
+          if (!muted && !cancelled) playRollSound(critical);
+        });
+    } else if (!muted && !reducedMotion) playRollSound(critical);
+
+    if (isD20) {
+      surface.position.set(0, 0.46 - 0.79 * scale, 0);
+      surface.rotation.x = -0.28;
+      table.scale.set(Math.max(5.4, Math.abs(dice[0]?.restX || 0) * 2 + 3), 5.4, 1);
+    }
     const resize = () => {
       renderer.setSize(mount.clientWidth, mount.clientHeight, false);
       camera.aspect = mount.clientWidth / Math.max(mount.clientHeight, 1);
+      // Fit both advantage dice and a five-die roll on a portrait controller.
+      const span = Math.abs(dice[0]?.restX || 0) + scale + 0.35;
+      camera.position.z = Math.max(
+        compact ? 5.6 : 6.4,
+        span / (camera.aspect * Math.tan((camera.fov * Math.PI) / 360)),
+      );
+      for (let i = 0; i < dice.length; i++) {
+        const die = dice[i];
+        die.targetQ.copy(aimAtCamera(die.restX));
+        if (isD20) die.targetQ.multiply(faceRotations![Math.max(0, Math.min(19, shownRolls[i] - 1))]);
+      }
       camera.updateProjectionMatrix();
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(mount);
 
-    const clock = new THREE.Clock();
+    const started = performance.now();
     let frame = 0;
     let lastT = 0;
     let currentPhase: Phase = "tumble";
@@ -720,11 +663,56 @@ export default function DiceTheater({
 
     const loop = () => {
       frame = requestAnimationFrame(loop);
-      const t = clock.getElapsedTime();
+      const t = (performance.now() - started) / 1000;
       const dt = Math.min(Math.max(t - lastT, 0.001), 0.05);
       lastT = t;
 
-      if (t < tumbleTime) {
+      if (simulation) {
+        const progress = Math.min(1, t / tumbleTime);
+        while (simulation.hits[hit + 1]?.step <= progress * simulation.length) {
+          const event = simulation.hits[++hit];
+          if (!muted)
+            playSfx(
+              event.pair
+                ? "d20-pair-01"
+                : hit === 0
+                  ? "d20-strike-01"
+                  : event.power > 5
+                    ? "d20-strike-02"
+                    : hit % 2
+                      ? "d20-edge-03"
+                      : "d20-edge-02",
+              hit ? 0.5 : 0.88,
+            );
+        }
+        const since = t - tumbleTime;
+        if (progress === 1 && currentPhase === "tumble") {
+          currentPhase = "settle";
+          setPhase("settle");
+          if (!muted) playSfx("d20-seat");
+        }
+        if (since >= settleTime && currentPhase !== "reveal") {
+          currentPhase = "reveal";
+          setPhase("reveal");
+          if (!muted && critical) playSfx(critical === "high" ? "d20-radiance" : "d20-fracture");
+        }
+        for (let i = 0; i < dice.length; i++) {
+          const { mesh, dim } = dice[i];
+          simulation.sample(i, progress, mesh);
+          mesh.position.sub(centre).multiplyScalar(fit).applyQuaternion(slope);
+          mesh.position.y += 0.46;
+          mesh.quaternion.premultiply(slope);
+          mesh.scale.setScalar(fit);
+          const m = mesh.material as THREE.MeshStandardMaterial;
+          m.color.setScalar(dim ? 1 - 0.85 * Math.min(1, Math.max(0, since / 0.6)) : 1);
+          m.emissiveIntensity = dim ? 0.08 : 0.32;
+        }
+        glowMaterial.opacity = 0.3 + 0.3 * progress;
+        if (!finished && since > settleTime + holdTime) {
+          finished = true;
+          onDoneRef.current();
+        }
+      } else if (t < tumbleTime) {
         const progress = t / tumbleTime;
         const decay = 1 - easeOutCubic(progress) * 0.85;
         // Drop with two decaying bounces.
@@ -781,14 +769,35 @@ export default function DiceTheater({
         }
       }
 
+      dice.forEach((die, i) => {
+        if (simulation) {
+          const index = Math.min(simulation.length, Math.floor((t / tumbleTime) * simulation.length));
+          const { p } = simulation.tracks[i][index];
+          const height = Math.max(0, p.y - 0.795);
+          surface.position.set(0, 0.46 - 0.795 * fit * Math.cos(1.29), -0.795 * fit * Math.sin(1.29));
+          shadows[i].position.set((p.x - centre.x) * fit, -(p.z - centre.z) * fit, 0.02);
+          shadows[i].scale.setScalar((2 + height * 0.35) * fit);
+          return;
+        }
+        const height = Math.max(0, die.mesh.position.y);
+        shadows[i].position.x = die.mesh.position.x;
+        shadows[i].scale.set(1.7 + height * 0.23, 1.25 + height * 0.18, 1);
+      });
+      const impact =
+        (t - tumbleTime * (simulation ? (simulation.hits[0]?.step ?? 0) / simulation.length : 0.64)) / 0.85;
+      wave.visible = !reducedMotion && impact >= 0 && impact < 1;
+      wave.scale.setScalar(0.45 + Math.max(0, impact) * 2.1);
+      impactMaterial.opacity = Math.max(0, 1 - impact) * 0.6;
       renderer.render(scene, camera);
     };
     frame = requestAnimationFrame(loop);
 
     return () => {
+      cancelled = true;
       cancelAnimationFrame(frame);
       observer.disconnect();
       renderer.dispose();
+      renderer.forceContextLoss();
       for (const item of disposables) item.dispose();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
     };
@@ -796,14 +805,21 @@ export default function DiceTheater({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roll.id]);
 
-  const modeLabel = roll.d20Mode === "advantage" ? "Advantage" : roll.d20Mode === "disadvantage" ? "Disadvantage" : null;
+  const modeLabel =
+    roll.d20Mode === "advantage" ? "Advantage" : roll.d20Mode === "disadvantage" ? "Disadvantage" : null;
 
   return (
-    <div className={`dice-theater ${compact ? "compact" : ""} phase-${phase} ${critical ? `crit-${critical}` : ""} ${roll.isNpc ? "npc-roll" : ""}`}>
+    <div
+      className={`dice-theater ${compact ? "compact" : ""} phase-${phase} ${critical ? `crit-${critical}` : ""} ${roll.isNpc ? "npc-roll" : ""}`}
+    >
       <div className="dice-theater-canvas" ref={mountRef} />
       <div className="dice-theater-chrome">
         <div className="dice-reason">
-          {roll.speaker ? <span className="dice-speaker" style={{ color: roll.color || accent }}>{roll.speaker}</span> : null}
+          {roll.speaker ? (
+            <span className="dice-speaker" style={{ color: roll.color || accent }}>
+              {roll.speaker}
+            </span>
+          ) : null}
           {roll.isNpc ? <span className="dice-mode mode-npc">Enemy</span> : null}
           <span className="dice-reason-text">{roll.reason}</span>
           {modeLabel ? <span className={`dice-mode mode-${roll.d20Mode}`}>{modeLabel}</span> : null}
@@ -815,13 +831,17 @@ export default function DiceTheater({
           {isDual ? (
             <span className="dice-dual-detail">
               {roll.rolls[0]} / {roll.rolls[1]} - kept {roll.rolls[chosenIndex]}
+              {roll.modifier ? " " + (roll.modifier > 0 ? "+" : "−") + " " + Math.abs(roll.modifier) : ""}
             </span>
           ) : roll.modifier ? (
             <span className="dice-dual-detail">
-              {roll.rolls.join(" + ")} {roll.modifier > 0 ? `+ ${roll.modifier}` : `- ${Math.abs(roll.modifier)}`} = {roll.total}
+              {roll.rolls.join(" + ")} {roll.modifier > 0 ? `+ ${roll.modifier}` : `- ${Math.abs(roll.modifier)}`}{" "}
+              = {roll.total}
             </span>
           ) : roll.rolls.length > 1 ? (
-            <span className="dice-dual-detail">{roll.rolls.join(" + ")} = {roll.total}</span>
+            <span className="dice-dual-detail">
+              {roll.rolls.join(" + ")} = {roll.total}
+            </span>
           ) : null}
           {roll.dc && outcomeLabel ? (
             <span className={`dice-verdict verdict-${roll.outcome}`}>

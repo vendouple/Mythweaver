@@ -1,0 +1,724 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-10-25T06:38:22.419Z",
+  "since": null,
+  "sources": [
+    {
+      "file": "data/campaigns/campaign_mvhzykpe_m08rpenv/debug.log",
+      "sha256": "0f93c0c7c294b3b7fee3c42335b5b2f6601d1afdd4ec603ea7d39482454b06c2"
+    }
+  ],
+  "caveats": [
+    "Historical recorded DM invocation durations, not a fresh benchmark of the current checkout.",
+    "Unassigned time includes uninstrumented stage correction, TTS preparation, tool execution, storage, and other overhead; it cannot be attributed to one feature.",
+    "Each enemy invocation is separate; an API request can include player and enemy invocations plus lock wait.",
+    "No client polling, presentation, voice playback, player lock-in waiting, or complete background readiness timing.",
+    "Small samples, log gaps, changed providers, retries, and different turn content limit comparisons.",
+    "Tool names on provider events may be capped by application logging; tool execution lines are counted separately."
+  ],
+  "unfinishedStarts": 0,
+  "failedTurns": 0,
+  "summary": {
+    "allCompleted": {
+      "durationMs": {
+        "n": 12,
+        "min": 24451,
+        "median": 34533,
+        "p95": 68984,
+        "max": 68984,
+        "mean": 36080.166666666664
+      },
+      "providerMs": {
+        "n": 12,
+        "min": 14325,
+        "median": 26698.5,
+        "p95": 58476,
+        "max": 58476,
+        "mean": 27510.666666666668
+      },
+      "unassignedMs": {
+        "n": 12,
+        "min": 6079,
+        "median": 8480,
+        "p95": 10508,
+        "max": 10508,
+        "mean": 8569.5
+      },
+      "stepCount": {
+        "n": 12,
+        "min": 1,
+        "median": 2,
+        "p95": 3,
+        "max": 3,
+        "mean": 1.8333333333333333
+      },
+      "invalidNarrations": 2
+    },
+    "withoutOpening": {
+      "durationMs": {
+        "n": 11,
+        "min": 24451,
+        "median": 34119,
+        "p95": 40577,
+        "max": 40577,
+        "mean": 33088.90909090909
+      },
+      "providerMs": {
+        "n": 11,
+        "min": 14325,
+        "median": 26154,
+        "p95": 31717,
+        "max": 31717,
+        "mean": 24695.636363636364
+      },
+      "unassignedMs": {
+        "n": 11,
+        "min": 6079,
+        "median": 8167,
+        "p95": 10126,
+        "max": 10126,
+        "mean": 8393.272727272728
+      },
+      "stepCount": {
+        "n": 11,
+        "min": 1,
+        "median": 2,
+        "p95": 3,
+        "max": 3,
+        "mean": 1.7272727272727273
+      },
+      "invalidNarrations": 2
+    },
+    "byModelAndShape": {
+      "z-ai/glm-5.3/opening": {
+        "durationMs": {
+          "n": 1,
+          "min": 68984,
+          "median": 68984,
+          "p95": 68984,
+          "max": 68984,
+          "mean": 68984
+        },
+        "providerMs": {
+          "n": 1,
+          "min": 58476,
+          "median": 58476,
+          "p95": 58476,
+          "max": 58476,
+          "mean": 58476
+        },
+        "unassignedMs": {
+          "n": 1,
+          "min": 10508,
+          "median": 10508,
+          "p95": 10508,
+          "max": 10508,
+          "mean": 10508
+        },
+        "stepCount": {
+          "n": 1,
+          "min": 3,
+          "median": 3,
+          "p95": 3,
+          "max": 3,
+          "mean": 3
+        },
+        "invalidNarrations": 0
+      },
+      "z-ai/glm-5.3/narration-only": {
+        "durationMs": {
+          "n": 4,
+          "min": 24451,
+          "median": 26622,
+          "p95": 36223,
+          "max": 36223,
+          "mean": 28479.5
+        },
+        "providerMs": {
+          "n": 4,
+          "min": 14325,
+          "median": 18494.5,
+          "p95": 27243,
+          "max": 27243,
+          "mean": 19639.25
+        },
+        "unassignedMs": {
+          "n": 4,
+          "min": 8116,
+          "median": 8559.5,
+          "p95": 10126,
+          "max": 10126,
+          "mean": 8840.25
+        },
+        "stepCount": {
+          "n": 4,
+          "min": 1,
+          "median": 1,
+          "p95": 1,
+          "max": 1,
+          "mean": 1
+        },
+        "invalidNarrations": 0
+      },
+      "z-ai/glm-5.3/narration-repair": {
+        "durationMs": {
+          "n": 2,
+          "min": 34947,
+          "median": 37171,
+          "p95": 39395,
+          "max": 39395,
+          "mean": 37171
+        },
+        "providerMs": {
+          "n": 2,
+          "min": 26154,
+          "median": 28883.5,
+          "p95": 31613,
+          "max": 31613,
+          "mean": 28883.5
+        },
+        "unassignedMs": {
+          "n": 2,
+          "min": 7782,
+          "median": 8287.5,
+          "p95": 8793,
+          "max": 8793,
+          "mean": 8287.5
+        },
+        "stepCount": {
+          "n": 2,
+          "min": 2,
+          "median": 2,
+          "p95": 2,
+          "max": 2,
+          "mean": 2
+        },
+        "invalidNarrations": 2
+      },
+      "z-ai/glm-5.3/other-tool-turn": {
+        "durationMs": {
+          "n": 1,
+          "min": 34039,
+          "median": 34039,
+          "p95": 34039,
+          "max": 34039,
+          "mean": 34039
+        },
+        "providerMs": {
+          "n": 1,
+          "min": 24304,
+          "median": 24304,
+          "p95": 24304,
+          "max": 24304,
+          "mean": 24304
+        },
+        "unassignedMs": {
+          "n": 1,
+          "min": 9735,
+          "median": 9735,
+          "p95": 9735,
+          "max": 9735,
+          "mean": 9735
+        },
+        "stepCount": {
+          "n": 1,
+          "min": 2,
+          "median": 2,
+          "p95": 2,
+          "max": 2,
+          "mean": 2
+        },
+        "invalidNarrations": 0
+      },
+      "z-ai/glm-5.3/dice-turn": {
+        "durationMs": {
+          "n": 4,
+          "min": 30834,
+          "median": 35134,
+          "p95": 40577,
+          "max": 40577,
+          "mean": 35419.75
+        },
+        "providerMs": {
+          "n": 4,
+          "min": 22667,
+          "median": 28320,
+          "p95": 31717,
+          "max": 31717,
+          "mean": 27756
+        },
+        "unassignedMs": {
+          "n": 4,
+          "min": 6079,
+          "median": 7858,
+          "p95": 8860,
+          "max": 8860,
+          "mean": 7663.75
+        },
+        "stepCount": {
+          "n": 4,
+          "min": 2,
+          "median": 2,
+          "p95": 3,
+          "max": 3,
+          "mean": 2.25
+        },
+        "invalidNarrations": 0
+      }
+    }
+  },
+  "turns": [
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:00:30.137Z",
+      "endedAt": "2026-10-21T11:01:39.125Z",
+      "kind": "opening",
+      "shape": "opening",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 68984,
+      "providerMs": 58476,
+      "unassignedMs": 10508,
+      "toolOnlyProviderMs": 39578,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "generate_image": 1,
+        "update_location": 1,
+        "write_campaign_file": 2,
+        "set_ambience": 1
+      },
+      "toolDurationMs": {
+        "generate_image": 9,
+        "update_location": 5,
+        "write_campaign_file": 7,
+        "set_ambience": 5
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 17696,
+          "tools": [
+            "generate_image",
+            "update_location"
+          ],
+          "toolCalls": 2
+        },
+        {
+          "step": 2,
+          "durationMs": 21882,
+          "tools": [
+            "write_campaign_file",
+            "write_campaign_file",
+            "set_ambience"
+          ],
+          "toolCalls": 3
+        },
+        {
+          "step": 3,
+          "durationMs": 18898,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:03:51.359Z",
+      "endedAt": "2026-10-21T11:04:17.356Z",
+      "kind": "presence",
+      "shape": "narration-only",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 25993,
+      "providerMs": 17854,
+      "unassignedMs": 8139,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 17854,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:04:17.386Z",
+      "endedAt": "2026-10-21T11:04:52.335Z",
+      "kind": "presence",
+      "shape": "narration-repair",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 34947,
+      "providerMs": 26154,
+      "unassignedMs": 8793,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 1,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 14911,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 11243,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:07:04.605Z",
+      "endedAt": "2026-10-21T11:07:38.648Z",
+      "kind": "presence",
+      "shape": "other-tool-turn",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 34039,
+      "providerMs": 24304,
+      "unassignedMs": 9735,
+      "toolOnlyProviderMs": 13444,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "update_campaign_state": 1
+      },
+      "toolDurationMs": {
+        "update_campaign_state": 12
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 13444,
+          "tools": [
+            "update_campaign_state"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 10860,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:08:08.317Z",
+      "endedAt": "2026-10-21T11:08:32.777Z",
+      "kind": "presence",
+      "shape": "narration-only",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 24451,
+      "providerMs": 14325,
+      "unassignedMs": 10126,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 14325,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:09:37.439Z",
+      "endedAt": "2026-10-21T11:10:08.277Z",
+      "kind": "exploration",
+      "shape": "dice-turn",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 30834,
+      "providerMs": 22667,
+      "unassignedMs": 8167,
+      "toolOnlyProviderMs": 7866,
+      "diceOnlyProviderMs": 7866,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "roll_dice": 2
+      },
+      "toolDurationMs": {
+        "roll_dice": 23
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 7866,
+          "tools": [
+            "roll_dice",
+            "roll_dice"
+          ],
+          "toolCalls": 2
+        },
+        {
+          "step": 2,
+          "durationMs": 14801,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:11:46.851Z",
+      "endedAt": "2026-10-21T11:12:26.250Z",
+      "kind": "exploration",
+      "shape": "narration-repair",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 39395,
+      "providerMs": 31613,
+      "unassignedMs": 7782,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 1,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 16922,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 14691,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:13:51.650Z",
+      "endedAt": "2026-10-21T11:14:18.906Z",
+      "kind": "exploration",
+      "shape": "narration-only",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 27251,
+      "providerMs": 19135,
+      "unassignedMs": 8116,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 19135,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:16:19.378Z",
+      "endedAt": "2026-10-21T11:16:55.533Z",
+      "kind": "exploration",
+      "shape": "dice-turn",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 36149,
+      "providerMs": 28600,
+      "unassignedMs": 7549,
+      "toolOnlyProviderMs": 9276,
+      "diceOnlyProviderMs": 9276,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "roll_dice": 1
+      },
+      "toolDurationMs": {
+        "roll_dice": 10
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 9276,
+          "tools": [
+            "roll_dice"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 19324,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:18:33.414Z",
+      "endedAt": "2026-10-21T11:19:13.994Z",
+      "kind": "exploration",
+      "shape": "dice-turn",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 40577,
+      "providerMs": 31717,
+      "unassignedMs": 8860,
+      "toolOnlyProviderMs": 16724,
+      "diceOnlyProviderMs": 8550,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "roll_dice": 1,
+        "update_campaign_state": 1
+      },
+      "toolDurationMs": {
+        "roll_dice": 12,
+        "update_campaign_state": 13
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 8550,
+          "tools": [
+            "roll_dice"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 8174,
+          "tools": [
+            "update_campaign_state"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 3,
+          "durationMs": 14993,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:21:34.051Z",
+      "endedAt": "2026-10-21T11:22:10.284Z",
+      "kind": "exploration",
+      "shape": "narration-only",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 36223,
+      "providerMs": 27243,
+      "unassignedMs": 8980,
+      "toolOnlyProviderMs": 0,
+      "diceOnlyProviderMs": 0,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {},
+      "toolDurationMs": {},
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 27243,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    },
+    {
+      "source": 0,
+      "startedAt": "2026-10-21T11:24:59.417Z",
+      "endedAt": "2026-10-21T11:25:33.538Z",
+      "kind": "exploration",
+      "shape": "dice-turn",
+      "outcome": "completed",
+      "model": "z-ai/glm-5.3",
+      "durationMs": 34119,
+      "providerMs": 28040,
+      "unassignedMs": 6079,
+      "toolOnlyProviderMs": 10206,
+      "diceOnlyProviderMs": 10206,
+      "invalidNarrations": 0,
+      "retries": 0,
+      "toolExecutions": {
+        "roll_dice": 1
+      },
+      "toolDurationMs": {
+        "roll_dice": 19
+      },
+      "steps": [
+        {
+          "step": 1,
+          "durationMs": 10206,
+          "tools": [
+            "roll_dice"
+          ],
+          "toolCalls": 1
+        },
+        {
+          "step": 2,
+          "durationMs": 17834,
+          "tools": [
+            "narrate_turn"
+          ],
+          "toolCalls": 1
+        }
+      ]
+    }
+  ]
+}

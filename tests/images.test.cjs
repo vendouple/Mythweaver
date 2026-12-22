@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const client = require("../src/lib/aqua/client.ts");
 const { generateImage } = require("../src/lib/aqua/images.ts");
-const { runTool, isNpcPortraitPending } = require("../src/lib/tools/registry.ts");
+const { runTool, isNpcPortraitPending, queueMissingPlayerPortraits } = require("../src/lib/tools/registry.ts");
 const images = require("../src/lib/aqua/images.ts");
 const store = require("../src/lib/campaign/store.ts");
 
@@ -99,4 +99,76 @@ test("slow NPC jobs stay pending, use square framing, and deduplicate until comp
   assert.equal(isNpcPortraitPending(campaign.id, "Clerk"), false);
   assert.equal(campaign.storyCharacters[0].portraitUrl, "/test-clerk.png");
   assert.equal((await runTool(campaign.id, "generate_image", args)).deduplicated, true);
+});
+
+function playerCampaign(t, id) {
+  const campaign = {
+    id, status: "active", startingStory: "A modern mystery", storyCharacters: [], portraits: [],
+    players: [{ id: "hero", name: "Hero", status: "Ready", portraitPrompt: "A grey-haired detective in a raincoat" }]
+  };
+  t.mock.method(store, "getCampaign", async () => campaign);
+  t.mock.method(store, "getCampaignLock", () => ({ acquire: async () => () => {} }));
+  t.mock.method(store, "downloadAndSaveImage", async () => "/api/test-portrait.png");
+  for (const name of ["logCampaignDebug", "logCampaignEvent", "saveCampaign"]) t.mock.method(store, name, async () => {});
+  return campaign;
+}
+
+test("player backfill preserves existing portraits and deduplicates slow jobs across prompt and kind changes", async (t) => {
+  const campaign = playerCampaign(t, "player-pending-test");
+  campaign.players.push({ id: "existing", name: "Existing", portraitUrl: "/existing.png" });
+  let finish;
+  let requests = 0;
+  t.mock.method(images, "generateImage", async (prompt, opts) => {
+    requests++;
+    assert.equal(opts.aspect, "1:1");
+    assert.equal(prompt, campaign.players[0].portraitPrompt);
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  queueMissingPlayerPortraits(campaign);
+  await new Promise(setImmediate);
+  queueMissingPlayerPortraits(campaign);
+  const duplicate = await runTool(campaign.id, "generate_image", { playerId: "Hero", kind: "portrait", prompt: "Another prompt" });
+  assert.equal(duplicate.deduplicated, true);
+  assert.equal(requests, 1);
+  // Model retries changing prompts and kinds must not duplicate a four-minute job.
+  finish({ url: "https://test.invalid/hero.png", prompt: campaign.players[0].portraitPrompt });
+  await new Promise(setImmediate);
+  assert.equal(campaign.players[0].portraitUrl, "/api/test-portrait.png");
+  assert.equal(campaign.players[1].portraitUrl, "/existing.png");
+  assert.equal(campaign.portraits.length, 1);
+});
+
+test("failed player portraits recover after cooldown with a bounded attempt count", async (t) => {
+  const campaign = playerCampaign(t, "player-retry-test");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let requests = 0;
+  t.mock.method(images, "generateImage", async () => { requests++; throw new Error("Provider failed"); });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    queueMissingPlayerPortraits(campaign);
+    await new Promise(setImmediate);
+    assert.equal(requests, attempt);
+    queueMissingPlayerPortraits(campaign);
+    await new Promise(setImmediate);
+    assert.equal(requests, attempt);
+    now += 60001;
+  }
+  queueMissingPlayerPortraits(campaign);
+  await new Promise(setImmediate);
+  assert.equal(requests, 3);
+});
+
+test("profile completion queues a portrait even when the chat model omits the image tool", async (t) => {
+  const campaign = playerCampaign(t, "player-omitted-tool-test");
+  campaign.players[0].status = "Generating profile...";
+  t.mock.method(client, "resolveChatTarget", () => ({ model: "test" }));
+  t.mock.method(client, "aquaFetch", async () => ({ message: { content: JSON.stringify({ playerUpdates: [{ notes: "Detective", status: "Ready" }] }) } }));
+  let requests = 0;
+  t.mock.method(images, "generateImage", async () => { requests++; return { url: "https://test.invalid/hero.png", prompt: "Detective" }; });
+  const { runProfileGeneration } = require("../src/lib/aqua/chat.ts");
+  await runProfileGeneration(campaign.id, "hero");
+  await new Promise(setImmediate);
+  assert.equal(requests, 1);
+  assert.equal(campaign.players[0].status, "Ready");
+  assert.equal(campaign.players[0].portraitUrl, "/api/test-portrait.png");
 });

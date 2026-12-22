@@ -1,0 +1,26 @@
+[
+ {
+  "name": "redo5/vault-open-heavy--ref",
+  "section": "For reference: your vault-open-heavy",
+  "seconds": 5.0,
+  "prompt": "(Your pick, so you can check the pair matches.) Massive high-security facility door opening: three huge steel bolts withdrawing with deep resonant clanks, gears grinding inside the door, a big spoked wheel spinning with a long continuous ratchet, then the giant door starting to move with a low rumble"
+ },
+ {
+  "name": "redo5/vault-close-heavy--v1",
+  "section": "vault-close-heavy · new hinged takes",
+  "seconds": 5.0,
+  "prompt": "Massive high-security facility vault door closing, the reverse of opening it: the giant hinged steel door swings slowly shut with a low rumble and lands in its frame with a huge resonant boom, then a big spoked wheel spins with a long continuous ratchet, gears grind inside the door, and three huge steel bolts drive home with deep resonant clanks"
+ },
+ {
+  "name": "redo5/vault-close-heavy--v2",
+  "section": "vault-close-heavy · new hinged takes",
+  "seconds": 5.0,
+  "prompt": "Enormous round steel vault door on giant hinges swinging closed, deep metallic groan of thick steel, a colossal resonant slam that shakes the room, then heavy locking bolts shooting into place one after another with deep clanks, large concrete chamber"
+ },
+ {
+  "name": "redo5/vault-close-heavy--v3",
+  "section": "vault-close-heavy · new hinged takes",
+  "seconds": 5.0,
+  "prompt": "Underground bunker blast door being sealed: a two-meter-thick steel door swings shut on massive hinges and thuds into place, a hydraulic hiss, then a heavy hand-wheel cranked with slow ratcheting clicks and a final deep locking clunk"
+ }
+]

@@ -1,11 +1,14 @@
 "use client";
+import { isSideNotification } from "@/lib/campaign/notifications";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DisplayEvent } from "@/lib/campaign/types";
 import { api, accentColor, clearSeat, createActionId, StoredSeat, useCampaignPoll, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
 import { playSfx } from "@/lib/client/sfx";
 import { renderInline, renderMarkdown } from "@/lib/client/markup";
-import { ttsServerStatus, ttsSidecarHealthy } from "@/lib/client/tts";
+import { CampaignThemeSettings } from "./CampaignThemeSettings";
+import { NarrationSettings } from "./NarrationSettings";
+import { CharacterVoiceSettings } from "./CharacterVoiceSettings";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { useThemeSkin } from "@/lib/client/skin";
 import DiceTheater, { DiceRollData } from "@/components/three/DiceTheater";
@@ -75,7 +78,8 @@ function useTurnCountdown(deadlineAt: string | undefined): { frac: number; secon
 export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeave: () => void }) {
   const { campaign, refresh, lost, reconnecting, hostActive } = useCampaignPoll(seat.campaignId, false, seat.playerId);
   // The phone wears the same world skin as the TV (D&D always reads as fantasy).
-  useThemeSkin(campaign?.musicTheme || (campaign?.campaignType === "dnd" ? "fantasy" : null));
+  const worldTheme = campaign?.musicThemeOverride || campaign?.musicTheme || (campaign?.campaignType === "dnd" ? "fantasy" : null);
+  useThemeSkin(worldTheme);
   const [tab, setTab] = useState<Tab>("act");
   const [composer, setComposer] = useState("");
   const [sending, setSending] = useState(false);
@@ -101,13 +105,6 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const [retryTurnBusy, setRetryTurnBusy] = useState(false);
   const [directorMsg, setDirectorMsg] = useState<string | null>(null);
   const [nudgeBusy, setNudgeBusy] = useState(false);
-  const [voices, setVoices] = useState<Array<{ id: string; fileName: string }>>([]);
-  const [ttsBusy, setTtsBusy] = useState(false);
-  const [ttsHealth, setTtsHealth] = useState<"checking" | "online" | "offline">("checking");
-  const [ttsApi, setTtsApi] = useState<{ model?: string } | null>(null);
-  const [ttsHostInput, setTtsHostInput] = useState("");
-  const [ttsPortInput, setTtsPortInput] = useState("");
-
   useEffect(() => {
     setAccent(initAccent() || currentAccent());
   }, []);
@@ -117,8 +114,6 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     [campaign?.players, seat.playerId]
   );
   const isLeader = campaign?.partyLeaderId === seat.playerId;
-  const ttsHost = campaign?.ttsServerHost ?? "127.0.0.1";
-  const ttsPort = campaign?.ttsServerPort ?? 5123;
   const color = accentColor(me?.color);
   const weaving = !!campaign?.dmStatus;
   // The TV broadcasts playback progress separately from dmStatus (#2 player
@@ -131,8 +126,6 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   );
   const locked = weaving || presenting;
 
-  useEffect(() => { setTtsHostInput(ttsHost); }, [ttsHost]);
-  useEffect(() => { setTtsPortInput(String(ttsPort)); }, [ttsPort]);
 
   // Structured lifecycle gate: a stunned/incapacitated/dead player cannot act
   // this turn. Undefined = able (back-compat). Drives a hard controller lock.
@@ -216,7 +209,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     return (
       [...campaign.displayEvents]
         .reverse()
-        .find((event) => event.type === "narration" || event.type === "dialogue" || event.type === "system") || null
+        .find((event) => !isSideNotification(event) && (event.type === "narration" || event.type === "dialogue" || event.type === "system")) || null
     );
   }, [campaign]);
 
@@ -310,48 +303,6 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [isLeader, tab, campaignId, weaving]);
-
-  const checkTtsServer = async (host = ttsHost, port = ttsPort) => {
-    setTtsHealth("checking");
-    const status = await ttsServerStatus(host, port);
-    setTtsApi(status.provider === "api" ? { model: status.model } : null);
-    setTtsHealth(status.online ? "online" : "offline");
-  };
-
-  useEffect(() => {
-    if (!isLeader || tab !== "director") return;
-    let cancelled = false;
-    void checkTtsServer();
-    fetch(`/api/tts?action=voices&host=${encodeURIComponent(ttsHost)}&port=${ttsPort}`, { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : { voices: [] })
-      .then((data) => { if (!cancelled) setVoices(Array.isArray(data.voices) ? data.voices : []); })
-      .catch(() => { if (!cancelled) setVoices([]); });
-    return () => { cancelled = true; };
-  }, [isLeader, tab, ttsHost, ttsPort]);
-
-  const updateTtsSettings = async (settings: Record<string, unknown>) => {
-    if (!campaign) return;
-    setDirectorMsg(null);
-    try {
-      await api.party({ campaignId: campaign.id, action: "updateSettings", playerId: seat.playerId, ...settings });
-      await refresh();
-    } catch (err) {
-      setDirectorMsg(err instanceof Error ? err.message : "Could not update voice settings.");
-    }
-  };
-
-  const toggleTtsEnabled = async () => {
-    if (!campaign || ttsBusy) return;
-    const nextEnabled = campaign.ttsEnabled === false;
-    if (nextEnabled && !(await ttsSidecarHealthy(ttsHost, ttsPort))) {
-      setTtsHealth("offline");
-      setDirectorMsg(ttsApi
-        ? "The hosted voice API isn't configured. Set TTS_API_KEY in .env and restart the app."
-        : "Voice server is offline. Set the server below, then start TTS/run_tts.bat.");
-      return;
-    }
-    await updateTtsSettings({ ttsEnabled: nextEnabled });
-  };
 
   const nudgeBackdrop = async () => {
     if (!campaign) return;
@@ -500,7 +451,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     const forging = (me.status || "").toLowerCase().includes("generating");
     return (
       <div className="controller screen lobby-wait">
-        <CosmosCanvas drama={0.5} accent={me.color ? color : undefined} />
+        <CosmosCanvas theme={worldTheme} drama={0.5} accent={me.color ? color : undefined} />
         <div className="portal-veil" />
         {!hostActive ? <div className="net-banner host-down">Waiting for the screen to reconnect…</div> : null}
         <div className="wait-center">
@@ -533,7 +484,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
           ) : (
             <p className="wait-hint">The party leader&apos;s phone holds the seal to begin.</p>
           )}
-          {sendError ? <div className="form-error">{sendError}</div> : null}
+          {sendError ? <div role="alert" className="form-error">{sendError}</div> : null}
           <button className="ghost-button leave" onClick={leave}>Leave the table</button>
         </div>
       </div>
@@ -555,6 +506,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         <div className="net-banner host-down">Waiting for the screen to reconnect…</div>
       ) : null}
       <header className="talisman">
+        {campaign.currentImageUrl && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="talisman-scene" src={campaign.currentImageUrl} alt="" />
+        )}
         <div className="talisman-portrait" style={{ borderColor: color }}>
           {me.portraitUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -689,6 +644,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               <textarea
                 className="field textarea slim"
                 rows={2}
+                aria-label="Your action"
                 value={composer}
                 placeholder={!canAct ? "You cannot act this turn…" : weaving ? "The Weaver is weaving…" : presenting ? "Watch the screen…" : notMyScene ? "The other group's scene is playing…" : turnBlocked ? "Wait for your turn…" : "Speak or act in your own words…"}
                 disabled={!canAct || locked || sending || turnBlocked || notMyScene}
@@ -699,15 +655,19 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 disabled={!canAct || locked || sending || turnBlocked || notMyScene || !composer.trim()}
                 onClick={() => act(composer.trim())}
               >
-                {sending ? "…" : "Do it"}
+                {sending ? "Sending…" : "Send action"}
               </button>
             </div>
-            {sendError ? <div className="form-error">{sendError}</div> : null}
+            {sendError ? <div role="alert" className="form-error">{sendError}</div> : null}
           </section>
         ) : null}
 
         {tab === "sheet" ? (
           <section className="sheet-panel">
+            <CharacterVoiceSettings campaign={campaign} characterId={me.id} onChange={async (voiceId, delivery) => {
+              await api.party({ campaignId: campaign.id, action: "setCharacterVoice", playerId: seat.playerId, characterId: me.id, voiceId, delivery });
+              await refresh();
+            }} />
             {otherStats.length ? (
               <>
                 <span className="director-label">Traits</span>
@@ -892,6 +852,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               className="field textarea slim"
               rows={3}
               placeholder="Sway the story: “introduce a rival”, “raise the stakes”, “wrap this scene soon”…"
+              aria-label="Whisper to the Weaver"
               value={sway}
               onChange={(event) => setSway(event.target.value)}
             />
@@ -919,65 +880,11 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </div>
             ) : null}
 
-            <span className="director-label">Voice server</span>
-            <p className="panel-hint small">
-              <strong>{ttsHealth === "online" ? "Online" : ttsHealth === "offline" ? "Offline" : "Checking…"}</strong>
-              {ttsApi
-                ? <>{" · "}Hosted voice API{ttsApi.model ? ` (${ttsApi.model})` : ""}. Voices come from the provider set in .env.</>
-                : <>{" · "}{ttsHost}:{ttsPort}. This server supplies the available narrator voices.</>}
-            </p>
-            {ttsApi ? null : <>
-            <div className="portal-voice-fields">
-              <input className="field slim" value={ttsHostInput} onChange={(event) => setTtsHostInput(event.target.value)} placeholder="Server host" aria-label="Voice server host" />
-              <input className="field slim" type="number" min="1" max="65535" value={ttsPortInput} onChange={(event) => setTtsPortInput(event.target.value)} aria-label="Voice server port" />
-            </div>
-            <button
-              className="ghost-button"
-              disabled={ttsBusy}
-              onClick={async () => {
-                const port = Number(ttsPortInput);
-                if (!ttsHostInput.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
-                  setDirectorMsg("Enter a valid voice-server host and port.");
-                  return;
-                }
-                setTtsBusy(true);
-                await updateTtsSettings({ ttsServerHost: ttsHostInput.trim(), ttsServerPort: port });
-                setTtsBusy(false);
-              }}
-            >
-              Save voice server
-            </button>
-            </>}
-
-            <span className="director-label">Narration voice</span>
-            <p className="panel-hint small">Choose whether narration plays, which voice the server uses, and its volume.</p>
-            <button
-              className={`ghost-button ${campaign.ttsEnabled !== false ? "selected" : ""}`}
-              disabled={ttsBusy}
-              onClick={() => void toggleTtsEnabled()}
-            >
-              {campaign.ttsEnabled === false ? "Voice narration off" : "Voice narration on"}
-            </button>
-            <select
-              className="field"
-              value={campaign.ttsVoiceId || ""}
-              disabled={!voices.length}
-              onChange={(event) => void updateTtsSettings({ ttsVoiceId: event.target.value })}
-            >
-              <option value="">{voices.length ? "Default server voice" : "No voices available from this server"}</option>
-              {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.id}</option>)}
-            </select>
-            <label className="music-slider">
-              <span>Volume</span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={Math.round((campaign.ttsVolume ?? 1) * 100)}
-                onChange={(event) => void updateTtsSettings({ ttsVolume: Number(event.target.value) / 100 })}
-              />
-              <span className="music-pct">{Math.round((campaign.ttsVolume ?? 1) * 100)}%</span>
-            </label>
+            <CampaignThemeSettings campaign={campaign} onChange={async theme => {
+              await api.party({ campaignId: campaign.id, action: "setMusicTheme", playerId: seat.playerId, theme });
+              await refresh();
+            }} />
+            <NarrationSettings campaign={campaign} onChange={async settings => { await api.party({ campaignId: campaign.id, action: "updateSettings", playerId: seat.playerId, ...settings }); await refresh(); }} />
 
             {narrationFailure ? (
               <>
@@ -1087,7 +994,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         ) : null}
       </main>
 
-      <nav className="controller-tabs">
+      <nav className="controller-tabs" aria-label="Player controls">
         {([
           ["act", "Act", "❯"],
           ["sheet", "Sheet", "✦"],
@@ -1095,7 +1002,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
           ["quest", "Quest", "⟡"],
           ...(isLeader ? ([["director", "Host", "✷"]] as Array<[Tab, string, string]>) : [])
         ] as Array<[Tab, string, string]>).map(([key, label, glyph]) => (
-          <button key={key} className={`tab-button ${tab === key ? "current" : ""}`} onClick={() => { playSfx("tap", 0.6); setTab(key); }}>
+          <button key={key} aria-current={tab === key ? "page" : undefined} className={`tab-button ${tab === key ? "current" : ""}`} onClick={() => { playSfx("tap", 0.6); setTab(key); }}>
             <span aria-hidden>{glyph}</span>
             {label}
           </button>
@@ -1103,7 +1010,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
       </nav>
 
       {miniDice ? (
-        <DiceTheater key={miniDice.id} roll={miniDice} compact onDone={() => setMiniDice(null)} />
+        <DiceTheater theme={worldTheme} key={miniDice.id} roll={miniDice} compact onDone={() => setMiniDice(null)} />
       ) : null}
     </div>
   );

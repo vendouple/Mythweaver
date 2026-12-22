@@ -10,6 +10,61 @@ import type { SfxCue } from "@/lib/campaign/types";
  */
 
 export type SfxName = SfxCue
+  | "arch-failure"
+  | "arch-strain"
+  | "constellation-link"
+  | "d20-drag"
+  | "d20-edge-01"
+  | "d20-edge-02"
+  | "d20-edge-03"
+  | "d20-fracture"
+  | "d20-lift"
+  | "d20-pair-01"
+  | "d20-pair-02"
+  | "d20-radiance"
+  | "d20-release"
+  | "d20-resonance"
+  | "d20-rim"
+  | "d20-ripple"
+  | "d20-rock"
+  | "d20-seat"
+  | "d20-shatter"
+  | "d20-skid"
+  | "d20-spin"
+  | "d20-strike-01"
+  | "d20-strike-02"
+  | "eclipse"
+  | "facet-pass"
+  | "ferry-creak"
+  | "ferry-wake"
+  | "fleet-ignition"
+  | "glacier-song"
+  | "gold-engrave"
+  | "gold-retract"
+  | "gold-trace"
+  | "iron-stairs"
+  | "keystone"
+  | "last-ember"
+  | "meteor-pass"
+  | "oven-door"
+  | "paper-lantern"
+  | "portal"
+  | "rail-doors"
+  | "rail-flyby"
+  | "relay-bank"
+  | "rift-open"
+  | "root-split"
+  | "sail-fill"
+  | "seal-open"
+  | "star-pin"
+  | "steam-whistle"
+  | "stone-rise"
+  | "thread-release"
+  | "time-hold"
+  | "vault-rotate"
+  | "wet-tires"
+  | "world-awaken"
+  | "world-fold"
   | "tap"        // small UI touch (action card, tab)
   | "confirm"    // begin / summon buttons
   | "send"       // free-form action dispatched to the Weaver
@@ -219,12 +274,13 @@ export async function sfxSources(names: readonly SfxName[]): Promise<Record<stri
 }
 
 /** Fire a cue. Silently does nothing if audio is unavailable or muted. */
-export function playSfx(name: SfxName, volume = 1) {
+export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal) {
+  if (signal?.aborted) return;
   if (sfxMuted || sfxVolume <= 0) return;
   if (!fileMap) {
     const generation = playbackGeneration;
     ensureManifest().then(() => {
-      if (generation === playbackGeneration) playSfx(name, volume);
+      if (generation === playbackGeneration) playSfx(name, volume, signal);
     });
     return;
   }
@@ -234,7 +290,12 @@ export function playSfx(name: SfxName, volume = 1) {
       const el = new Audio(fileUrl);
       el.volume = Math.max(0, Math.min(1, 0.55 * volume * sfxVolume));
       playingFiles.add(el);
-      const release = () => playingFiles.delete(el);
+      const stop = () => { el.pause(); release(); };
+      const release = () => {
+        signal?.removeEventListener("abort", stop);
+        playingFiles.delete(el);
+      };
+      signal?.addEventListener("abort", stop, { once: true });
       el.addEventListener("ended", release, { once: true });
       el.addEventListener("error", release, { once: true });
       el.play().catch(release);

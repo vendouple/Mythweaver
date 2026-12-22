@@ -4,7 +4,7 @@ import { listChatTargets, DEFAULT_CHAT_TARGET_ID, isChatTargetConfigured } from 
 import { runDungeonMaster, repaintBackdrop, resolveExplorationRound, advanceCombatAndRunEnemies, rotateSpotlight, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
 import { turnMode, deadlinePassed, syncFocusedMirror, getActiveLocation, isPartySplit } from "@/lib/campaign/turns";
 import { isValidVoiceId } from "@/lib/tts/voices";
-import { isSafeTtsServerHost } from "@/lib/tts/config";
+import { ttsApiConfig } from "@/lib/tts/provider";
 import { MUSIC_THEMES, type MusicTheme } from "@/lib/campaign/musicTheme";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +45,7 @@ const ACTION_AUTHORITY: Record<string, PartyAuthority> = {
   resetTurn: "host",
   setBackground: "host",
   updateSettings: "host",
+  setCharacterVoice: "player",
   setMusicTheme: "host",
   editMessage: "host",
   editEvent: "host",
@@ -514,6 +515,21 @@ export async function POST(request: Request) {
         return NextResponse.json({ campaign });
       }
 
+      if (action === "setCharacterVoice") {
+        const campaign = await getCampaign(campaignId);
+        const playerId = String(body.playerId || "");
+        if (body.characterId !== playerId) return NextResponse.json({ error: "You can only change your own character voice" }, { status: 403 });
+        const voiceId = body.voiceId;
+        if (body.delivery !== undefined && !["natural", "robotic"].includes(body.delivery)) return NextResponse.json({ error: "Invalid voice delivery" }, { status: 400 });
+        if (typeof voiceId !== "string" || (voiceId !== "" && voiceId !== "none" && !ttsApiConfig().voices.includes(voiceId)))
+          return NextResponse.json({ error: "Choose an available voice, Automatic, or None" }, { status: 400 });
+        campaign.ttsCharacterVoices ||= {};
+        if (!voiceId) delete campaign.ttsCharacterVoices[playerId];
+        else campaign.ttsCharacterVoices[playerId] = { voiceId, source: "manual", ...((body.delivery || campaign.ttsCharacterVoices[playerId]?.delivery) ? { delivery: body.delivery || campaign.ttsCharacterVoices[playerId]?.delivery } : {}) };
+        await saveCampaign(campaign);
+        return NextResponse.json({ campaign });
+      }
+
       if (action === "updateSettings") {
         const campaign = await getCampaign(campaignId);
         serverLog("API party", `Updating settings for campaign: ${campaignId}`);
@@ -529,25 +545,20 @@ export async function POST(request: Request) {
           if (!Number.isFinite(volume)) return NextResponse.json({ error: "Voice volume must be a number" }, { status: 400 });
           campaign.ttsVolume = Math.max(0, Math.min(1, volume));
         }
-        if (body.ttsServerPort !== undefined) {
-          const port = Number(body.ttsServerPort);
-          if (!Number.isInteger(port) || port < 1 || port > 65535) {
-            return NextResponse.json({ error: "Voice server port must be between 1 and 65535" }, { status: 400 });
-          }
-          campaign.ttsServerPort = port;
-        }
-        if (body.ttsServerHost !== undefined) {
-          const host = String(body.ttsServerHost || "").trim();
-          if (!isSafeTtsServerHost(host)) {
-            return NextResponse.json({ error: "Voice server host must be a local-network IP address" }, { status: 400 });
-          }
-          campaign.ttsServerHost = host;
-        }
         if (body.ttsVoiceId !== undefined) {
           const voiceId = String(body.ttsVoiceId || "").trim();
           if (!voiceId) campaign.ttsVoiceId = undefined;
-          else if (!isValidVoiceId(voiceId)) return NextResponse.json({ error: "Invalid voice" }, { status: 400 });
+          else if (!isValidVoiceId(voiceId) || !ttsApiConfig().voices.includes(voiceId)) return NextResponse.json({ error: "Invalid voice" }, { status: 400 });
           else campaign.ttsVoiceId = voiceId;
+        }
+        if (body.ttsCharacterVoice !== undefined) {
+          const { characterId, voiceId, delivery } = body.ttsCharacterVoice || {};
+          if (delivery !== undefined && !["natural", "robotic"].includes(delivery)) return NextResponse.json({ error: "Invalid voice delivery" }, { status: 400 });
+          const known = [...campaign.players, ...campaign.storyCharacters.filter(c => c.status !== "Future NPC")].some(c => c.id === characterId);
+          if (!known || typeof voiceId !== "string" || (voiceId && voiceId !== "none" && !ttsApiConfig().voices.includes(voiceId))) return NextResponse.json({ error: "Choose an introduced character and an available API voice or None" }, { status: 400 });
+          campaign.ttsCharacterVoices ||= {};
+          if (!voiceId) delete campaign.ttsCharacterVoices[characterId];
+          else campaign.ttsCharacterVoices[characterId] = { voiceId, source: "manual", ...((delivery || campaign.ttsCharacterVoices[characterId]?.delivery) ? { delivery: delivery || campaign.ttsCharacterVoices[characterId]?.delivery } : {}) };
         }
         await saveCampaign(campaign);
         return NextResponse.json({ campaign });
@@ -561,7 +572,7 @@ export async function POST(request: Request) {
         }
         campaign.musicThemeOverride = theme ? theme : undefined;
         await saveCampaign(campaign);
-        void logCampaignEvent(campaignId, "INFO", "Host", "BGM theme override changed", {
+        void logCampaignEvent(campaignId, "INFO", "Host", "Campaign theme override changed", {
           theme: campaign.musicThemeOverride || "automatic"
         });
         return NextResponse.json({ campaign });

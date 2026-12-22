@@ -1,3 +1,0 @@
-# Compatibility alias for the portable CPU profile. New installs should choose
-# requirements-cpu.txt, requirements-nvidia.txt, or requirements-amd.txt.
--r requirements-cpu.txt

@@ -37,7 +37,7 @@ function makeStreakTexture() {
 }
 
 function hexToRgba(hex: string, alpha: number) {
-  const color = new THREE.Color(hex);
+  const color = new THREE.Color(hex).convertLinearToSRGB();
   return `rgba(${Math.round(color.r * 255)},${Math.round(color.g * 255)},${Math.round(color.b * 255)},${alpha})`;
 }
 
@@ -71,7 +71,13 @@ export default function CosmosCanvas({
     // An explicitly passed accent (e.g. a player's color) outranks the theme's.
     const accentHex = accent || visual.accent;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+    } catch {
+      // The game controls remain usable over the CSS backdrop without WebGL.
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setClearColor(0x000000, 0);
     mount.appendChild(renderer.domElement);
@@ -91,6 +97,7 @@ export default function CosmosCanvas({
     const keyLight = new THREE.PointLight(accentColor, 42, 60, 1.9);
     keyLight.position.set(-6, 6, 6);
     scene.add(keyLight);
+    scene.add(new THREE.HemisphereLight(visual.accentBright, visual.fog, 1.15));
     const rimLight = new THREE.PointLight(secondaryColor, 16, 50, 2);
     rimLight.position.set(8, -4, -4);
     scene.add(rimLight);
@@ -119,14 +126,14 @@ export default function CosmosCanvas({
     });
     disposables.push(bodyMaterial, edgeMaterial);
 
-    const shapes: Array<[THREE.BufferGeometry, number, THREE.Vector3]> = [
+    const shapes: Array<[THREE.BufferGeometry, number, THREE.Vector3]> = visual.key === "none" ? [
       [new THREE.IcosahedronGeometry(1.9, 0), 1, new THREE.Vector3(-4.6, 1.6, -3)],
       [new THREE.DodecahedronGeometry(1.25, 0), 0.8, new THREE.Vector3(4.9, 2.3, -5)],
       [new THREE.OctahedronGeometry(0.95, 0), 0.7, new THREE.Vector3(3.6, -2.2, -2)],
       [new THREE.TetrahedronGeometry(0.85, 0), 0.6, new THREE.Vector3(-3.4, -2.6, -4.5)],
       [new THREE.IcosahedronGeometry(0.7, 0), 0.5, new THREE.Vector3(0.4, 3.4, -7)],
       [new THREE.BoxGeometry(1.05, 1.05, 1.05), 0.6, new THREE.Vector3(-6.4, -0.6, -8)]
-    ];
+    ] : [];
 
     for (const [geometry, , base] of shapes) {
       const group = new THREE.Group();
@@ -277,6 +284,7 @@ export default function CosmosCanvas({
       renderer.setSize(clientWidth, clientHeight, false);
       camera.aspect = clientWidth / Math.max(clientHeight, 1);
       camera.updateProjectionMatrix();
+      if (reducedMotion) renderer.render(scene, camera);
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -343,8 +351,10 @@ export default function CosmosCanvas({
 
       for (const hook of frameHooks) hook(dt, t, drive);
 
-      camera.position.x += (pointer.x * 0.9 - camera.position.x) * 0.02;
-      camera.position.y += (0.4 - pointer.y * 0.6 - camera.position.y) * 0.02;
+      const travel = reducedMotion ? 0 : Math.sin(t * .105) * .62;
+      const follow = 1 - Math.exp(-dt * 2.4);
+      camera.position.x += (travel + pointer.x * 1.2 - camera.position.x) * follow;
+      camera.position.y += (.4 + travel * .18 - pointer.y * .65 - camera.position.y) * follow;
       camera.lookAt(0, 0, -3);
 
       renderer.render(scene, camera);
@@ -365,6 +375,7 @@ export default function CosmosCanvas({
       observer.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       renderer.dispose();
+      renderer.forceContextLoss();
       for (const [geometry] of shapes) geometry.dispose();
       for (const solid of solids) {
         solid.group.children.forEach((child) => {

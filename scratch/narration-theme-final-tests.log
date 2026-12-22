@@ -1,0 +1,64 @@
+[DMaster][speech-test-only][VOICE] Synthesizing clip 1/3 with en-GB-Harry.
+[DMaster][speech-test-only][VOICE] Clip 1 ready in 0.01s (en-GB-Harry).
+[DMaster][speech-test-only][VOICE] Synthesizing clip 2/3 with en-GB-Emily.
+[DMaster][speech-test-only][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+[DMaster][speech-test-only][VOICE] Synthesizing clip 3/3 with en-GB-Harry.
+[DMaster][speech-test-only][VOICE] Clip 3 ready in 0.00s (en-GB-Harry).
+✔ narrator and characters get stable distinct API voices; manual overrides survive AI suggestions (1.5676ms)
+✔ uncast, invalid and unavailable voices stay silent without arbitrary replacement (0.8029ms)
+✔ narration panel does not render character names until explicitly revealed (4.1323ms)
+[DMaster][failed-speech-test-only][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+[DMaster][failed-speech-test-only][VOICE] Clip 1 failed after 0.00s; continuing available dialogue.
+[DMaster][failed-speech-test-only][VOICE] Synthesizing clip 2/2 with en-GB-Emily.
+[DMaster][failed-speech-test-only][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+✔ API speech batches switch voices clip by clip in order and retain audio metadata (18.9492ms)
+[DMaster][cancel-speech-test-only][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+[DMaster][cancel-speech-test-only][VOICE] Clip 1 cancelled after 0.00s; continuing available dialogue.
+✔ failed speech clips do not stop later dialogue and never expose raw provider errors (1.8397ms)
+✔ releasing a batch aborts the current speech request and never starts the next one (1.3535ms)
+✔ host voice settings validate the catalog, preserve manual casting, and can reset to automatic (167.1968ms)
+✔ Act speech labels use the character voice, with narrator actions and no spoken heading (3.2726ms)
+✔ repeated NPC label is omitted and incorrectly character-tagged actions are narrated (1.0639ms)
+✔ mixed action/dialogue follows narrator -> character and plain Act stays with narrator (0.6198ms)
+✔ explicit speech boundaries are honored only when all visible text is preserved (0.3328ms)
+✔ subtitle expansion projects roles without replaying the beginning of a long beat (4.3128ms)
+✔ None mutes only dialogue, never narrator actions, and survives automatic casting (0.3323ms)
+✔ every seated player can override only their own voice, including None (1.2923ms)
+[DMaster][mixed-runtime-test][VOICE] Synthesizing clip 1/1 with en-GB-Harry.
+[DMaster][mixed-runtime-test][VOICE] Clip 1, part 1/2: en-GB-Harry.
+[DMaster][mixed-runtime-test][VOICE] Clip 1, part 2/2: en-GB-Emily.
+✔ voice segments become one valid audio file in the original order (104.3043ms)
+[DMaster][mixed-runtime-test][VOICE] Combining 2 voice parts into one clip.
+[DMaster][mixed-runtime-test][VOICE] Clip 1 ready in 0.09s (en-GB-Harry).
+[DMaster][stalled-body][VOICE] Synthesizing clip 1/2 with en-GB-Harry.
+✔ mixed runtime synthesis uses each selected voice and serves a single combined clip (107.7065ms)
+✔ acting dialogue and two named characters share exact audio/subtitle identities (0.8862ms)
+✔ Vane-style italic introductions are narration even with incorrect saved role metadata (0.5319ms)
+✔ single-quoted acting words use the actor voice while physical prose stays narrated (0.3138ms)
+✔ unintroduced voices explicitly fall back to narration and cannot borrow another character voice (0.2021ms)
+✔ explicit suitable voices may be shared instead of forcing an arbitrary replacement (0.1357ms)
+[DMaster][stalled-body][VOICE] Clip 1 failed after 0.02s; continuing available dialogue.
+[DMaster][stalled-body][VOICE] Synthesizing clip 2/2 with en-GB-Emily.
+[DMaster][stalled-body][VOICE] Clip 2 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+✔ synthesis body deadline releases a stalled clip and allows later dialogue to complete (22.3227ms)
+✔ unlabelled mixed Act lines speak their dialogue and emphasized sentences remain speech (0.7946ms)
+✔ automatic None keeps subtitle identity and narrator actions across save/load and suggestions (0.5186ms)
+✔ delivery follows the speaking character while actions retain natural narration (0.2824ms)
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+[DMaster][delivery-test][VOICE] Synthesizing clip 1/1 with en-GB-Emily.
+[DMaster][delivery-test][VOICE] Clip 1 ready in 0.00s (en-GB-Emily).
+✔ synthesis sends role-specific instructions only to providers supporting them (1.7086ms)
+✔ host theme override persists independently of the AI selection and can be cleared (3.8553ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 832.7383

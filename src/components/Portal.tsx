@@ -4,30 +4,40 @@ import { useEffect, useRef, useState } from "react";
 import { api, CampaignSummary } from "@/lib/client/api";
 import { bgmResume, bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
 import { useThemeSkin } from "@/lib/client/skin";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
-import { THEME_SHOWCASE } from "@/components/three/themeVisuals";
+import { THEME_SHOWCASE, type ThemeKey } from "@/components/three/themeVisuals";
 
-type ReelTheme = keyof typeof THEME_SHOWCASE;
-const REEL = Object.keys(THEME_SHOWCASE) as ReelTheme[];
-const REEL_MS = 16_000;
-/** Scene crossfade length; the UI dims and swaps skin at its midpoint. */
-const CROSSFADE_MS = 1800;
+const WORLDS = { none: { name: "The Confluence", genre: "All worlds" }, ...THEME_SHOWCASE };
+const REEL = Object.keys(WORLDS) as ThemeKey[];
 const SOUND_KEY = "mythweaver.portalSound";
 
-/**
- * The front door, as a world reel. Behind the doors the portal dreams through
- * every campaign world in turn — its live environment, its music (when sound
- * is on) and the whole interface re-dressed in that world's skin — until a
- * guest picks one to linger on. Three ways in: forge a new legend, reopen a
- * saga, or step through to the phone controller.
- */
+const paths = {
+  sound: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8M19 5q7 7 0 14",
+  mute: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6",
+  settings: "M10 2h4l.6 2.6 2 .9 2.4-1.2 2.1 3.3-1.9 2 .3 2.4 2.4 1.5-1.2 3.7-2.7-.1-1.7 1.6-.2 2.7-4 .6-1.1-2.4-2.4-.7-2.2 1.5-2.8-2.9 1.4-2.3-.8-2.2-2.5-1 .5-4 2.7-.3 1.6-1.8-.3-2.6L10 2z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0",
+  sword: "M4 20 19 5m-8 14-6-6m2.5 2.5L6 18l-1 3-2-2 3-1m3-4 9-11 4-1-1 4L10 15",
+  book: "M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1",
+  join: "M2 12h13m-5-5 5 5-5 5M6 8V3h15v18H6v-5",
+  prev: "M15 5 8 12l7 7",
+  next: "M9 5l7 7-7 7",
+  play: "M6 4v16l13-8z",
+  pause: "M8 5v14m8-14v14"
+};
+
+function Icon({ name }: { name: keyof typeof paths }) {
+  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={paths[name]} /></svg>;
+}
+
 export default function Portal({
+  world,
+  onThemeChange: setWorld,
   onCreate,
   onResume,
   onJoin,
   onDebug
 }: {
-  onCreate: (voiceServer?: { host: string; port: number; voiceId?: string }) => void;
+  world: ThemeKey;
+  onThemeChange: (theme: ThemeKey) => void;
+  onCreate: (voiceSettings?: { voiceId?: string }) => void;
   onResume: (campaignId: string) => void;
   onJoin: () => void;
   onDebug: () => void;
@@ -35,67 +45,32 @@ export default function Portal({
   const [campaigns, setCampaigns] = useState<CampaignSummary[] | null>(null);
   const [sagasOpen, setSagasOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [ttsHost, setTtsHost] = useState("127.0.0.1");
-  const [ttsPort, setTtsPort] = useState("5123");
   const [voices, setVoices] = useState<Array<{ id: string }>>([]);
   const [voiceId, setVoiceId] = useState("");
 
-  // World reel ----------------------------------------------------------
-  const [world, setWorld] = useState<ReelTheme>(() => REEL[Math.floor(Math.random() * REEL.length)]);
-  // Live 3D scenes. During a transition there are two: the outgoing world
-  // and the incoming one mounted beneath it, so the change is a true
-  // crossfade between two running environments rather than a cut to black.
-  const [scenes, setScenes] = useState<Array<{ id: number; theme: ReelTheme }>>(() => [{ id: 0, theme: world }]);
-  const [frontId, setFrontId] = useState(0);
-  const frontRef = useRef(0);
-  const [swapping, setSwapping] = useState(false);
-  const [paused, setPaused] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [archiveError, setArchiveError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [deleting, setDeleting] = useState(false);
   const [sound, setSound] = useState(false);
-  const sceneSeq = useRef(1);
-  const timers = useRef<number[]>([]);
-  const target = useRef<ReelTheme>(world);
-  useThemeSkin(world);
+  useThemeSkin("none");
 
-  const clearTimers = () => {
-    timers.current.forEach((id) => window.clearTimeout(id));
-    timers.current = [];
-  };
-  const later = (ms: number, run: () => void) => {
-    timers.current.push(window.setTimeout(run, ms));
-  };
-
-  const showWorld = (next: ReelTheme) => {
-    if (next === target.current) return;
-    target.current = next;
-    clearTimers();
-    const id = sceneSeq.current++;
-    // Keep only the scene currently in front (a rapid second pick drops the
-    // half-faded one) and mount the newcomer beneath it at zero opacity.
-    const keep = frontRef.current;
-    setScenes((current) => [...current.filter((scene) => scene.id === keep), { id, theme: next }]);
-    // Give the new environment a beat to build its first frames, then fade.
-    later(150, () => {
-      frontRef.current = id;
-      setFrontId(id);
-    });
-    // The interface dims, re-skins at the visual midpoint, and comes back.
-    later(CROSSFADE_MS * 0.3, () => setSwapping(true));
-    later(CROSSFADE_MS * 0.5, () => setWorld(next));
-    later(CROSSFADE_MS * 0.5 + 260, () => setSwapping(false));
-    later(CROSSFADE_MS + 250, () => setScenes((current) => current.filter((scene) => scene.id === id)));
-  };
-
-  useEffect(() => () => clearTimers(), []);
-
+  const grab=useRef<{x:number;t:number}>();
+  const flick=useRef(0);
+  useEffect(()=>{
+    const land=(e:Event)=>{setPlaying(false);setWorld((e as CustomEvent<ThemeKey>).detail);};
+    window.addEventListener("myth:land",land);
+    return ()=>window.removeEventListener("myth:land",land);
+  },[setWorld]);
+  const step = (direction: number) => REEL[(REEL.indexOf(world) + direction + REEL.length) % REEL.length];
+  const choose = (key: ThemeKey) => { setPlaying(false); setWorld(key); };
   useEffect(() => {
-    // Reduced motion: no auto-advance; the guest steps through by hand.
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (paused || still || sagasOpen) return;
-    const id = window.setTimeout(() => showWorld(REEL[(REEL.indexOf(world) + 1) % REEL.length]), REEL_MS);
+    if (!playing || settingsOpen || sagasOpen) return;
+    const id = window.setTimeout(() => setWorld(REEL[(REEL.indexOf(world) + 1) % REEL.length]), 16_000);
     return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [world, paused, sagasOpen]);
+  }, [world, playing, sagasOpen, settingsOpen, setWorld]);
 
   // Optional score: each world plays its own calm shelf, so the environment's
   // music sync has something to dance to. Off by default (autoplay rules, and
@@ -141,6 +116,7 @@ export default function Portal({
       bgmSetContext("wonder");
       bgmResume();
     } else {
+      window.dispatchEvent(new Event("myth:hush"));
       bgmStop();
     }
   };
@@ -148,155 +124,138 @@ export default function Portal({
   // Archive & voice settings --------------------------------------------
   useEffect(() => {
     let cancelled = false;
+    setArchiveError("");
     api.listCampaigns()
       .then(({ campaigns: list }) => {
         if (!cancelled) setCampaigns(list);
       })
       .catch(() => {
-        if (!cancelled) setCampaigns([]);
+        if (!cancelled) setArchiveError("Couldn’t load your campaigns.");
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
-    const storedHost = window.localStorage.getItem("mythweaver.ttsHost");
-    const storedPort = window.localStorage.getItem("mythweaver.ttsPort");
-    if (storedHost) setTtsHost(storedHost);
-    if (storedPort) setTtsPort(storedPort);
-  }, []);
-
-  useEffect(() => {
-    const port = Number(ttsPort);
-    if (!ttsHost.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
-      setVoices([]);
-      return;
-    }
     let cancelled = false;
-    fetch(`/api/tts?action=voices&host=${encodeURIComponent(ttsHost.trim())}&port=${port}`, { cache: "no-store" })
-      .then((response) => response.ok ? response.json() : { voices: [] })
-      .then((data) => { if (!cancelled) setVoices(Array.isArray(data.voices) ? data.voices : []); })
-      .catch(() => { if (!cancelled) setVoices([]); });
+    fetch("/api/tts?action=voices", { cache: "no-store" }).then(r => r.json()).then(data => { if (!cancelled) setVoices(data.voices || []); }).catch(() => {});
     return () => { cancelled = true; };
-  }, [ttsHost, ttsPort]);
-
-  const forgeWithVoiceServer = () => {
-    const port = Number(ttsPort);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) return;
-    window.localStorage.setItem("mythweaver.ttsHost", ttsHost.trim());
-    window.localStorage.setItem("mythweaver.ttsPort", String(port));
-    onCreate({ host: ttsHost.trim(), port, voiceId: voiceId || undefined });
+  }, []);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    settingsButton.current?.focus();
   };
 
+  const forgeWithVoice = () => onCreate({ voiceId: voiceId || undefined });
+
   const removeCampaign = async (id: string) => {
-    setConfirmDelete(null);
-    setCampaigns((prev) => (prev ? prev.filter((item) => item.id !== id) : prev));
+    setDeleting(true);
+    setArchiveError("");
     try {
       await api.deleteCampaign(id);
+      setCampaigns((current) => current?.filter((item) => item.id !== id) ?? null);
+      setConfirmDelete(null);
     } catch {
-      const { campaigns: list } = await api.listCampaigns().catch(() => ({ campaigns: [] as CampaignSummary[] }));
-      setCampaigns(list);
+      setArchiveError("Couldn’t delete this campaign. Try again.");
+    } finally {
+      setDeleting(false);
     }
   };
 
   const sagas = campaigns || [];
-  const show = THEME_SHOWCASE[world];
+  const show = WORLDS[world];
 
   return (
-    <div className={`portal screen ${swapping ? "swapping" : ""}`} data-music-theme={world}>
-      {scenes.map((scene) => (
-        <div key={scene.id} className={`portal-scene ${scene.id > frontId ? "entering" : ""}`} aria-hidden>
-          <CosmosCanvas theme={scene.theme} drama={sagasOpen ? 0.35 : 0.8} />
-        </div>
-      ))}
+    <div className="portal screen" data-music-theme={world}>
       <div className="portal-veil" />
 
       <nav className="portal-topbar" aria-label="Table tools">
-        <button
-          className="portal-top-chip"
-          onClick={() => setSettingsOpen((open) => !open)}
-          aria-expanded={settingsOpen}
-          aria-controls="portal-settings"
-        >
-          ⚙ Settings
+        <button onClick={toggleSound} aria-pressed={sound} aria-label={sound ? "Sound on" : "Sound off"}>
+          <Icon name={sound ? "sound" : "mute"} /><span>{sound ? "Sound on" : "Sound off"}</span>
         </button>
-        <span className="portal-topbar-spacer" />
-        <button className={`portal-top-chip ${sound ? "on" : ""}`} onClick={toggleSound} aria-pressed={sound} title="Play each world's music">
-          {sound ? "♪ Sound on" : "♪ Sound off"}
-        </button>
-        <button className="portal-top-chip" onClick={onDebug} title="Open the UI and theme showcase">
-          Debug UI
+        <button ref={settingsButton} onKeyDown={(event) => { if (event.key === "Escape") closeSettings(); }} onClick={() => setSettingsOpen(!settingsOpen)} aria-expanded={settingsOpen} aria-controls="portal-settings" aria-label="Settings">
+          <Icon name="settings" /><span>Settings</span>
         </button>
       </nav>
 
       {settingsOpen ? (
-        <aside id="portal-settings" className="portal-settings panel" aria-label="Mythweaver settings">
+        <aside id="portal-settings" className="portal-settings panel" aria-label="Mythweaver settings" onKeyDown={(event) => { if (event.key === "Escape") closeSettings(); }}>
           <div className="portal-settings-head">
             <span className="director-label">Voice narration</span>
-            <button className="music-x" onClick={() => setSettingsOpen(false)} aria-label="Close settings">×</button>
+            <button className="music-x" onClick={closeSettings} aria-label="Close settings">×</button>
           </div>
-          <div className="portal-voice-fields">
-            <input className="field slim" value={ttsHost} onChange={(event) => setTtsHost(event.target.value)} placeholder="Voice server host" aria-label="Voice server host" />
-            <input className="field slim" type="number" min="1" max="65535" value={ttsPort} onChange={(event) => setTtsPort(event.target.value)} aria-label="Voice server port" />
-          </div>
-          <select className="field slim" value={voiceId} disabled={!voices.length} onChange={(event) => setVoiceId(event.target.value)}>
+          <select aria-label="Narrator voice" className="field slim" value={voiceId} disabled={!voices.length} onChange={(event) => setVoiceId(event.target.value)}>
             <option value="">{voices.length ? "Default voice" : "No voices available"}</option>
             {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.id}</option>)}
           </select>
-          <p className="panel-hint small">Voices are loaded dynamically from this server and apply to new tables.</p>
+          <p className="panel-hint small">Choose the narrator for new campaigns. Adjust character voices on the host screen.</p>
+          <button className="ghost-button" onClick={onDebug}>Open UI showcase</button>
         </aside>
       ) : null}
 
-      <header className="portal-mast">
-        <div className="brand-sigil" aria-hidden>{show.glyph}</div>
-        <h1 className="brand-title">Mythweaver</h1>
-        <p className="brand-sub">An AI game master for the living room. The screen is the stage; your phones are the hands of fate.</p>
-      </header>
-
       {!sagasOpen ? (
-        <>
-          <section className="portal-world" aria-live="polite">
-            <span className="portal-world-kicker">Now dreaming · {show.genre}</span>
-            <h2 className="portal-world-name">{show.name}</h2>
-            <p className="portal-world-line">{show.line}</p>
+        <main className="portal-home">
+          <section className="portal-menu" aria-labelledby="portal-heading">
+            <svg className="portal-crest" viewBox="0 0 320 64" aria-hidden>
+              <g stroke="currentColor" fill="none" strokeWidth="1.3">
+                <path d="M0 32h119l9-5 9 5-9 5-9-5m201 0H201l-9-5-9 5 9 5 9-5" />
+                <path d="m160 4 24 14v28l-24 14-24-14V18zM136 18l24 5 24-5m-24 5V4m0 19-14 21h28l-14-21m-24-5 10 26-10 2m48-28-10 26 10 2m-38-2 14 16 14-16" />
+                <path d="m96 32 5-3 5 3-5 3zm128 0-5-3-5 3 5 3z" fill="currentColor"/>
+              </g>
+            </svg>
+            <h1 id="portal-heading">Mythweaver</h1>
+            <p className="portal-intro">An AI Game Master for your table</p>
+            <div className="portal-choices">
+              <button className="portal-action primary-entry" onClick={forgeWithVoice}>
+                <Icon name="sword" />Start a campaign
+              </button>
+              <button className="portal-action" onClick={() => setSagasOpen(true)}>
+                <Icon name="book" />Campaign archive
+                {sagas.length > 0 && <small aria-label={`${sagas.length} saved campaigns`}>{sagas.length}</small>}
+              </button>
+              <button className="portal-action" onClick={onJoin}>
+                <Icon name="join" />Join a table
+              </button>
+            </div>
           </section>
-
-          <main className="portal-choices">
-            <button className="portal-card" onClick={forgeWithVoiceServer}>
-              <span className="portal-card-rune" aria-hidden>⟡</span>
-              <span className="portal-card-title">Forge a New Legend</span>
-              <span className="portal-card-sub">Shape a world, gather the party, and let the Weaver narrate.</span>
-            </button>
-            <button
-              className="portal-card"
-              onClick={() => setSagasOpen(true)}
-              disabled={campaigns !== null && sagas.length === 0}
-            >
-              <span className="portal-card-rune" aria-hidden>❖</span>
-              <span className="portal-card-title">Reopen a Saga</span>
-              <span className="portal-card-sub">
-                {campaigns === null
-                  ? "Consulting the archive…"
-                  : sagas.length === 0
-                    ? "The archive is empty. Forge your first legend."
-                    : `${sagas.length} ${sagas.length === 1 ? "tale waits" : "tales wait"} in the archive.`}
-              </span>
-            </button>
-            <button className="portal-card portal-card-join" onClick={onJoin}>
-              <span className="portal-card-rune" aria-hidden>➶</span>
-              <span className="portal-card-title">Join a Table</span>
-              <span className="portal-card-sub">On a phone? Enter a table code and take your seat.</span>
-            </button>
-          </main>
-        </>
+          <button className="portal-roll" aria-label="Roll the die to preview another world" title="Roll for a world"
+            style={{touchAction:"none"}}
+            onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);grab.current={x:e.clientX,t:e.timeStamp};}}
+            onPointerCancel={()=>{grab.current=undefined;flick.current=0;}}
+            onPointerUp={e=>{
+              if(grab.current)flick.current=Math.max(-3,Math.min(3,3*(e.clientX-grab.current.x)/Math.max(60,e.timeStamp-grab.current.t)));
+              grab.current=undefined;
+            }}
+            onClick={()=>{
+              setPlaying(false);
+              if(!document.querySelector(".fate-menu[data-backend]"))choose(step(1));
+              else window.dispatchEvent(new CustomEvent("myth:roll",{detail:flick.current}));
+              flick.current=0;
+            }} />
+          <section className="portal-world" aria-label="World preview">
+            <button aria-label="Previous world" onClick={() => choose(step(-1))}><Icon name="prev" /></button>
+            <label>
+              <span>{show.name}</span>
+              <select aria-label="Preview a world" value={world} onChange={(e) => choose(e.target.value as ThemeKey)}>
+                {REEL.map(key => <option key={key} value={key}>{WORLDS[key].name} · {WORLDS[key].genre}</option>)}
+              </select>
+            </label>
+            <button aria-label="Next world" onClick={() => choose(step(1))}><Icon name="next" /></button>
+            <button aria-label={playing ? "Pause reel" : "Play reel"} title={playing ? "Pause reel" : "Play reel"}
+              onClick={() => { if (!playing) setWorld(step(1)); setPlaying(!playing); }}><Icon name={playing ? "pause" : "play"} /></button>
+          </section>
+        </main>
       ) : (
         <main className="portal-archive">
           <div className="archive-head">
-            <h2 className="panel-title">The Archive</h2>
-            <button className="ghost-button" onClick={() => setSagasOpen(false)}>← Back</button>
+            <h2 className="panel-title">Campaign archive</h2>
+            <button className="ghost-button" onClick={() => setSagasOpen(false)}>Back to table</button>
           </div>
           <div className="archive-list">
+            {archiveError && <div role="alert" className="form-error">{archiveError} {campaigns === null && <button className="ghost-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button>}</div>}
+            {!archiveError && campaigns === null && <p role="status">Loading campaigns…</p>}
+            {campaigns?.length === 0 && <div><p>Your first campaign will appear here.</p><button className="primary-button" onClick={forgeWithVoice}>Start a campaign</button></div>}
             {sagas.map((saga) => (
               <div key={saga.id} className="archive-row">
                 <button className="archive-open" onClick={() => onResume(saga.id)}>
@@ -318,43 +277,17 @@ export default function Portal({
                 </button>
                 {confirmDelete === saga.id ? (
                   <span className="archive-confirm">
-                    <button className="danger-button" onClick={() => removeCampaign(saga.id)}>Burn it</button>
+                    <button disabled={deleting} className="danger-button" onClick={() => removeCampaign(saga.id)}>{deleting ? "Deleting…" : "Delete campaign"}</button>
                     <button className="ghost-button" onClick={() => setConfirmDelete(null)}>Keep</button>
                   </span>
                 ) : (
-                  <button className="archive-delete" title="Delete campaign" aria-label={`Delete ${saga.title}`} onClick={() => setConfirmDelete(saga.id)}>✕</button>
+                  <button disabled={deleting} className="archive-delete" title="Delete campaign" aria-label={`Delete ${saga.title}`} onClick={() => setConfirmDelete(saga.id)}>✕</button>
                 )}
               </div>
             ))}
           </div>
         </main>
       )}
-
-      <footer className="portal-foot">
-        <div className="portal-reel" role="group" aria-label="Preview a world">
-          <button
-            className="portal-reel-play"
-            onClick={() => setPaused((value) => !value)}
-            aria-label={paused ? "Resume the world reel" : "Pause the world reel"}
-            title={paused ? "Resume" : "Pause"}
-          >
-            {paused ? "▶" : "❚❚"}
-          </button>
-          {REEL.map((key) => (
-            <button
-              key={key}
-              className={`portal-reel-dot ${key === world ? "current" : ""}`}
-              onClick={() => { setPaused(true); showWorld(key); }}
-              aria-label={`${THEME_SHOWCASE[key].name} (${THEME_SHOWCASE[key].genre})`}
-              aria-pressed={key === world}
-              title={THEME_SHOWCASE[key].name}
-            >
-              <span aria-hidden>{THEME_SHOWCASE[key].glyph}</span>
-            </button>
-          ))}
-        </div>
-        <span className="portal-foot-hint">Phones join at this address, or scan the lobby QR.</span>
-      </footer>
     </div>
   );
 }

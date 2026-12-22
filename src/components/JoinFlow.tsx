@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, loadSeat, saveSeat, StoredSeat } from "@/lib/client/api";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import type { ThemeKey } from "@/components/three/themeVisuals";
+import { useThemeSkin } from "@/lib/client/skin";
 
 /** Retry cadence while the opening weave still holds the doors shut. */
 const QUEUE_RETRY_MS = 6000;
@@ -13,14 +14,17 @@ const QUEUE_MAX_TRIES = 50;
  * character you'll carry into the tale.
  */
 export default function JoinFlow({
+  previewTheme,
   initialCode,
   onSeated,
   onBack
 }: {
+  previewTheme: ThemeKey;
   initialCode?: string;
   onSeated: (seat: StoredSeat) => void;
   onBack: () => void;
 }) {
+  useThemeSkin(previewTheme);
   const [step, setStep] = useState<"code" | "picker" | "character">("code");
   const [code, setCode] = useState(initialCode?.toUpperCase() || "");
   const [campaignId, setCampaignId] = useState<string | null>(null);
@@ -51,7 +55,7 @@ export default function JoinFlow({
       const { campaigns } = await api.listCampaigns();
       const found = campaigns.find((item) => item.joinCode === value || item.id === value);
       if (!found) {
-        setError("No table answers to that code.");
+        setError("No table found. Check the code on the host screen.");
         return;
       }
       setCode(found.joinCode);
@@ -177,7 +181,6 @@ export default function JoinFlow({
 
   return (
     <div className="join screen">
-      <CosmosCanvas drama={0.45} />
       <div className="portal-veil" />
 
       <div className="join-frame panel">
@@ -191,23 +194,23 @@ export default function JoinFlow({
                 <span className="choice-sub">You were seated as {oldSeat.name} — pick up where you left off.</span>
               </button>
             ) : null}
-            <label className="director-label">Table code</label>
-            <input
-              className="field code-field"
-              value={code}
-              maxLength={8}
-              autoCapitalize="characters"
-              autoComplete="off"
-              placeholder="e.g. K3XT9A"
-              onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && code.length >= 4) checkCode(code);
-              }}
-            />
-            {error ? <div className="form-error">{error}</div> : null}
-            <button className="primary-button" disabled={busy !== null || code.length < 4} onClick={() => checkCode(code)}>
-              {busy === "code" ? "Knocking…" : "Knock on the door"}
-            </button>
+            <form onSubmit={(event) => { event.preventDefault(); if (!busy && code.length >= 4) checkCode(code); }}>
+              <label htmlFor="table-code" className="director-label">Table code</label>
+              <input
+                id="table-code"
+                className="field code-field"
+                value={code}
+                maxLength={8}
+                autoCapitalize="characters"
+                autoComplete="off"
+                placeholder="e.g. K3XT9A"
+                onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+              />
+              {error ? <div role="alert" className="form-error">{error}</div> : null}
+              <button className="primary-button" disabled={busy !== null || code.length < 4} type="submit">
+                {busy === "code" ? "Finding table…" : "Find table"}
+              </button>
+            </form>
           </>
         ) : step === "picker" ? (
           <>
@@ -222,7 +225,7 @@ export default function JoinFlow({
               </button>
             ))}
 
-            {error ? <div className="form-error">{error}</div> : null}
+            {error ? <div role="alert" className="form-error">{error}</div> : null}
             {busy === "queued" ? (
               <div className="join-queued">
                 <span className="forge-circle small" aria-hidden />
@@ -251,24 +254,27 @@ export default function JoinFlow({
             <h1 className="join-title small">{tableTitle}</h1>
             <p className="panel-hint">Who takes this seat?</p>
 
-            <label className="director-label">Your name (the real you)</label>
-            <input className="field" value={name} placeholder="e.g. Sam" onChange={(event) => setName(event.target.value)} />
+            <label htmlFor="player-name" className="director-label">Your name</label>
+            <input id="player-name" autoComplete="given-name" className="field" value={name} placeholder="e.g. Sam" onChange={(event) => setName(event.target.value)} />
 
-            <label className="director-label">Your character</label>
+            <label htmlFor="character-name" className="director-label">Character name (optional)</label>
             <input
               className="field"
+              id="character-name"
               value={characterName}
               placeholder="Character name — or leave blank and be surprised"
               onChange={(event) => setCharacterName(event.target.value)}
             />
-            <textarea
+            <label htmlFor="backstory" className="director-label">Backstory (optional)</label>
+            <textarea id="backstory"
               className="field textarea slim"
               rows={3}
               value={background}
               placeholder="Backstory — a sentence is plenty. The Weaver will grow it."
               onChange={(event) => setBackground(event.target.value)}
             />
-            <textarea
+            <label htmlFor="personality" className="director-label">Personality (optional)</label>
+            <textarea id="personality"
               className="field textarea slim"
               rows={2}
               value={personality}
@@ -279,7 +285,7 @@ export default function JoinFlow({
               {busy === "forge" ? "The Oracle forges…" : "✦ Let the Oracle forge me"}
             </button>
 
-            {error ? <div className="form-error">{error}</div> : null}
+            {error ? <div role="alert" className="form-error">{error}</div> : null}
             {busy === "queued" ? (
               <div className="join-queued">
                 <span className="forge-circle small" aria-hidden />
