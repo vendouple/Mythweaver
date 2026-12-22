@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, CampaignSummary } from "@/lib/client/api";
 import { bgmResume, bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
 import { useThemeSkin } from "@/lib/client/skin";
-import { THEME_SHOWCASE, type ThemeKey } from "@/components/three/themeVisuals";
+import { THEME_GENRES, type ThemeKey } from "@/components/three/themeVisuals";
+import type { Landing } from "@/components/three/forge/studio";
 
-const WORLDS = { none: { name: "The Confluence", genre: "All worlds" }, ...THEME_SHOWCASE };
-const REEL = Object.keys(WORLDS) as ThemeKey[];
+/** The three faces that belong to every world at once. */
+const WILD_FACES: Record<number, string> = { 18: "The open sea", 19: "The fire below", 20: "Natural 20. Every world" };
 const SOUND_KEY = "mythweaver.portalSound";
 
 const paths = {
@@ -16,11 +17,7 @@ const paths = {
   settings: "M10 2h4l.6 2.6 2 .9 2.4-1.2 2.1 3.3-1.9 2 .3 2.4 2.4 1.5-1.2 3.7-2.7-.1-1.7 1.6-.2 2.7-4 .6-1.1-2.4-2.4-.7-2.2 1.5-2.8-2.9 1.4-2.3-.8-2.2-2.5-1 .5-4 2.7-.3 1.6-1.8-.3-2.6L10 2z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0",
   sword: "M4 20 19 5m-8 14-6-6m2.5 2.5L6 18l-1 3-2-2 3-1m3-4 9-11 4-1-1 4L10 15",
   book: "M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1",
-  join: "M2 12h13m-5-5 5 5-5 5M6 8V3h15v18H6v-5",
-  prev: "M15 5 8 12l7 7",
-  next: "M9 5l7 7-7 7",
-  play: "M6 4v16l13-8z",
-  pause: "M8 5v14m8-14v14"
+  join: "M2 12h13m-5-5 5 5-5 5M6 8V3h15v18H6v-5"
 };
 
 function Icon({ name }: { name: keyof typeof paths }) {
@@ -50,27 +47,27 @@ export default function Portal({
   const [voices, setVoices] = useState<Array<{ id: string }>>([]);
   const [voiceId, setVoiceId] = useState("");
 
-  const [playing, setPlaying] = useState(false);
   const [archiveError, setArchiveError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [sound, setSound] = useState(false);
   useThemeSkin("none");
 
-  const grab=useRef<{x:number;t:number}>();
-  const flick=useRef(0);
-  useEffect(()=>{
-    const land=(e:Event)=>{setPlaying(false);setWorld((e as CustomEvent<ThemeKey>).detail);};
-    window.addEventListener("myth:land",land);
-    return ()=>window.removeEventListener("myth:land",land);
-  },[setWorld]);
-  const step = (direction: number) => REEL[(REEL.indexOf(world) + direction + REEL.length) % REEL.length];
-  const choose = (key: ThemeKey) => { setPlaying(false); setWorld(key); };
+  // Rolling the world is a toy and a hint: it names a genre and changes the music.
+  const grab = useRef<{ x: number; t: number }>();
+  const flick = useRef(0);
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const [rolling, setRolling] = useState(false);
   useEffect(() => {
-    if (!playing || settingsOpen || sagasOpen) return;
-    const id = window.setTimeout(() => setWorld(REEL[(REEL.indexOf(world) + 1) % REEL.length]), 16_000);
-    return () => window.clearTimeout(id);
-  }, [world, playing, sagasOpen, settingsOpen, setWorld]);
+    const land = (e: Event) => {
+      const next = (e as CustomEvent<Landing>).detail;
+      setLanding(next);
+      setRolling(false);
+      setWorld(next.theme);
+    };
+    window.addEventListener("myth:land", land);
+    return () => window.removeEventListener("myth:land", land);
+  }, [setWorld]);
 
   // Optional score: each world plays its own calm shelf, so the environment's
   // music sync has something to dance to. Off by default (autoplay rules, and
@@ -164,7 +161,7 @@ export default function Portal({
   };
 
   const sagas = campaigns || [];
-  const show = WORLDS[world];
+  const landed = landing && (WILD_FACES[landing.value] ?? (landing.theme !== "none" ? THEME_GENRES[landing.theme] : ""));
 
   return (
     <div className="portal screen" data-music-theme={world}>
@@ -219,32 +216,23 @@ export default function Portal({
               </button>
             </div>
           </section>
-          <button className="portal-roll" aria-label="Roll the die to preview another world" title="Roll for a world"
-            style={{touchAction:"none"}}
-            onPointerDown={e=>{e.currentTarget.setPointerCapture(e.pointerId);grab.current={x:e.clientX,t:e.timeStamp};}}
-            onPointerCancel={()=>{grab.current=undefined;flick.current=0;}}
-            onPointerUp={e=>{
-              if(grab.current)flick.current=Math.max(-3,Math.min(3,3*(e.clientX-grab.current.x)/Math.max(60,e.timeStamp-grab.current.t)));
-              grab.current=undefined;
+          <button className="portal-roll" aria-label="Roll the world" title="Roll the world"
+            style={{ touchAction: "none" }}
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab.current = { x: e.clientX, t: e.timeStamp }; }}
+            onPointerCancel={() => { grab.current = undefined; flick.current = 0; }}
+            onPointerUp={(e) => {
+              if (grab.current) flick.current = Math.max(-3, Math.min(3, 3 * (e.clientX - grab.current.x) / Math.max(60, e.timeStamp - grab.current.t)));
+              grab.current = undefined;
             }}
-            onClick={()=>{
-              setPlaying(false);
-              if(!document.querySelector(".fate-menu[data-backend]"))choose(step(1));
-              else window.dispatchEvent(new CustomEvent("myth:roll",{detail:flick.current}));
-              flick.current=0;
+            onClick={() => {
+              if (!document.querySelector(".fate-menu[data-backend]")) return;
+              setRolling(true);
+              window.dispatchEvent(new CustomEvent("myth:roll", { detail: flick.current }));
+              flick.current = 0;
             }} />
-          <section className="portal-world" aria-label="World preview">
-            <button aria-label="Previous world" onClick={() => choose(step(-1))}><Icon name="prev" /></button>
-            <label>
-              <span>{show.name}</span>
-              <select aria-label="Preview a world" value={world} onChange={(e) => choose(e.target.value as ThemeKey)}>
-                {REEL.map(key => <option key={key} value={key}>{WORLDS[key].name} · {WORLDS[key].genre}</option>)}
-              </select>
-            </label>
-            <button aria-label="Next world" onClick={() => choose(step(1))}><Icon name="next" /></button>
-            <button aria-label={playing ? "Pause reel" : "Play reel"} title={playing ? "Pause reel" : "Play reel"}
-              onClick={() => { if (!playing) setWorld(step(1)); setPlaying(!playing); }}><Icon name={playing ? "pause" : "play"} /></button>
-          </section>
+          <p className="portal-fate" role="status" data-shown={!rolling && !!landed}>
+            {landed && landing ? <><b>{landing.value}</b>{landed}</> : null}
+          </p>
         </main>
       ) : (
         <main className="portal-archive">

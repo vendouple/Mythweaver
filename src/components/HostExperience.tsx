@@ -13,13 +13,15 @@ import MusicWidget from "@/components/MusicWidget";
 import HostTakeoverPrompt from "@/components/HostTakeoverPrompt";
 import CosmosCanvas from "@/components/three/CosmosCanvas";
 
-/** How long the forged world holds on screen once its bar has genuinely
- *  reached 100% — long enough for the shockwave/flare to play. This is NOT
- *  how long the finale itself runs; see the `settled`-driven logic below. */
+/** How long the finished world holds on screen once its bar has genuinely
+ *  reached 100% AND the die has put the last piece in place. */
 const FINALE_HOLD_MS = 1500;
+/** Longest wait for that last piece after the bar is full. Only reached when
+ *  the scene cannot report back, e.g. a tab that is not being drawn. */
+const WORLD_WAIT_MS = 10000;
 /** Hard safety cap on the whole finale, timed from the lobby→weave completion
  *  edge. Only matters if `progress` somehow never settles (a bug) — normal
- *  runs finish well inside this via FINALE_HOLD_MS after settling. */
+ *  runs settle well inside this and then follow the two limits above. */
 const FINALE_SAFETY_MS = 9000;
 
 type PauseInfo = { kind: StoryPauseKind; detail?: string; playerName?: string };
@@ -190,8 +192,8 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   const weave = useWeaveProgress(weaveActive, campaign?.dmPhase, campaign?.dmStatus, storyStarted);
 
   // When the opening finishes, hold the forged world on screen until its own
-  // bar has genuinely reached 100%, then linger a beat longer for the
-  // shockwave/flare, before handing over to the stage. This used to be timed
+  // bar has genuinely reached 100% and its landmark stands, then linger a
+  // beat longer to take it in, before handing over to the stage. This used to be timed
   // off a fixed wall-clock window — if the bar was still climbing (say 57%)
   // when that window ran out, the screen cut straight to the live stage with
   // the animation never finishing. It's now driven by the bar's own state:
@@ -203,6 +205,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   const inFinaleWindow = useRef(false);
   const finaleDeadlineRef = useRef(0);
   const [finaleHoldUntil, setFinaleHoldUntil] = useState<number | null>(null);
+  const [worldBuilt, setWorldBuilt] = useState(false);
   const [, forceRender] = useState(0);
   const prevStoryStarted = useRef<boolean | null>(null);
   useEffect(() => {
@@ -220,11 +223,12 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
 
   const settled = inFinaleWindow.current && storyStarted && weave.progress >= 0.999;
   useEffect(() => {
-    if (!settled || finaleHoldUntil !== null) return;
-    setFinaleHoldUntil(Date.now() + FINALE_HOLD_MS);
-    const timer = setTimeout(() => forceRender((n) => n + 1), FINALE_HOLD_MS + 50);
+    if (!settled) return;
+    const hold = worldBuilt ? FINALE_HOLD_MS : WORLD_WAIT_MS;
+    setFinaleHoldUntil(Date.now() + hold);
+    const timer = setTimeout(() => forceRender((n) => n + 1), hold + 50);
     return () => clearTimeout(timer);
-  }, [settled, finaleHoldUntil]);
+  }, [settled, worldBuilt]);
 
   // The mid-game intermission (join / reconnect / departure). Once shown it
   // lingers until the integration's beats actually land (or a grace timeout),
@@ -287,6 +291,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
           complete={inFinale}
           joinCode={campaign.joinCode}
           theme={activeMusicTheme}
+          onBuilt={() => setWorldBuilt(true)}
         />
         <MusicWidget />
       </>

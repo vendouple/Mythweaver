@@ -30,9 +30,8 @@ import { isSideNotification } from "@/lib/campaign/notifications";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { expandPlaybackEvent } from "@/lib/campaign/beats";
 import StageAtmosphere, { AtmosphereHandle } from "@/components/three/StageAtmosphere";
-import DiceTheater, { DiceRollData } from "@/components/three/DiceTheater";
+import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
 import CosmosCanvas from "@/components/three/CosmosCanvas";
-import WorldForge from "@/components/three/WorldForge";
 import FateScene from "@/components/three/FateScene";
 import OutroTheater from "@/components/three/OutroTheater";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
@@ -229,6 +228,7 @@ export default function HostStage({
   const [shownChars, setShownChars] = useState(0);
   const [holdMs, setHoldMs] = useState(0);
   const [activeDice, setActiveDice] = useState<DiceRollData | null>(null);
+  useEffect(preloadDice, []);
   const [tomeOpen, setTomeOpen] = useState(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pump, setPump] = useState(0);
@@ -1174,6 +1174,7 @@ export default function HostStage({
           players={campaign.players}
           campaignTitle={campaign.title}
           theme={visual.key}
+          seed={campaign.joinCode}
           onExit={debugOutro ? undefined : onExit}
         />
       ) : null}
@@ -1195,14 +1196,12 @@ export default function HostStage({
           {debugScene === "cosmos" ? (
             <CosmosCanvas accent={visual.accent} drama={0.85} theme={visual.key} />
           ) : debugScene === "forge-lobby" ? (
-            <FateScene mode="lobby" theme={visual.key} arrivals={campaign.players.length} />
-          ) : debugScene === "island" ? (
-            <WorldForge mode="lobby" drama={0.75} accent={visual.accent} theme={visual.key} />
+            <FateScene mode="lobby" theme={visual.key} seed={campaign.joinCode} arrivals={campaign.players.length} />
           ) : (
             <Weaving key={previewKey} title={campaign.title} progress={loomProgress} complete={loomProgress >= 1} theme={visual.key} />
           )}
           <button className="ghost-button debug-scene-close" onClick={stopPreview}>
-            ✕ Close {debugScene === "island" ? "island" : debugScene === "cosmos" ? "cosmos" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
+            ✕ Close {debugScene === "cosmos" ? "cosmos" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
           </button>
         </div>
       ) : null}

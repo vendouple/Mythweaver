@@ -11,7 +11,7 @@ import type { ThemeVisual } from "./themeVisuals";
  * themeEnvironments.ts.)
  */
 export function themeGutter(visual: ThemeVisual, t: number): number {
-  const flicker = visual.loom.motion.flicker;
+  const flicker = visual.flicker;
   if (!flicker) return 1;
   // Three incommensurate waves beat irregularly; only their coincident peaks
   // cross the threshold, so dips arrive like a draft catching the flame.

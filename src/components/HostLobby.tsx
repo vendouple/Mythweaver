@@ -49,7 +49,7 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
 
   return (
     <div className="lobby screen" data-music-theme={visual.key}>
-      <FateScene mode="lobby" theme={visual.key} arrivals={campaign.players.length} />
+      <FateScene mode="lobby" theme={visual.key} seed={campaign.joinCode} arrivals={campaign.players.length} />
       <div className="portal-veil" />
 
       <header className="lobby-mast">

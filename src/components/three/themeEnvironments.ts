@@ -594,9 +594,6 @@ const BUILDERS: Partial<Record<ThemeKey, Builder>> = {
   cozy: buildCozy
 };
 
-/** The themes that own an environment (everything but the neutral table). */
-export const ENVIRONMENT_THEMES = Object.keys(BUILDERS) as ThemeKey[];
-
 /**
  * Build the theme's environment into `scene`. Returns null for "none".
  * The caller owns the frame loop: call `update` once per frame with a
