@@ -1,9 +1,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { FACES, GENRES, genreOfFace } = require("../src/components/three/forge/genres.ts");
-const { TILE } = require("../src/components/three/forge/studio.ts");
 const { outskirts, survey } = require("../src/components/three/forge/terrain.ts");
-const { hashString } = require("../src/components/three/forge/util.ts");
+const { hashString, TILE } = require("../src/components/three/forge/util.ts");
 
 const THEMES = [...FACES, "none"];
 const seedOf = (theme, code) => hashString(theme + code);

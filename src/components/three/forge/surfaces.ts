@@ -5,14 +5,14 @@ import {
 } from "three/tsl";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { GROUND } from "./kit";
-import { seeded, TAU } from "./util";
+import { ROW, seeded, TAU, TILE } from "./util";
 
 /* TSL's generated types reject many valid mixed float/vector expressions, so nodes are left untyped. */
 type N = any;
 
 /** Tileable detail: r broad mottling, g fine grain, b cracks. Generated once, used by everything. */
 let detail: THREE.DataTexture | undefined;
-function detailTexture() {
+export function detailTexture() {
   if (detail) return detail;
   const size = 256, rand = seeded(77), data = new Uint8Array(size * size * 4);
   const lattice = (n: number) => {
@@ -49,9 +49,14 @@ function detailTexture() {
   return detail;
 }
 
-/** Everything the choreography can change, shared by every material. */
-export function createDials() {
+/**
+ * Everything the choreography can change, shared by every material. A
+ * `living` world also has weather; the others are built without it, so they
+ * do not pay for it.
+ */
+export function createDials(living = false) {
   return {
+    living,
     time: uniform(0),
     sky: uniform(new THREE.Color("#0b1734")),
     horizon: uniform(new THREE.Color("#51607f")),
@@ -83,6 +88,29 @@ export function createDials() {
     /** Gold worn into the edges of the tiles. */
     gilt: uniform(0),
     ripples: uniformArray(Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -99, 0))),
+
+    /* Weather, in a living world. */
+    /** How far things bend in the wind, and how much wind has gone by. */
+    wind: uniform(1),
+    blown: uniform(0),
+    /** Cloud across the sky, how dark it is, and how much sun it keeps off the land. */
+    cover: uniform(0),
+    murk: uniform(0),
+    shade: uniform(0),
+    /** Mist lying in the low ground. */
+    mist: uniform(0),
+    wet: uniform(0),
+    /** Snow or ash on everything that faces the sky. */
+    settled: uniform(0),
+    settledColor: uniform(new THREE.Color("#dbe6f5")),
+    aurora: uniform(0),
+    /** Brightness of a sun or moon with an edge to it. */
+    disc: uniform(0),
+    /** Lightning: how bright it is now, and where in the sky it struck. */
+    flash: uniform(0),
+    flashAt: uniform(new THREE.Vector3(0, 0.3, -1)),
+    /** Strength of all colour in the finished picture. */
+    vivid: uniform(1),
   };
 }
 export type Dials = ReturnType<typeof createDials>;
@@ -108,6 +136,26 @@ const waveAt = (d: Dials, at: N): N => Fn(() => {
 const wrap = (scale: number, where: N = positionGeometry): N => (triplanarTexture as N)(texture(detailTexture()), null, null, float(scale), where, normalLocal);
 
 const GOLD = vec3(1.0, 0.66, 0.27);
+export const LIGHTNING = vec3(0.62, 0.74, 1);
+
+/** Seconds of wind so far. Without weather it always blows the same. */
+const windOf = (d: Dials): N => (d.living ? d.blown : d.time);
+
+/** Shadows of clouds crossing the land. They keep off the sun and nothing else. */
+const underClouds = (d: Dials) => (shadow: N) => {
+  const at: N = positionWorld.xz.mul(0.052).add(vec2(d.blown.mul(-0.006), d.blown.mul(-0.0035)));
+  return shadow.mul(smoothstep(0.44, 0.6, texture(detailTexture(), at).r).mul(d.shade).oneMinus());
+};
+
+/** What rain, snow and ash make of a surface. `n` is its detail and `up` how far it faces the sky. */
+function weathered(d: Dials, m: THREE.MeshStandardNodeMaterial, n: N, up: N, water: N = float(0)) {
+  const dry: N = water.oneMinus(), soaked: N = d.wet.mul(dry);
+  const puddle: N = smoothstep(0.47, 0.36, n.r).mul(smoothstep(0.93, 0.99, up));
+  const lies: N = d.settled.mul(dry).mul(smoothstep(0.1, 0.55, up.mul(0.5).add(n.r).add(d.settled.mul(0.5)).sub(0.62)));
+  m.colorNode = mix((m.colorNode as N).mul(soaked.mul(puddle.mul(0.25).add(0.36)).oneMinus()), (d.settledColor as N).mul(n.g.mul(0.24).add(0.8)), lies);
+  m.roughnessNode = mix(mix(m.roughnessNode as N, mix(float(0.46), float(0.05), puddle), soaked.mul(0.9)), 0.92, lies);
+  (m as N).receivedShadowNode = underClouds(d);
+}
 
 /**
  * Dark polished stone with metal numerals and worn metal edges.
@@ -144,24 +192,39 @@ export function dieMaterial(d: Dials, map: THREE.Texture, look: { stone?: string
 }
 
 /** What a surface does beyond colour. Stored per vertex so all of a face's land is one draw. */
-const KIND = { plain: 0, water: 1, leaf: 2, lamp: 3, cloth: 4, float: 5 } as const;
+export const KIND = { plain: 0, water: 1, leaf: 2, lamp: 3, cloth: 4, float: 5 } as const;
+
+/** Which plot a point of standing land belongs to, written into the last number of its `root`. */
+export const plotCode = (x: number, z: number) => Math.round((x / TILE) * 2) + 6 + (Math.round(z / (TILE * ROW)) + 3) * 16;
 
 /**
  * All land and buildings. `root` is the point a piece grows from, with the
  * moment it appears in w, and `motion` spins a piece around its root.
  *
- * On the menu's die the pieces spring up where they stand. With `thrown`, the
+ * On the menu's die the pieces spring up where they stand. When `thrown`, the
  * ground wells up from the blow at `userData.from` and every other piece flies
- * out of the die there, white-hot, tumbles into place and cools. With `cell`,
- * instances stand on the far tiles and spring up as life reaches them.
+ * out of the die there, white-hot, tumbles into place and cools. Land that
+ * `stands` was finished long ago and only the wind moves it. With `cell`,
+ * instances stand on the far tiles and spring up as life reaches them. Land
+ * that is `fixed` has no wheels or sails to turn, and no `motion`.
  */
-export function landMaterial(d: Dials, thrown = false, cell?: N) {
+export function landMaterial(d: Dials, how: "springs" | "thrown" | "stands" = "springs", cell?: N, fixed = false) {
+  const thrown = how === "thrown", stands = how === "stands";
   const m = new THREE.MeshStandardNodeMaterial();
   const tint: N = attribute("tint", "vec3");
   const surf: N = attribute("surf", "vec4");
   const root: N = attribute("root", "vec4");
-  const move: N = attribute("motion", "vec4");
-  const grow: N = cell ? smoothstep(0, 1.6, d.life.sub(cell.xy.length()).sub(cell.w)) : perObject("grow"), wither: N = varying(perObject("wither"));
+  const move: N = fixed ? vec4(0) : attribute("motion", "vec4");
+  const grow: N = cell ? smoothstep(0, 1.6, d.life.sub(cell.xy.length()).sub(cell.w)) : stands ? float(1) : perObject("grow");
+  const wither: N = stands ? float(0) : varying(perObject("wither"));
+  /** Leaves and cloth shiver, and bend further as a gust runs through them. */
+  const breeze = (height: N): N => {
+    const blown = windOf(d), shiver: N = sin(blown.mul(1.3).add(root.x.mul(19)).add(root.z.mul(27)).add(height.mul(9)));
+    const loose: N = is(KIND.leaf).mul(0.05).add(is(KIND.cloth).mul(0.09));
+    if (!d.living) return shiver.mul(loose);
+    const place: N = cell ? cell.xy : root.xz, gust: N = sin(place.x.mul(1.7).add(place.y.mul(0.9)).sub(blown.mul(1.1))).mul(0.5).add(0.5);
+    return shiver.mul(0.7).add(gust.mul(1.5)).mul(loose).mul(d.wind);
+  };
   const is = (kind: number): N => smoothstep(0.5, 0.4, surf.w.sub(kind).abs());
 
   /** How hot a piece still is from being made. */
@@ -191,8 +254,7 @@ export function landMaterial(d: Dials, thrown = false, cell?: N) {
       const wheel = about(move.xyz, d.time.mul(move.w));
       p.assign(mix(p, wheel(p), spinning));
       facing.assign(mix(facing, wheel(facing), spinning));
-      const breeze: N = sin(d.time.mul(1.3).add(root.x.mul(19)).add(root.z.mul(27)).add(p.y.mul(9)));
-      p.x.addAssign(breeze.mul(is(KIND.leaf).mul(0.05).add(is(KIND.cloth).mul(0.09))).mul(p.y.add(0.02).max(0)));
+      p.x.addAssign(breeze(p.y).mul(p.y.add(0.02).max(0)));
       // Thrown pieces turn over in the air, grow as they come and squash a little as they land.
       const salt: N = fract(sin(root.x.mul(127.1).add(root.z.mul(311.7)).add(root.y.mul(74.7))).mul(43758.5));
       const left: N = fly.oneMinus();
@@ -218,21 +280,22 @@ export function landMaterial(d: Dials, thrown = false, cell?: N) {
       return out;
     })();
   } else m.positionNode = Fn(() => {
-    const g: N = grow.mul(1.02).sub(root.w.mul(0.62)).div(0.38).clamp(0, 1).toVar();
+    const g: N = stands ? float(1) : grow.mul(1.02).sub(root.w.mul(0.62)).div(0.38).clamp(0, 1).toVar();
     // Springs up slightly past full size, then settles.
     const back: N = g.sub(1).toVar();
     const size: N = float(1).add(back.mul(back).mul(back).mul(2.3)).add(back.mul(back).mul(1.3));
     const p: N = positionGeometry.sub(root.xyz).toVar();
-    const angle: N = d.time.mul(move.w);
-    const c: N = cos(angle), s: N = sin(angle);
-    const axis: N = move.xyz;
-    const turn = (v: N) => v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(dot(axis, v)).mul(c.oneMinus()));
-    p.assign(mix(p, turn(p), move.w.abs().greaterThan(0.0001).select(float(1), float(0))));
-    (normalLocal as N).assign(mix(normalLocal, turn(normalLocal), move.w.abs().greaterThan(0.0001).select(float(1), float(0))));
-    const breeze: N = sin(d.time.mul(1.3).add(root.x.mul(19)).add(root.z.mul(27)).add(p.y.mul(9)));
-    const swing: N = is(KIND.leaf).mul(0.05).add(is(KIND.cloth).mul(0.09));
-    p.x.addAssign(breeze.mul(swing).mul(p.y.max(0)));
-    p.mulAssign(size.max(0));
+    if (!fixed) {
+      const angle: N = d.time.mul(move.w);
+      const c: N = cos(angle), s: N = sin(angle);
+      const axis: N = move.xyz;
+      const turn = (v: N) => v.mul(c).add(cross(axis, v).mul(s)).add(axis.mul(dot(axis, v)).mul(c.oneMinus()));
+      const turning: N = move.w.abs().greaterThan(0.0001).select(float(1), float(0));
+      p.assign(mix(p, turn(p), turning));
+      (normalLocal as N).assign(mix(normalLocal, turn(normalLocal), turning));
+    }
+    p.x.addAssign(breeze(p.y).mul(p.y.max(0)));
+    if (!stands) p.mulAssign(size.max(0));
     p.y.addAssign(is(KIND.float).mul(sin(d.time.mul(0.8).add(root.x.mul(8)))).mul(0.012).mul(g));
     if (cell) {
       // Every stand is turned and sized differently.
@@ -241,7 +304,10 @@ export function landMaterial(d: Dials, thrown = false, cell?: N) {
       (normalLocal as N).assign(yaw(normalLocal as N));
       return yaw(a).add(vec3(cell.x, cell.z, cell.y));
     }
-    return p.add(root.xyz);
+    if (!stands) return p.add(root.xyz);
+    // A wave through the table lifts each plot as one piece.
+    const row: N = root.w.div(16).floor(), spot: N = vec2(root.w.sub(row.mul(16)).sub(6).mul(TILE / 2), row.sub(3).mul(TILE * ROW));
+    return p.add(root.xyz).add(vec3(0, waveAt(d, spot).x, 0));
   })();
 
   const n: N = wrap(2.6);
@@ -266,6 +332,7 @@ export function landMaterial(d: Dials, thrown = false, cell?: N) {
     .add(d.heatColor.mul(embers).mul(1.5))
     .add(fresh.mul(hot.pow(1.6)));
   m.normalNode = (bumpMap as N)(mix(n.r.mul(0.010).add(n.g.mul(0.005)), swell.mul(0.012), water).mul(surf.y.mul(0.8).oneMinus()));
+  if (d.living) weathered(d, m, n, normalWorld.y, water);
   return m;
 }
 
@@ -346,6 +413,7 @@ export function hexField(d: Dials, size: number, rings: number, flat: number) {
   m.emissiveNode = d.accent.mul(lit.mul(seam).mul(1.5).add(sweep.mul(seam.mul(1.6).add(0.12))).add(inlay.mul(lit.mul(1.6).add(d.gilt.mul(0.25)))))
     .add(d.heatColor.mul(deep.mul(1.7).add(gap.mul(drop).mul(0.8)).mul(d.heat)));
   m.normalNode = (bumpMap as N)(n.r.mul(0.02).add(n.g.mul(0.012)));
+  if (d.living) weathered(d, m, n, normalWorld.y);
   mesh.material = m;
   return mesh;
 }
@@ -360,6 +428,7 @@ export function openSea(d: Dials, inner: number) {
   m.opacityNode = smoothstep(d.life, d.life.sub(1.6), far.add(swell));
   m.roughnessNode = float(0.12);
   m.normalNode = (bumpMap as N)(swell.mul(0.03));
+  if (d.living) (m as N).receivedShadowNode = underClouds(d);
   const mesh = new THREE.Mesh(new THREE.RingGeometry(inner, 24, 6, 1, Math.PI / 6).rotateX(-Math.PI / 2), m);
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
@@ -371,7 +440,7 @@ export function standOn(d: Dials, table: THREE.Object3D, geometry: THREE.BufferG
   const cells = table.userData.cells as Float32Array, kept: number[] = [];
   for (let i = 0; i < cells.length; i += 4) if (pick(cells[i], cells[i + 1], cells[i + 2], cells[i + 3])) kept.push(...cells.subarray(i, i + 4));
   const count = kept.length / 4, cell: N = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(kept), 4) as N, "vec4");
-  const mesh = new THREE.InstancedMesh(geometry, landMaterial(d, false, cell), count), identity = new THREE.Matrix4();
+  const mesh = new THREE.InstancedMesh(geometry, landMaterial(d, "springs", cell), count), identity = new THREE.Matrix4();
   for (let i = 0; i < count; i++) mesh.setMatrixAt(i, identity);
   mesh.frustumCulled = false;
   mesh.castShadow = mesh.receiveShadow = false;
@@ -380,19 +449,38 @@ export function standOn(d: Dials, table: THREE.Object3D, geometry: THREE.BufferG
 
 /** Sky with real depth: haze at the horizon, drifting cloud, stars and the sun's glow. */
 export function skyNode(d: Dials, direction: N) {
-  const up: N = direction.y;
+  const up: N = direction.y, { living } = d, drift: N = living ? d.blown.mul(5) : d.time;
   const flat: N = direction.xz.div(up.abs().add(0.22));
-  const cloud: N = texture(detailTexture(), flat.mul(0.09).add(vec2(d.time.mul(0.0009), 0))).r.mul(0.65)
-    .add(texture(detailTexture(), flat.mul(0.26).sub(vec2(0, d.time.mul(0.0016)))).r.mul(0.35));
-  const bank: N = smoothstep(0.42, 0.68, cloud).mul(smoothstep(0.0, 0.22, up)).mul(smoothstep(1.05, 0.35, up));
+  const cloud: N = texture(detailTexture(), flat.mul(0.09).add(vec2(drift.mul(0.0009), 0))).r.mul(0.65)
+    .add(texture(detailTexture(), flat.mul(0.26).sub(vec2(0, drift.mul(0.0016)))).r.mul(0.35));
+  // Weather closes the gaps between clouds and brings them down to the horizon.
+  const thin: N = living ? mix(float(0.42), float(0.16), d.cover) : 0.42, thick: N = living ? mix(float(0.68), float(0.5), d.cover) : 0.68;
+  const bank: N = smoothstep(thin, thick, cloud).mul(smoothstep(0.0, living ? 0.09 : 0.22, up)).mul(smoothstep(1.05, 0.35, up));
   const base: N = mix(d.horizon, d.sky, smoothstep(-0.01, 0.34, up.mul(d.loft)).pow(0.7));
   const sun: N = dot(direction, d.sunDir.normalize()).max(0);
   const speck: N = texture(detailTexture(), flat.mul(1.7)).g.mul(texture(detailTexture(), flat.mul(2.9).add(0.37)).g);
-  const star: N = smoothstep(0.52, 0.62, speck).mul(smoothstep(0.1, 0.5, up)).mul(bank.oneMinus()).mul(d.stars);
-  return base
-    .add(mix(d.sky, d.horizon, 0.6).mul(bank).mul(0.5))
-    .add(d.sunColor.mul(sun.pow(5).mul(0.16).add(sun.pow(60).mul(0.5))).mul(bank.mul(0.5).oneMinus()))
-    .add(star.mul(vec3(0.85, 0.92, 1)));
+  const star: N = smoothstep(0.52, 0.62, speck).mul(smoothstep(living ? 0.02 : 0.1, living ? 0.2 : 0.5, up)).mul(bank.oneMinus()).mul(d.stars);
+  const glow: N = d.sunColor.mul(sun.pow(5).mul(0.16).add(sun.pow(60).mul(0.5))).mul(bank.mul(0.5).oneMinus());
+  const heavens: N = star.mul(vec3(0.85, 0.92, 1));
+  const lit: N = mix(d.sky, d.horizon, 0.6).mul(bank).mul(0.5);
+  if (!living) return base.add(lit).add(glow).add(heavens);
+  const disc: N = smoothstep(0.99895, 0.99925, sun).mul(d.disc).mul(bank.mul(0.85).oneMinus());
+  // Lightning lights the clouds from inside, most of all where it struck.
+  const struck: N = LIGHTNING.mul(d.flash).mul(dot(direction, d.flashAt).max(0).pow(7).mul(cloud.mul(2.6)).add(0.12));
+  return base.mul(bank.mul(d.murk).mul(0.78).oneMinus()).add(lit.mul(d.murk.mul(0.9).oneMinus()))
+    .add(glow).add(d.sunColor.mul(disc.mul(2.6))).add(heavens).add(auroraNode(d, direction)).add(struck);
+}
+
+/** Two curtains of light hanging over the horizon, their hems folding slowly. */
+function auroraNode(d: Dials, direction: N): N {
+  const up: N = direction.y, side: N = direction.x.div(direction.z.abs().add(0.3)), read = (x: N, y: number): N => texture(detailTexture(), vec2(x, y)).r;
+  const curtain = (n: number, hem: number, speed: number): N => {
+    const fold: N = read(side.mul(0.3).add(d.time.mul(speed)), n), low: N = fold.mul(0.3).add(hem), above: N = up.sub(low);
+    const streaks: N = read(side.mul(2.6).add(fold.mul(0.6)).add(d.time.mul(speed * 3)), n + 0.4).mul(0.9).add(0.25);
+    const colour: N = mix(vec3(0.12, 0.95, 0.62), vec3(0.42, 0.24, 0.95), smoothstep(0.02, 0.24, above));
+    return colour.mul(smoothstep(-0.012, 0.02, above)).mul(above.max(0).mul(-7.5).exp()).mul(streaks).mul(smoothstep(0.3, 0.55, fold.add(streaks.mul(0.2))));
+  };
+  return curtain(0.13, -0.06, 0.0011).add(curtain(0.57, 0.03, -0.0008).mul(0.75)).mul(d.aurora);
 }
 
 /** Distance haze with extra mist lying on the ground. */
@@ -402,7 +490,14 @@ export function hazeFactor(d: Dials) {
   const k: N = away.sub(6).max(0).mul(d.haze).mul(low);
   // The table has an edge; the haze closes over it before it can be seen.
   const edge: N = smoothstep(11, 21, positionWorld.xz.length());
-  return max(k.mul(k).negate().exp().oneMinus(), edge);
+  const haze: N = max(k.mul(k).negate().exp().oneMinus(), edge);
+  if (!d.living) return haze;
+  // Mist creeps through the low ground in drifts and leaves hilltops and towers standing clear.
+  const at: N = positionWorld.xz, billow: N = texture(detailTexture(), at.mul(0.1).add(vec2(d.blown.mul(-0.007), d.blown.mul(0.002)))).r.mul(0.6)
+    .add(texture(detailTexture(), at.mul(0.31).add(vec2(d.blown.mul(-0.013), d.blown.mul(-0.004)))).r.mul(0.4));
+  const bank: N = smoothstep(0.36, 0.68, billow), height: N = positionWorld.y.max(0).div(bank.mul(0.3).add(0.06).mul(d.mist.add(0.35)));
+  const lies: N = height.negate().exp().mul(bank.mul(0.78).add(0.2)).mul(smoothstep(1, 7.5, away).mul(0.55).add(0.4)).mul(d.mist.min(1));
+  return haze.oneMinus().mul(lies.oneMinus()).oneMinus();
 }
 
 /** Sparks, embers and dust. Each particle is written once and flies on the GPU. */

@@ -51,7 +51,7 @@ export async function createMenu(mount: HTMLElement, reduced: boolean, signal: A
     if (lands.length % 3 === 0) await yieldFrame();
     if (signal.aborted) return void studio.dispose();
   }
-  const clouds = studio.makeClouds(cloudBanks(8, chance, () => 1.5 + chance() * 0.22, (i) => (i % 3 === 2 ? -0.95 - chance() * 0.2 : 0.72 + chance() * 0.42)));
+  const { drift: clouds } = studio.makeClouds(cloudBanks(8, chance, () => 1.5 + chance() * 0.22, (i) => (i % 3 === 2 ? -0.95 - chance() * 0.2 : 0.72 + chance() * 0.42)));
 
   /* Light: one clear night, always the same ------------------------------------------- */
   key.position.set(-0.62, 0.78, 0.5).normalize().multiplyScalar(9).add(Y);

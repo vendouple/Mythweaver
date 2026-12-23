@@ -1,4 +1,6 @@
 export const TAU = Math.PI * 2;
+/** Width of a table tile, side to side, and how far apart rows of them lie. A plot of land is exactly one tile. */
+export const TILE = 0.92, ROW = Math.sin(Math.PI / 3);
 
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;

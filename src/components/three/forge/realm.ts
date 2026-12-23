@@ -3,11 +3,11 @@ import type { ThemeKey } from "../themeVisuals";
 import { dieGeometry, faceOfValue, gridFor, numeralTexture } from "./dieBody";
 import { airOf } from "./genres";
 import { solid } from "./solids";
-import { cloudBanks, openStudio, setAir, TILE, X, Y, yieldFrame, Z, type FateFrame, type Mode, type Stage } from "./studio";
+import { cloudBanks, openStudio, setAir, X, Y, yieldFrame, Z, type FateFrame, type Mode, type Stage } from "./studio";
 import { dieMaterial, landMaterial, openSea, standOn } from "./surfaces";
 import { outskirts, survey, type Plot } from "./terrain";
 import { toss, type Pose } from "./throw";
-import { approach, clamp01, hashString, mix, seeded, smooth, TAU } from "./util";
+import { approach, clamp01, hashString, mix, ROW, seeded, smooth, TAU, TILE } from "./util";
 
 /** Radius of the die that does the building: a giant beside the houses it makes. */
 const DIE = 0.46;
@@ -59,11 +59,11 @@ export async function createRealm(mount: HTMLElement, theme: ThemeKey, mode: Exc
   const rest = body.inradius * DIE;
 
   /* The country ------------------------------------------------------------------------------- */
-  const ground = keep(landMaterial(d, true));
+  const ground = keep(landMaterial(d, "thrown"));
   const tiles: Tile[] = [];
   const plots = lobby
     ? SEATS.map(([side, row]) => country.plots.reduce((a, b) => {
-      const off = (p: Plot) => Math.hypot(p.x - side * TILE, p.z - row * TILE * Math.sin(Math.PI / 3));
+      const off = (p: Plot) => Math.hypot(p.x - side * TILE, p.z - row * TILE * ROW);
       return off(b) < off(a) ? b : a;
     }))
     : country.plots;
@@ -136,7 +136,7 @@ export async function createRealm(mount: HTMLElement, theme: ThemeKey, mode: Exc
       pawns.push(pawn);
     }
   }
-  const clouds = studio.makeClouds(cloudBanks(lobby ? 0 : 11, chance, (i) => 2.6 + (i % 3) * 0.8, (i) => 1.35 + (i % 4) * 0.2 + chance() * 0.2, 2));
+  const { drift: clouds } = studio.makeClouds(cloudBanks(lobby ? 0 : 11, chance, (i) => 2.6 + (i % 3) * 0.8, (i) => 1.35 + (i % 4) * 0.2 + chance() * 0.2, 2));
 
   /* The die's work -------------------------------------------------------------------------------- */
   const visits: Visit[] = [];

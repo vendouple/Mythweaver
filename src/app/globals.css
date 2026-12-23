@@ -131,6 +131,13 @@ body {
   display: block;
 }
 .atmosphere-canvas { z-index: 2; }
+.stage-worlds, .stage-world { position: absolute; inset: 0; pointer-events: none; }
+.stage-worlds { z-index: 2; }
+.stage-world { opacity: 0; transition: opacity 1.2s ease; }
+.stage-world[data-shown] { opacity: 1; }
+/* Lasts as long as LEAVE in StageWorld.tsx. */
+.stage-world[data-leaving] { opacity: 0; transition: opacity 1.8s ease; }
+.stage-world canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
 .portal-veil {
   position: absolute;
