@@ -2,6 +2,7 @@
 
 import { loadSfxManifest } from "@/lib/client/audio";
 import { acousticProfile, impulse } from "@/lib/client/ambience";
+import { SFX_ENDS, SFX_LEVELS } from "@/lib/client/sfxLevels";
 import type { AmbienceAcoustic, SfxCue } from "@/lib/campaign/types";
 
 /**
@@ -158,6 +159,20 @@ let room: { input: AudioNode; close(): void } | null = null, roomKey = "";
 let places: AmbienceAcoustic[] = [];
 export function sfxSetSpace(acoustics: AmbienceAcoustic[]) { places = acoustics; }
 
+let guard: DynamicsCompressorNode | null = null;
+/** Several loud sounds at once are pressed together here instead of crackling. */
+function outOf(context: AudioContext): AudioNode {
+  if (guard) return guard;
+  guard = context.createDynamicsCompressor();
+  guard.threshold.value = -6;
+  guard.knee.value = 4;
+  guard.ratio.value = 16;
+  guard.attack.value = 0.002;
+  guard.release.value = 0.15;
+  guard.connect(context.destination);
+  return guard;
+}
+
 function roomOf(context: AudioContext): AudioNode {
   const key = places.join();
   if (room && roomKey === key) return room.input;
@@ -171,8 +186,8 @@ function roomOf(context: AudioContext): AudioNode {
   // Even under the open sky a loud sound comes back a little.
   wet.gain.value = Math.max(0.08, profile.reverb * 1.3);
   echo.buffer = impulse(context, Math.max(1.1, profile.duration), profile.decay);
-  filter.connect(dry).connect(context.destination);
-  filter.connect(echo).connect(wet).connect(context.destination);
+  filter.connect(dry).connect(outOf(context));
+  filter.connect(echo).connect(wet).connect(outOf(context));
   roomKey = key;
   room = { input: filter, close() { for (const node of [filter, dry, wet, echo]) node.disconnect(); } };
   return filter;
@@ -320,11 +335,14 @@ export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal, place?:
     const fileUrl = fileMap?.[name];
     if (fileUrl) {
       const el = new Audio(fileUrl);
-      el.volume = Math.max(0, Math.min(1, 0.55 * volume * sfxVolume));
+      const [louder, skip] = SFX_LEVELS[name] ?? [0, 0], level = 10 ** (louder / 20), full = 0.55 * Math.max(0, volume) * sfxVolume;
+      el.volume = Math.min(1, full * level);
+      if (skip) el.currentTime = skip;
       playingFiles.add(el);
       const stop = () => { el.pause(); release(); };
-      let side: StereoPannerNode | undefined;
+      let side: StereoPannerNode | undefined, fading: ReturnType<typeof setTimeout> | undefined;
       const release = () => {
+        clearTimeout(fading);
         side?.disconnect();
         signal?.removeEventListener("abort", stop);
         playingFiles.delete(el);
@@ -337,12 +355,22 @@ export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal, place?:
       if (place && context?.state === "running") {
         side = context.createStereoPanner();
         side.pan.value = Math.max(-0.8, Math.min(0.8, (place.x - 0.5) * 1.7));
-        context.createMediaElementSource(el).connect(side).connect(roomOf(context));
+        // An element cannot play louder than its file, so here the level is set after it.
+        const gain = context.createGain();
+        gain.gain.value = level;
+        el.volume = Math.min(1, full);
+        context.createMediaElementSource(el).connect(gain).connect(side).connect(roomOf(context));
         // Let the echo ring out before the sound is let go.
         const last = side;
         side = undefined;
         el.addEventListener("ended", () => setTimeout(() => last.disconnect(), 200), { once: true });
       }
+      const fade = () => {
+        if (el.volume < 0.02) return stop();
+        el.volume *= 0.82;
+        fading = setTimeout(fade, 50);
+      };
+      if (SFX_ENDS[name]) fading = setTimeout(fade, SFX_ENDS[name] * 1000);
       el.play().catch(release);
       return;
     }

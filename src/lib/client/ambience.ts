@@ -1,5 +1,6 @@
 "use client";
 
+import { AMBIENCE_LEVELS } from "@/lib/client/sfxLevels";
 import { loadAmbienceManifest } from "@/lib/client/audio";
 import type { AmbienceAcoustic, AmbienceSound } from "@/lib/campaign/types";
 
@@ -106,6 +107,9 @@ function targetVolume(layerCount = Math.max(active.size, 1)) {
   return BASE_VOLUME * userVolume * hushed / Math.sqrt(layerCount);
 }
 
+/** An effect's own weather is over in seconds, so it may stand out from the surroundings and the music. */
+const accentVolume = (strength: number) => Math.min(1, targetVolume() * 1.8 * strength);
+
 function fade(element: HTMLAudioElement, from: number, to: number, onDone?: () => void) {
   clearInterval(fades.get(element));
   const started = performance.now();
@@ -149,6 +153,14 @@ export function impulse(contextValue: AudioContext, duration: number, decay: num
   return buffer;
 }
 
+/** Long recordings open with a slow fade, so they start somewhere after it. It also sounds less the same each time. */
+function skipOpening(element: HTMLAudioElement) {
+  element.onloadedmetadata = () => {
+    element.onloadedmetadata = null;
+    if (element.duration > 300) element.currentTime = 40 + Math.random() * 80;
+  };
+}
+
 function routeLayer(element: HTMLAudioElement, acoustics: AmbienceAcoustic[]): ActiveLayer {
   try {
     const contextValue = audioContext();
@@ -163,7 +175,10 @@ function routeLayer(element: HTMLAudioElement, acoustics: AmbienceAcoustic[]): A
     dry.gain.value = 1 - profile.reverb * 0.35;
     wet.gain.value = profile.reverb;
     convolver.buffer = impulse(contextValue, profile.duration, profile.decay);
-    source.connect(filter);
+    // An element cannot play louder than its file, so quiet recordings are lifted here.
+    const lift = contextValue.createGain(), file = decodeURIComponent(element.src.split("/").pop() || "").replace(/\.\w+$/, "").toLowerCase();
+    lift.gain.value = 10 ** ((AMBIENCE_LEVELS[file] ?? 0) / 20);
+    source.connect(lift).connect(filter);
     filter.connect(dry).connect(contextValue.destination);
     filter.connect(convolver).connect(wet).connect(contextValue.destination);
     return { element, filter, dry, wet, convolver };
@@ -235,6 +250,7 @@ async function applyScene(text: string, options: AmbienceOptions) {
     element.loop = true;
     element.preload = "auto";
     element.volume = 0;
+    skipOpening(element);
     active.set(category, routeLayer(element, acoustics));
     element.play().then(() => {
       if (active.get(category)?.element === element) fade(element, element.volume, targetVolume());
@@ -286,11 +302,12 @@ export async function ambienceAccent(sound: AmbienceSound, holdMs = 6000, streng
       element, strength: Math.max(0.2, Math.min(1, strength))
     };
     accents.set(sound, accent);
-    // A touch under the standing beds: an accent should color the moment, not
-    // take over the room.
+    skipOpening(element);
+    routeLayer(element, state.acoustics);
+    if (context?.state === "suspended") context.resume().catch(() => undefined);
     await element.play().catch(() => undefined);
     if (accents.get(sound) !== accent) return;
-    const peak = targetVolume(Math.max(active.size, 1) + 1) * 0.8 * accent.strength;
+    const peak = accentVolume(accent.strength);
     fade(element, 0, peak);
     accent.timer = setTimeout(() => {
       accents.delete(sound);
@@ -329,7 +346,7 @@ export function ambienceSetVolume(next: number) {
   for (const accent of accents.values()) {
     clearInterval(fades.get(accent.element));
     fades.delete(accent.element);
-    accent.element.volume = targetVolume(Math.max(active.size, 1) + 1) * 0.8 * accent.strength;
+    accent.element.volume = accentVolume(accent.strength);
   }
   for (const element of retiring) {
     clearInterval(fades.get(element));

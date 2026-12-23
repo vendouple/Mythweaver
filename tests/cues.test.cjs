@@ -100,3 +100,10 @@ test("depth is spread to the whole range and edges stay near", () => {
   const spread = spreadNear(Uint8Array.from([0, 0, 200, 0, 0]), 5, 1);
   assert.ok(spread[1] > 0 && spread[3] > 0);
 });
+
+test("sound levels belong to real sounds and stay within reason", () => {
+  const { SFX_LEVELS, SFX_ENDS, AMBIENCE_LEVELS } = require("../src/lib/client/sfxLevels.ts"), { SFX_CUES, AMBIENCE_SOUNDS } = require("../src/lib/campaign/stageCatalog.ts");
+  for (const name of Object.keys(AMBIENCE_LEVELS)) assert.ok(AMBIENCE_SOUNDS.includes(name), name);
+  for (const [name, [louder, skip]] of Object.entries(SFX_LEVELS)) assert.ok(SFX_CUES.includes(name) && Math.abs(louder) <= 14 && skip >= 0 && skip < 3, name);
+  for (const name of Object.keys(SFX_ENDS)) assert.ok(SFX_CUES.includes(name), name);
+});
