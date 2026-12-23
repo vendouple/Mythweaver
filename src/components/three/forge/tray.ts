@@ -40,7 +40,7 @@ const GOLD = new THREE.Color("#ffcf6a"), BLOOD = new THREE.Color("#ff3a22");
 export async function createTray(mount: HTMLElement, o: TrayOptions, signal: AbortSignal): Promise<Tray | undefined> {
   const forceWebGL = new URLSearchParams(location.search).get("webgl") === "1";
   const count = o.dice.length;
-  const arena = [2.1, 2.3, 2.5, 2.6, 2.7][count - 1] ?? 2.7;
+  const arena = [2.1, 2.3, 2.6, 2.9, 3.3][count - 1] ?? 3.3;
   // The throw is worked out while the graphics start.
   const throwing = toss({ sides: o.sides, values: o.dice.map((die) => die.value), arena });
   throwing.catch(() => undefined);

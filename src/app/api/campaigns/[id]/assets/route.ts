@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFile } from "fs/promises";
 import path from "path";
+import { depthOf } from "@/lib/server/depth";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,17 @@ export async function GET(request: Request, { params }: { params: { id: string }
 
     if (!fullPath.startsWith(campaignDir)) {
       return NextResponse.json({ error: "Unsafe path" }, { status: 400 });
+    }
+
+    // How near or far things in a scene picture are. Without it the picture is shown flat, so "not here" is a fine answer.
+    if (url.searchParams.get("depth") === "1") {
+      if (!cleanPath.startsWith("backgrounds/")) return NextResponse.json({ error: "Only scene pictures have depth" }, { status: 400 });
+      const depth = await depthOf(fullPath).catch((error) => {
+        console.warn("[Depth]", error instanceof Error ? error.message : error);
+        return undefined;
+      });
+      if (!depth) return new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      return new NextResponse(new Uint8Array(depth), { headers: { "Content-Type": "image/webp", "Cache-Control": "public, max-age=31536000, immutable" } });
     }
 
     const content = await readFile(fullPath);

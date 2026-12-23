@@ -93,7 +93,7 @@ export const api = {
     ),
   join: (body: Record<string, unknown>) =>
     post<{ campaignId: string; player: Player; isPartyLeader: boolean }>("/api/join", body),
-  chat: (body: Record<string, unknown>) => post<{ campaign?: Campaign; error?: string }>("/api/chat", body),
+  chat: (body: Record<string, unknown>) => post<{ campaign?: Campaign; error?: string; blocked?: string }>("/api/chat", body),
   party: (body: Record<string, unknown>) => post<{ campaign?: Campaign; error?: string }>("/api/party", body),
   setMusicTheme: (campaignId: string, theme: string | null, hostToken: string) =>
     post<{ campaign?: Campaign }>("/api/party", { campaignId, action: "setMusicTheme", theme: theme || "", hostToken }),
@@ -196,7 +196,8 @@ export function useCampaignPoll(campaignId: string | null, host: boolean, player
       // instant either one clears instead of lagging the idle poll cadence.
       const busy = !!current?.dmStatus || !!current?.presenting?.active;
       const idle = current?.status === "active" && !busy;
-      timer = setTimeout(tick, busy ? 1600 : idle ? 4200 : 2800);
+      // A move should reach the TV about as fast as people look up from their phones.
+      timer = setTimeout(tick, busy ? 1600 : idle ? (host ? 1300 : 2600) : 2800);
     };
 
     tick();

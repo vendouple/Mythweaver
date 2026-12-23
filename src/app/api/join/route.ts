@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCampaign, getCampaignLock, getFocusedLocation, listCampaigns, saveCampaign, logCampaignDebug, safePushDisplayEvent } from "@/lib/campaign/store";
+import { MAX_HEROES } from "@/lib/campaign/turns";
 import { createId } from "@/lib/utils/ids";
+import { equip, fullRules } from "@/lib/rules/sheet";
 import { runDungeonMaster, runProfileGeneration, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError } from "@/lib/aqua/chat";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +14,7 @@ export async function POST(request: Request) {
   const characterName = String(body.characterName || "").trim();
   const background = String(body.background || "").trim();
   const personality = String(body.personality || "").trim();
+  const className = String(body.className || "").trim(), ancestry = String(body.ancestry || "").trim();
   const rejoinPlayerId = String(body.rejoinPlayerId || "").trim();
 
   serverLog("API join", `Player '${name}' requesting to join campaign code/id '${code}' | Character: '${characterName}'`);
@@ -64,6 +67,11 @@ export async function POST(request: Request) {
       ? campaign.players.find((item) => item.id === rejoinPlayerId)
       : campaign.players.find((item) => item.name.toLowerCase() === name.toLowerCase());
     const isNewPlayer = !player;
+    // Only new heroes are limited. Coming back always works, and larger old tables keep everyone.
+    if (isNewPlayer && campaign.players.length >= MAX_HEROES) {
+      serverLog("API join", `Join rejected: ${campaign.players.length} heroes already at '${campaign.title}'.`);
+      return NextResponse.json({ error: `This table is full: ${MAX_HEROES} heroes is the most it can seat. If you were already playing, join with the same name to take your seat back.` }, { status: 409 });
+    }
     let previousAwaySince: number | undefined;
     if (!player) {
       player = { 
@@ -85,6 +93,8 @@ export async function POST(request: Request) {
         // register as a phantom "occupied" scene for the split-party scheduler.
         locationId: getFocusedLocation(campaign).id
       };
+      // Full D&D: the sheet, class gear and health come from the rules, not from the storyteller.
+      if (fullRules(campaign)) equip(player, { className, ancestry });
       campaign.players.push(player);
     } else {
       if (characterName) player.characterName = characterName;

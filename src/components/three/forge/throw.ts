@@ -59,6 +59,18 @@ const UP = new Vector3(0, 1, 0);
 /** Speed gravity takes away in one step. */
 const FALL = new Vector3(0, TABLE.gravity / HZ, 0);
 
+/** How far out a point is, measured towards the nearest of the six walls. */
+export const reach = (p: { x: number; z: number }) =>
+  Math.max(...[0, 1, 2, 3, 4, 5].map((i) => p.x * Math.cos((i * TAU) / 6) + p.z * Math.sin((i * TAU) / 6)));
+
+/** A handful is released in two layers, so no die starts inside a wall or another die. */
+function crowded(i: number, count: number, arena: number, rand: () => number) {
+  const layer = i % 2, inLayer = Math.ceil((count - layer) / 2), row = (i - layer) / 2 - (inLayer - 1) / 2;
+  const p = new Vector3(-arena, 2.6 + layer * 2.3 + rand() * 0.2, row * 2.15);
+  while (reach(p) > arena - 1.08 && p.x < arena) p.x += 0.05;
+  return p;
+}
+
 type Take = { tracks: Pose[][]; hits: Hit[]; flat: boolean; score: number };
 
 function simulate(R: Rapier, body: Solid, launch: Launch, rand: () => number): Take {
@@ -88,6 +100,7 @@ function simulate(R: Rapier, body: Solid, launch: Launch, rand: () => number): T
       const lane = i - (count - 1) / 2;
       const start = launch.from
         ? launch.from.p
+        : count > 2 ? crowded(i, count, arena, rand)
         : new Vector3(-arena * 0.72 - (i % 2) * 0.6, 2.7 + rand() * 0.7 + (i % 2) * 0.9, lane * Math.min(2.25, (arena * 1.5) / count) + 0.2);
       const turn = launch.from ? launch.from.q : new Quaternion(rand() - 0.5, rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
       const v = speed * mix(0.88, 1.12, rand());
@@ -162,7 +175,7 @@ function simulate(R: Rapier, body: Solid, launch: Launch, rand: () => number): T
     tracks.forEach((track, i) => {
       const end = track[track.length - 1];
       const up = UP.clone().applyQuaternion(end.q.clone().invert());
-      if (slotAlong(body, up).dir.dot(up) < 0.997) flat = false;
+      if (slotAlong(body, up).dir.dot(up) < 0.997 || track.some(({ p }) => reach(p) > arena)) flat = false;
       // A long tumble, a late rock onto the final face, and a finish near the middle.
       const late = track[Math.max(0, track.length - 1 - Math.round(RATE * 0.32))].q.angleTo(end.q);
       score += Math.min(2.6, spun[i] / TAU) + Math.min(0.9, late) * 0.9 - Math.max(0, Math.hypot(end.p.x, end.p.z) - 1.2) * (launch.arena ? 0.2 : 0.35);

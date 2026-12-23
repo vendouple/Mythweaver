@@ -47,7 +47,7 @@ export function canPlayerActNow(campaign: Campaign, playerId: string): boolean {
   return true;
 }
 
-function deadline(): string {
+export function turnDeadline(): string {
   return new Date(Date.now() + TURN_TIMEOUT_MS).toISOString();
 }
 
@@ -58,7 +58,7 @@ export function startCombat(campaign: Campaign, loc: Location, order?: string[])
     campaign.players.some((p) => p.id === id && p.locationId === loc.id)
   );
   const ids = valid.length ? valid : present;
-  loc.turnState = { mode: "combat", order: ids, activeId: ids[0], round: 1, deadlineAt: deadline() };
+  loc.turnState = { mode: "combat", order: ids, activeId: ids[0], round: 1, deadlineAt: turnDeadline() };
   loc.pendingActions = {};
 }
 
@@ -80,6 +80,8 @@ export function endCombat(loc: Location) {
 export function advanceCombat(campaign: Campaign, loc: Location): string | undefined {
   const ts = loc.turnState;
   if (!ts || ts.mode !== "combat") return undefined;
+  // Whoever walked in since goes last among the heroes.
+  ts.order = [...(ts.order || []), ...eligiblePlayerIdsInLocation(campaign, loc.id).filter((id) => !ts.order?.includes(id))];
   // Presence in the location keeps a slot; eligibility only decides whose turn
   // it actually is right now.
   const order = (ts.order || []).filter((id) =>
@@ -116,32 +118,44 @@ export function advanceCombat(campaign: Campaign, loc: Location): string | undef
   }
 
   ts.activeId = next;
-  ts.deadlineAt = deadline();
+  ts.deadlineAt = turnDeadline();
   return ts.activeId;
 }
 
-/** Arm the exploration round timer when the first lock-in lands. */
-export function armExplorationDeadline(loc: Location) {
-  if (!loc.turnState) loc.turnState = { mode: "exploration" };
-  if (loc.turnState.mode !== "exploration") return;
-  if (!loc.turnState.deadlineAt) loc.turnState.deadlineAt = deadline();
-}
-
-/** True when this location's turn/round deadline has passed. */
-export function deadlinePassed(loc: Location): boolean {
-  const at = loc.turnState?.deadlineAt;
-  if (!at) return false;
-  return Date.now() > new Date(at).getTime();
-}
-
-/* ── Split-party location scheduler ──────────────────────────────────────
- * When the party is split, locations take turns like players do: exactly ONE
- * location is "active" (its group may act), everyone else waits. A location's
- * beat ends when its exploration round resolves, or — in combat — when a full
- * round (all players + the enemy phase) completes. Then the spotlight rotates
- * to the next occupied location. The small RP model never has to juggle two
- * scenes at once; the harness serializes them.
+/* ── Split-party scheduler ───────────────────────────────────────────────
+ * Every group sends its moves whenever it likes. The storyteller still writes
+ * one scene at a time, because the model mixed groups up when it was handed two.
+ * Among the groups that are ready, the one that has waited longest goes next. A
+ * fight keeps its place until its full round is over, then lets others in. A
+ * group that has not decided yet is passed over, never waited for.
  */
+
+/** Most heroes at one table. Eight seats is what still reads across a room. */
+export const MAX_HEROES = 8;
+
+/** Past this age a "presenting" report is a closed TV, not a story still playing. */
+export const PRESENTING_STALE_MS = 60_000;
+
+/** True while the TV still has story to play, at one place or anywhere. */
+export function playingAt(campaign: Pick<Campaign, "presenting">, locationId?: string, now = Date.now()): boolean {
+  const p = campaign.presenting;
+  if (!p?.active || now - p.updatedAt >= PRESENTING_STALE_MS) return false;
+  return !locationId || !p.locationIds || p.locationIds.includes(locationId);
+}
+
+/** Groups the storyteller could answer now, longest waiting first. `forced` holds rounds told to go with whoever is in. */
+export function readyLocations(campaign: Campaign, forced: ReadonlySet<string> = new Set()): Location[] {
+  const places = (campaign.locations || []).filter((loc) => eligiblePlayerIdsInLocation(campaign, loc.id).length > 0 || (loc.turnState?.classic && loc.turnState.telling));
+  return places.filter((loc) => {
+    const pending = loc.pendingActions || {};
+    if (turnMode(loc) === "combat") {
+      const ts = loc.turnState!;
+      // In a fight the app runs, foes and an owed round move on without anyone pressing anything.
+      return !!pending[ts.activeId || ""] || !!(ts.classic && (ts.telling || ts.foes?.includes(ts.activeId || "")));
+    }
+    return allLockedIn(campaign, loc) || (forced.has(loc.id) && eligiblePlayerIdsInLocation(campaign, loc.id).some((id) => pending[id]));
+  }).sort((a, b) => (a.lastBeatAt || "").localeCompare(b.lastBeatAt || ""));
+}
 
 /** Locations that currently hold ≥1 present, able player (campaign order). */
 export function occupiedLocations(campaign: Campaign): Location[] {
@@ -172,37 +186,6 @@ export function getActiveLocation(campaign: Campaign): Location | undefined {
   return next;
 }
 
-/** Whether this player's location holds the spotlight (always true unsplit). */
-export function isPlayersLocationActive(campaign: Campaign, playerId: string): boolean {
-  if (!isPartySplit(campaign)) return true;
-  const player = campaign.players.find((p) => p.id === playerId);
-  const active = getActiveLocation(campaign);
-  return !!player?.locationId && player.locationId === active?.id;
-}
-
-/** Re-arm a location's turn/round timer with a FULL fresh window. */
-export function refreshLocationDeadline(loc: Location) {
-  if (!loc.turnState) loc.turnState = { mode: "exploration" };
-  loc.turnState.deadlineAt = deadline();
-}
-
-/**
- * Move the spotlight to the next occupied location (round-robin). Returns the
- * new active location, or the current one when the party isn't split. Also
- * re-arms the incoming location's deadline so a beat spent waiting off-stage
- * can never be instantly auto-skipped the moment it comes back on.
- */
-export function rotateActiveLocation(campaign: Campaign): Location | undefined {
-  const occupied = occupiedLocations(campaign);
-  if (!occupied.length) return getActiveLocation(campaign);
-  const currentId = campaign.activeLocationId || campaign.focusedLocationId;
-  const idx = occupied.findIndex((l) => l.id === currentId);
-  const next = occupied[(idx + 1) % occupied.length];
-  campaign.activeLocationId = next.id;
-  if (occupied.length > 1) refreshLocationDeadline(next);
-  return next;
-}
-
 /** Copy the focused location's live turn state up to the campaign for the TV/host. */
 export function syncFocusedMirror(campaign: Campaign) {
   const loc =
@@ -221,9 +204,9 @@ export function syncFocusedMirror(campaign: Campaign) {
 export function buildExplorationResolution(
   campaign: Campaign,
   loc: Location
-): { action: string; displays: Array<{ playerId: string; name: string; display: string; action: string }> } {
+): { action: string; displays: Array<{ playerId: string; name: string; display: string; action: string; say?: boolean }> } {
   const pending = loc.pendingActions || {};
-  const displays: Array<{ playerId: string; name: string; display: string; action: string }> = [];
+  const displays: Array<{ playerId: string; name: string; display: string; action: string; say?: boolean }> = [];
   const eligible = eligiblePlayerIdsInLocation(campaign, loc.id);
 
   const byParty: Record<string, string[]> = {};
@@ -244,7 +227,7 @@ export function buildExplorationResolution(
   for (const id of eligible) {
     const pa = pending[id];
     if (!pa) continue;
-    displays.push({ playerId: id, name: nameOf(id), display: pa.display || pa.action, action: pa.action });
+    displays.push({ playerId: id, name: nameOf(id), display: pa.display || pa.action, action: pa.action, say: pa.say });
     lines.push(`- ${nameOf(id)}: ${pa.action}`);
   }
 

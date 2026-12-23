@@ -1,12 +1,15 @@
+import { rationEffects, takeMarks } from "@/lib/campaign/cues";
+import type { StageMark } from "@/lib/campaign/types";
+
 type TurnPayload = Record<string, any> & {
-  story: Array<Record<string, any> & { speaker: string; content: string }>;
+  story: Array<Record<string, any> & { speaker: string; content: string; marks?: StageMark[]; effect?: unknown }>;
 };
 
 /** Decode the double-encoded fields emitted by some RP model endpoints. */
 export function normalizeTurnPayload(raw: unknown): TurnPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const data = { ...raw } as Record<string, any>;
-  for (const key of ["story", "playerActions", "partyActions", "playerUpdates", "npcUpdates"]) {
+  for (const key of ["story", "playerActions", "partyActions", "playerResults", "playerUpdates", "npcUpdates"]) {
     if (typeof data[key] !== "string") continue;
     try {
       data[key] = JSON.parse(data[key]);
@@ -44,10 +47,21 @@ export function normalizeTurnPayload(raw: unknown): TurnPayload | null {
         typeof (item.playerId || item.playerName) !== "string" || !Array.isArray(item.actions))) return null;
     } else if (Object.values(data.playerActions).some((actions) => !Array.isArray(actions))) return null;
   }
+  const beats = rationEffects(story.map(readBeat).filter((beat) => beat.content));
+  if (!beats.length) return null;
   return {
     ...data,
-    story: story.map((beat) => ({ ...beat, speaker: beat.speaker?.trim() || "NARRATOR", content: beat.content.trim() }))
+    story: beats
   };
+}
+
+/** Marks are for the stage. They must be gone before anything is shown, voiced or compared. */
+function readBeat(beat: any) {
+  const { text, marks } = takeMarks(beat.content);
+  const speechParts = Array.isArray(beat.speechParts)
+    ? beat.speechParts.map((part: any) => (part && typeof part.text === "string" ? { ...part, text: takeMarks(part.text).text } : part)).filter((part: any) => !part || part.text !== "")
+    : beat.speechParts;
+  return { ...beat, ...(speechParts ? { speechParts } : {}), speaker: beat.speaker?.trim() || "NARRATOR", content: text, ...(marks.length ? { marks } : {}) };
 }
 
 function parseStoryArray(raw: unknown): any[] {

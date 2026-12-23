@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
-import type { Campaign } from "@/lib/campaign/types";
+import { useEffect, useMemo, useState } from "react";
+import type { DebugTable } from "@/components/StageDebugPanel";
+import type { Campaign, DiceOutcome, DisplayEvent, SeatOutcome } from "@/lib/campaign/types";
 import { bgmStop } from "@/lib/client/audio";
 import { ambienceStop } from "@/lib/client/ambience";
 import { sfxStop } from "@/lib/client/sfx";
@@ -80,7 +81,96 @@ const debugCampaign: Campaign = {
   updatedAt: timestamp
 };
 
+/** Name, colour, move, roll, outcome, note. */
+const SAMPLE: Array<[string, string, string, number, SeatOutcome, string]> = [
+  ["Aster Vale", "gold", "Cuts the rope holding the drawbridge", 17, "success", "The bridge drops"],
+  ["Bram Oakhand", "#6fb7ff", "Calms the panicking horses before they drag the wagon and everybody in it over the edge", 8, "partial", "Two horses bolt"],
+  ["Cyra", "#e58cff", "Searches the hold", 5, "failure", "Only wet straw"],
+  ["Dagny Stormborn-Ravensworth", "#7fe0a0", "Climbs the mast with the lantern", 18, "success", "Spots the far shore"],
+  ["Eli", "#ff9c6a", "Holds the door", 12, "partial", "Shoulder gives way"],
+  ["Fenn", "#8fe3e8", "Sings to keep everyone steady", 15, "success", "The crew stops shaking"],
+  ["Greta Holt", "#ff7a8a", "Shoots at the shape in the water", 4, "failure", "The bolt sinks"],
+  ["Hob", "#c9d36a", "Hides under the table", 14, "success", "Nobody looks down"],
+];
+const ROLLED: Record<SeatOutcome, DiceOutcome> = { success: "success", partial: "partial-success", failure: "failure" };
+
+/** A party in the middle of a round, with nothing saved and no storyteller asked. */
+function sampleTable({ heroes, phase, split }: DebugTable, round: number): Partial<Campaign> {
+  if (phase === "fight") return sampleFight(heroes, round);
+  const cast = SAMPLE.slice(0, heroes), id = (i: number) => `debug-hero-${i}`, at = new Date().toISOString();
+  const event = (e: Partial<DisplayEvent> & Pick<DisplayEvent, "type">, n: string): DisplayEvent => ({ id: `debug-${round}-${n}`, createdAt: at, ...e });
+  const passages = [
+    "The rope parts with a crack and the drawbridge slams down across the black water.",
+    "Hooves hammer the planks. Two horses tear loose, and below deck there is nothing but straw.",
+    "From the masthead the lantern swings, once, twice, and finds a line of pale sand.",
+    "Something very large turns over beneath the hull.",
+  ];
+  const place = (i: number) => (split && i % 4 > 1 ? "cellar" : "bridge");
+  const spot = { objects: [], cover: [], exits: [], createdAt: at };
+  return {
+    focusedLocationId: "bridge",
+    locations: split ? [{ ...spot, id: "bridge", name: "The Black Bridge" }, { ...spot, id: "cellar", name: "The Smugglers' Cellar", ambience: { mood: "mystery", intensity: 0.6, updatedAt: at } }] : undefined,
+    players: cast.map(([characterName, color], i) => ({
+      locationId: split ? place(i) : undefined,
+      id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: [], notes: "",
+      stats: [{ name: "HP", value: [18, 9, 5, 22, 14, 20, 2, 11][i], maxValue: 24 }],
+    })),
+    pendingActions: phase === "choosing"
+      ? Object.fromEntries(cast.flatMap(([, , action], i) => (i % 3 === 2 ? [] : [[id(i), { action, lockedAt: at }]])))
+      : undefined,
+    seatMoves: phase === "story"
+      ? Object.fromEntries(cast.map(([, , text, , outcome, note], i) => [id(i), { text, at, outcome, note, told: true }]))
+      : undefined,
+    displayEvents: phase === "story" ? [
+      ...debugCampaign.displayEvents,
+      ...cast.map(([speaker, , reason, roll, outcome], i) => event({
+        type: "dice", speaker, playerId: id(i), content: reason, locationId: split ? place(i) : undefined,
+        dice: { notation: "1d20+2", reason, rolls: [roll], modifier: 2, total: roll + 2, dc: 15, outcome: ROLLED[outcome] },
+      }, `roll-${i}`)).sort((a, b) => (a.locationId || "").localeCompare(b.locationId || "")),
+      ...passages.map((content, n) => event({
+        type: "narration", speaker: "NARRATOR", content,
+        // The bridge slams on its word, and the hooves cost somebody a little blood.
+        ...(n === 0 ? { marks: [{ at: 26, cue: "door-slam" as const, visual: "shake" as const }] } : n === 1 ? { facts: [{ kind: "hit" as const, id: id(1 % heroes), at: 5, share: 0.2 }] } : {}),
+        locationId: split ? place(n) : undefined, about: cast.map((_, i) => id(i)).filter((_, i) => i % 4 === n),
+      }, `line-${n}`)),
+    ] : debugCampaign.displayEvents,
+  };
+}
+
+/** The end of a round: two foes strike back, then it is a hero's turn. */
+function sampleFight(heroes: number, round: number): Partial<Campaign> {
+  const at = new Date().toISOString(), id = (i: number) => `debug-hero-${i}`, last = heroes - 1;
+  const cast = SAMPLE.slice(0, heroes), names = cast.map(([name]) => name);
+  const event = (e: Partial<DisplayEvent> & Pick<DisplayEvent, "type">, n: string): DisplayEvent => ({ id: `debug-${round}-${n}`, createdAt: at, locationId: "bridge", ...e });
+  const roll = (speaker: string, reason: string, face: number, outcome: DiceOutcome, playerId?: string) => event({ type: "dice", speaker, playerId, content: reason, dice: { notation: "1d20", reason, rolls: [face], modifier: 0, total: face, dc: 10, outcome, isNpc: !playerId } }, `roll-${speaker}`);
+  const foe = (key: string, name: string, value: number, maxValue: number, plan: string) => ({ id: key, name, description: "", locationId: "bridge", stats: [{ name: "HP", value, maxValue }], defense: 12, attacks: [{ name: "Hooked blade", damage: "1d8" }], plan: { text: plan, move: "attack" as const } });
+  const order = [id(0), "captain", ...cast.slice(1, 4).map((_, i) => id(i + 1)), "raiders", ...cast.slice(4).map((_, i) => id(i + 4))];
+  return {
+    ambience: { mood: "battle", intensity: 0.8, updatedAt: at },
+    focusedLocationId: "bridge",
+    locations: [{ id: "bridge", name: "The Black Bridge", objects: [], cover: [], exits: [], createdAt: at, turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes: ["captain", "raiders"] } }],
+    turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes: ["captain", "raiders"] },
+    players: cast.map(([characterName, color], i) => ({
+      locationId: "bridge", id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: [], notes: "",
+      stats: [{ name: "HP", value: [11, 9, 5, 22, 14, 20, 2, 11][i], maxValue: 24 }],
+    })),
+    storyCharacters: [foe("captain", "Captain Rusk", 9, 26, `Aims at ${names[0]}`), { ...foe("raiders", "Bridge raiders", 14, 24, "Spread out to cut you off"), isGroup: true, count: 3, maxCount: 5 }],
+    seatMoves: { [id(last)]: { text: "Attacks Captain Rusk with crossbow", at, outcome: "success", note: "8 damage", told: true } },
+    displayEvents: [
+      ...debugCampaign.displayEvents,
+      roll(names[last], "Crossbow at Captain Rusk", 16, "strong-success", id(last)),
+      event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**${names[last]}** hits Captain Rusk with crossbow for **8**.`, about: [id(last)], facts: [{ kind: "hit", id: "captain", at: 0, share: 0.3, from: 17 }] }, "blow-1"),
+      roll("Captain Rusk", `Hooked blade at ${names[0]}`, 14, "success"),
+      roll("Bridge raiders", `Hooked blade at ${names[last]}`, 6, "failure"),
+      event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**Captain Rusk** hits ${names[0]} with hooked blade for **7**.`, about: [id(0)], facts: [{ kind: "hit", id: id(0), at: 0, share: 0.3, from: 18 }] }, "blow-2"),
+      event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**Bridge raiders** miss ${names[last]} with hooked blade.`, about: [id(last)], facts: [{ kind: "miss", id: id(last), at: 0, share: 0 }] }, "blow-3"),
+    ],
+  };
+}
+
 export default function DebugShowcase({ onExit }: { onExit: () => void }) {
+  const [table, setTable] = useState<DebugTable & { round: number }>();
+  const campaign = useMemo(() => (table ? { ...debugCampaign, ...sampleTable(table, table.round) } : debugCampaign), [table]);
   // The gallery previews music (mood/outro/theme tabs) — silence the bard on exit.
   useEffect(() => () => {
     bgmStop();
@@ -89,7 +179,8 @@ export default function DebugShowcase({ onExit }: { onExit: () => void }) {
   }, []);
   return (
     <>
-      <HostStage campaign={debugCampaign} onExit={onExit} theme="fantasy" debugMode />
+      <HostStage campaign={campaign} onExit={onExit} theme="fantasy" debugMode
+        onDebugTable={(next) => setTable((now) => ({ ...next, round: (now?.round ?? 0) + 1 }))} />
       <MusicWidget />
     </>
   );

@@ -1,4 +1,5 @@
 import type { Campaign, DisplayEvent } from "@/lib/campaign/types";
+import { spreadCues } from "./cues";
 import { prepareSpeechEvent, projectSpeechParts } from "./speechParts";
 import { resolveSpeaker, speakerName } from "./speakers";
 
@@ -94,7 +95,14 @@ export function expandDisplayEvent(event: DisplayEvent): DisplayEvent[] {
 
 /** Audio and TV share these exact IDs and speaker boundaries, including mixed acting beats. */
 export function expandPlaybackEvent(raw: DisplayEvent, campaign: Campaign): DisplayEvent[] {
+  return spreadCues(raw, splitPlaybackEvent(raw, campaign));
+}
+function splitPlaybackEvent(raw: DisplayEvent, campaign: Campaign): DisplayEvent[] {
+  // A declared action already sits on its hero's seat; it is never read back.
+  if (raw.echo) return [];
   const event = prepareSpeechEvent(raw);
+  // Prose about a hero is voiced by the narrator, but it stays that hero's moment.
+  if (!event.about?.length && event.playerId) event.about = [event.playerId];
   if (!["narration", "dialogue", "playerAction"].includes(event.type)) return [event];
   const groups: Array<{ speaker: string; playerId?: string; role: "narrator" | "character"; text: string }> = [];
   for (const part of event.speechParts || []) {

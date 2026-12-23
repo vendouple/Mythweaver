@@ -103,6 +103,9 @@ let deckB: HTMLAudioElement | null = null;
 let liveDeck: HTMLAudioElement | null = null;
 let fadeTimer: ReturnType<typeof setInterval> | null = null;
 let ducked = false;
+/** How much of the music an effect leaves standing. */
+let hushed = 1;
+let hushTimer: ReturnType<typeof setInterval> | null = null;
 let playlist: string[] = [];
 let playlistIndex = 0;
 let contextKeyPlaying = "";
@@ -240,7 +243,7 @@ export function bgmSetTheme(next: string | null) {
 
 function targetVolume() {
   if (state.muted) return 0;
-  return (ducked ? DUCK_VOLUME : BASE_VOLUME) * userVolume;
+  return (ducked ? DUCK_VOLUME : BASE_VOLUME) * userVolume * hushed;
 }
 
 /** Pretty name for a track URL — the filename, decoded, sans extension. */
@@ -383,6 +386,22 @@ export function bgmSetContext(context: BgmContext, cueId?: string) {
     playlistIndex = 0;
     playUrl(playlist[0]);
   });
+}
+
+/** Steps back to `left` of the music for a moment, then returns slowly. */
+export function bgmHush(ms: number, left: number) {
+  if (hushTimer) clearInterval(hushTimer);
+  const until = performance.now() + ms;
+  hushTimer = setInterval(() => {
+    const over = performance.now() - until;
+    hushed += ((over < 0 ? left : 1) - hushed) * (over < 0 ? 0.35 : 0.08);
+    if (over >= 0 && hushed > 0.98) {
+      hushed = 1;
+      if (hushTimer) clearInterval(hushTimer);
+      hushTimer = null;
+    }
+    if (liveDeck && !fadeTimer) liveDeck.volume = targetVolume();
+  }, 50);
 }
 
 /** Duck under a cinematic (dice theater) and swell back after. */

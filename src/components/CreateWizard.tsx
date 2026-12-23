@@ -1,5 +1,6 @@
 "use client";
 
+import { CREDIT } from "@/lib/rules/sheet";
 import { useState } from "react";
 import { api, Campaign } from "@/lib/client/api";
 import type { ThemeKey } from "@/components/three/themeVisuals";
@@ -196,10 +197,11 @@ export default function CreateWizard({
                   Rules-light <em>HP and heart, no bookkeeping</em>
                 </button>
                 <button className={`chip-toggle ${rulesMode === "full" ? "selected" : ""}`} aria-pressed={rulesMode === "full"} onClick={() => setRulesMode("full")}>
-                  Full 5e <em>Stats, classes, spell slots</em>
+                  Full D&D <em>Classes, levels, spells, real dice maths</em>
                 </button>
               </div>
             ) : null}
+            {campaignType === "dnd" && rulesMode === "full" ? <p className="rules-credit">{CREDIT}</p> : null}
 
             <h3 className="panel-subtitle">Campaign length</h3>
             <div className="choice-row wrap">

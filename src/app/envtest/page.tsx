@@ -16,7 +16,8 @@ import { useEffect, useRef, useState } from "react";
 import StageWorld, { type AtmosphereHandle } from "@/components/three/StageWorld";
 import { THEME_KEYS, type ThemeKey } from "@/components/three/themeVisuals";
 import { bgmResume, bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
-import type { AmbienceMood, AmbienceVisual } from "@/lib/campaign/types";
+import { SETTINGS } from "@/lib/campaign/setting";
+import type { AmbienceMood, AmbienceVisual, SceneSetting } from "@/lib/campaign/types";
 import { AMBIENCE_VISUALS, EFFECT_KINDS } from "@/lib/campaign/stageCatalog";
 
 // Patched before any scene starts its loop.
@@ -30,7 +31,7 @@ const MOODS = Object.keys(EVERY_MOOD) as AmbienceMood[];
 const WEATHERS = AMBIENCE_VISUALS.filter((v) => v !== "none");
 const PAINTING = "radial-gradient(ellipse at 62% 34%, #d9b384 0%, #8a6a58 22%, #3f4257 52%, #161a28 100%)";
 
-type View = { theme: ThemeKey; mood: AmbienceMood; intensity: number; weather: AmbienceVisual[]; code: string; painted: boolean; backdrop: string | null; sheet: string | null; clean: boolean };
+type View = { theme: ThemeKey; mood: AmbienceMood; intensity: number; weather: AmbienceVisual[]; code: string; setting: SceneSetting; painted: boolean; backdrop: string | null; sheet: string | null; clean: boolean };
 
 export default function EnvTest() {
   const [view, setView] = useState<View>();
@@ -43,7 +44,7 @@ export default function EnvTest() {
     const pick = <T extends string>(list: readonly T[], name: string, fallback: T) => list.find((item) => item === q.get(name)) ?? fallback;
     setView({
       theme: pick(THEME_KEYS, "theme", "fantasy"), mood: pick(MOODS, "mood", "calm"), intensity: Number(q.get("intensity") ?? 0.7),
-      weather: WEATHERS.filter((v) => q.get("weather")?.split(",").includes(v)), code: q.get("code") ?? "TEST42",
+      weather: WEATHERS.filter((v) => q.get("weather")?.split(",").includes(v)), code: q.get("code") ?? "TEST42", setting: pick(SETTINGS, "setting", "outdoors"),
       painted: q.get("painted") === "1" || !!backdrop, backdrop, sheet: q.get("sheet"), clean: q.get("clean") === "1",
     });
     return () => bgmStop();
@@ -63,7 +64,7 @@ export default function EnvTest() {
   return (
     <main className="screen stage">
       <div className="stage-backdrop" style={view.painted ? { background: view.backdrop ? `center / cover no-repeat url("${view.backdrop}")` : PAINTING } : undefined} />
-      <StageWorld ref={stage} theme={view.theme} seed={view.code} mood={view.mood} intensity={view.intensity} visuals={view.weather} painted={view.painted} />
+      <StageWorld ref={stage} theme={view.theme} seed={view.code} mood={view.mood} intensity={view.intensity} visuals={view.weather} painting={view.painted ? view.backdrop ?? "none" : undefined} setting={view.setting} />
       <div className="stage-vignette" />
       {view.clean ? null : (
         <>
@@ -71,8 +72,9 @@ export default function EnvTest() {
             {THEME_KEYS.map((key) => chip(key, key === view.theme, () => change({ theme: key })))}
           </div>
           <div style={{ position: "absolute", bottom: 12, left: 12, right: 12, zIndex: 8, display: "grid", gap: 6 }}>
-            <div style={row}>{EFFECT_KINDS.map((kind) => chip(kind, false, () => stage.current?.burst(kind, 1)))}{chip("stop effects", false, () => stage.current?.clear())}</div>
+            <div style={row}>{EFFECT_KINDS.map((kind) => chip(kind, false, () => stage.current?.burst(kind, { strength: 1, x: 0.25 })))}{chip("stop effects", false, () => stage.current?.clear())}</div>
             <div style={row}>{WEATHERS.map((v) => chip(v, view.weather.includes(v), () => change({ weather: view.weather.includes(v) ? view.weather.filter((x) => x !== v) : [...view.weather, v] })))}</div>
+            <div style={row}>{SETTINGS.map((s) => chip(s, s === view.setting, () => change({ setting: s })))}</div>
             <div style={row}>
               {MOODS.map((m) => chip(m, m === view.mood, () => change({ mood: m })))}
               <input type="range" min={0} max={1} step={0.05} value={view.intensity} aria-label="Intensity" onChange={(event) => change({ intensity: Number(event.target.value) })} />

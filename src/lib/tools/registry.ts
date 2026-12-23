@@ -3,17 +3,22 @@ import { createId } from "@/lib/utils/ids";
 import { generateImage } from "@/lib/aqua/images";
 import { normalizeActions } from "@/lib/aqua/turnPayload";
 import { getCurrentDate } from "./date";
-import { rollD20Mode, rollDice, judgeD20Outcome, difficultyDcBias, clampD20Dc } from "./dice";
+import { rollD20Mode, rollDice, judgeD20Outcome, difficultyDcBias, foeDcBias, clampD20Dc } from "./dice";
 import { resolveAttack, type AttackContext } from "./attack";
+import { armFoe, beginFight } from "@/lib/campaign/fight";
+import { calm } from "@/lib/campaign/magic";
+import { fullRules, settleStats } from "@/lib/rules/sheet";
+import { DND_TOOLS, dndTools, runDndTool, sheetCheck } from "./dnd";
 import { compoundAttacksEnabled } from "@/lib/campaign/direction";
 import type { AquaToolDefinition } from "@/lib/aqua/client";
 import { AmbienceAcoustic, AmbienceMood, AmbienceSound, PlayerStat, SfxCue, StageEffectKind, StoryCharacter } from "@/lib/campaign/types";
 import type { Campaign, Location as CampaignLocation } from "@/lib/campaign/types";
 import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme";
-import { startCombat, endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
+import { endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
 
 export const toolDefinitions: AquaToolDefinition[] = [
+  ...dndTools,
   {
     type: "function",
     function: {
@@ -43,6 +48,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
           notation: { type: "string", description: "Optional dice notation like 1d20, 2d6+3, or 4d8-1. Leave empty for a d20 check and use d20Mode + dc instead." },
           d20Mode: { type: "string", enum: ["normal", "advantage", "disadvantage"], description: "Default 'normal'. 'advantage'/'disadvantage' only for rare overwhelming situational edges/impairments — never merely because an ability applies." },
           dc: { type: "number", description: "Base difficulty class for a plausible, uncertain d20 check BEFORE campaign difficulty bias (Easy 5, Medium 10, Hard 15, Very Hard 18), after ability fit. Server adds campaign difficulty bias (easy -2 / medium 0 / hard +2 / insane +4). Most checks in a medium campaign should be near DC 10. Never roll an impossible action; it fails without a check." },
+          check: { type: "string", description: "Full D&D only: what a hero is tested on, such as 'Stealth', 'Strength check' or 'Dexterity save'. Pass it with playerId and dc; the app adds the sheet's bonus." },
           reason: { type: "string", description: "Short TV-visible reason, e.g. 'Persuasion check', 'Stealth', 'Sword strike', 'Guard attack'." },
           playerId: { type: "string", description: "Optional player id this roll is for, so the TV can show whose dice are tumbling." },
           playerName: { type: "string", description: "Character or NPC name for the roll, displayed on the TV." },
@@ -351,14 +357,52 @@ export const toolDefinitions: AquaToolDefinition[] = [
     type: "function",
     function: {
       name: "start_combat",
-      description: "Enter SEQUENTIAL COMBAT: players act one at a time in initiative order, then the enemies act, then the round repeats. Call this the moment a fight actually begins — an identified hostile attacks, fires, lunges, springs an ambush, or grapples someone. Do NOT call it for tension alone: a boss or dread mood, an alarm, a countdown, enemies approaching or hunting, a standoff, a spoken threat, or striking an environmental target that happens to have HP all stay in exploration. Enemies that are dead, disabled, or otherwise canAct:false never enter initiative. Outside combat the table is in free 'exploration' where everyone acts at once. Only the active player's controller is unlocked during combat.",
+      description: "Enter COMBAT: heroes and foes act one at a time in a shared initiative order. Give every foe's numbers in foes: the app then settles ordinary attacks and plays the foes' turns itself, instantly, and asks you only for unusual moves and to tell each round. During a fight, call it again with new foes to bring in reinforcements. Call this the moment a fight actually begins — an identified hostile attacks, fires, lunges, springs an ambush, or grapples someone. Do NOT call it for tension alone: a boss or dread mood, an alarm, a countdown, enemies approaching or hunting, a standoff, a spoken threat, or striking an environmental target that happens to have HP all stay in exploration. Enemies that are dead, disabled, or otherwise canAct:false never enter initiative. Outside combat the table is in free 'exploration' where everyone acts at once. Only the active player's controller is unlocked during combat.",
       parameters: {
         type: "object",
         properties: {
           order: {
             type: "array",
             items: { type: "string" },
-            description: "Optional initiative order as player names or ids. Omit to use the current party order. Enemies act automatically after the last player each round."
+            description: "Leave out: the app throws initiative for everybody. Only used when foes have no numbers."
+          },
+          foes: {
+            type: "array",
+            description: "Every hostile NPC in this fight, with fair numbers for this party and difficulty. The NPC must exist already (npcUpdates or update_campaign_state). Typical: defense 8 (clumsy) to 15 (armoured), minion 6-12 HP and 1d6, leader 20-40 HP and 1d8+2 or 2d6.",
+            items: {
+              type: "object",
+              required: ["id", "defense", "attacks"],
+              properties: {
+                id: { type: "string", description: "NPC id or exact name." },
+                hp: { type: "number", description: "Only if the NPC has no HP yet." },
+                defense: { type: "number", description: "What a d20 must reach to hit it: 5-18, before campaign difficulty." },
+                attacks: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    required: ["name", "damage"],
+                    properties: {
+                      name: { type: "string", description: "Short, such as 'rusty cleaver'." },
+                      damage: { type: "string", description: "Dice, such as 1d6+1." },
+                      toHit: { type: "number", description: "Bonus on the d20, usually 0 to 4." },
+                      ranged: { type: "boolean", description: "True when it reaches across the place." },
+                      type: { type: "string", description: "Kind of harm, such as fire." },
+                      save: { type: "string", enum: ["str", "dex", "con", "int", "wis", "cha"], description: "Full D&D only: the target saves with this ability against dc instead of being rolled against, for breath, gas or gaze. Half damage on a success." },
+                      dc: { type: "number", description: "Full D&D only: save DC, 11-15. Without save it is what ends the condition." },
+                      condition: { type: "string", enum: ["blinded", "frightened", "poisoned", "restrained", "prone", "stunned", "paralyzed"], description: "Full D&D only: what a hit leaves behind." }
+                    }
+                  }
+                },
+                saves: { type: "number", description: "Full D&D only: bonus on its saving throws, -1 to 5." },
+                resists: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm it takes half from, such as cold or slashing." },
+                weak: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm it takes double from." },
+                immune: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm that do nothing to it." },
+                creature: { type: "string", description: "Full D&D only: person, beast, undead, fiend, dragon, construct, monster." },
+                intent: { type: "string", description: "What it means to do on its first turn, in a few plain words the players will read." },
+                intentMove: { type: "string", enum: ["attack", "defend", "other"] },
+                intentTarget: { type: "string", description: "Hero id it is after." }
+              }
+            }
           },
           enemyIds: {
             type: "array",
@@ -701,6 +745,13 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>,
           (!!backdropAtQueue && campaign.currentImageUrl !== backdropAtQueue);
         if (stale) {
           if (request?.id === sceneRequest?.id && request) request.status = "superseded";
+          // A split party moves on while its pictures are painted. This one still belongs to the place it was made for.
+          const home = sceneRequest?.locationId !== campaign.focusedLocationId ? campaign.locations?.find((l) => l.id === sceneRequest?.locationId) : undefined;
+          const newer = campaign.images.find((i) => i.id === home?.imageId);
+          if (home && sceneRequest && !(newer && newer.createdAt > sceneRequest.startedAt)) {
+            home.imageId = entry.id;
+            home.backdropScene = sceneRequest.scene;
+          }
           void logCampaignEvent(campaignId, "WARN", "Image", "Scene image landed stale — kept in gallery only", {
             durationMs: Date.now() - startedAt,
             imageId: entry.id
@@ -760,9 +811,23 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       await saveCampaign(campaign);
       return result;
     }
+    if (DND_TOOLS.has(name)) {
+      const campaign = await getCampaign(campaignId), result = runDndTool(campaign, name, args);
+      if (!result.error) await saveCampaign(campaign);
+      return result;
+    }
     if (name === "roll_dice") {
+      const book = /^(1?d20([+-]\d+)?)?$/i.test(String(args.notation || "").replace(/\s+/g, "")) && args.isNpc !== true ? await getCampaign(campaignId) : undefined, checked = book && sheetCheck(book, args);
+      if (checked) {
+        const { who, label, roll, mode, dc, outcome, margin } = checked, reason = String(args.reason || label);
+        safePushDisplayEvent(book, { type: "dice", speaker: "characterName" in who && who.characterName || who.name, playerId: who.id, content: reason, dice: { ...roll, reason, d20Mode: mode, dc, outcome, margin, isNpc: false } });
+        await saveCampaign(book);
+        return { ...roll, reason, check: label, d20Mode: mode, dc, outcome, margin, note: "The bonus came from the hero's sheet." };
+      }
       const mode = args.d20Mode as "normal" | "advantage" | "disadvantage" | undefined;
-      const roll = mode && !args.notation ? rollD20Mode(mode) : rollDice(String(args.notation || "1d20"));
+      // Advantage used to be lost whenever a bonus was sent along with it.
+      const plain = String(args.notation || "1d20").replace(/\s+/g, "").match(/^1?d20([+-]\d+)?$/i);
+      const roll = mode && plain ? rollD20Mode(mode, Number(plain[1] || 0)) : rollDice(String(args.notation || "1d20"));
       const campaign = await getCampaign(campaignId);
       const reason = String(args.reason || "Dice roll");
       const playerId = typeof args.playerId === "string" ? args.playerId : undefined;
@@ -771,14 +836,14 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       const dcRaw = Number(args.dc);
       let dc = Number.isFinite(dcRaw) && dcRaw > 0 ? Math.round(dcRaw) : undefined;
       // Server-side campaign difficulty bias so combat/escape/skill DCs always scale.
-      if (dc !== undefined) {
-        dc = Math.max(1, dc + difficultyDcBias(campaign.difficulty));
+      if (dc !== undefined && !fullRules(campaign)) {
+        dc = Math.max(1, dc + (isNpc ? foeDcBias : difficultyDcBias)(campaign.difficulty));
       }
-      const isD20Check = roll.notation.toLowerCase().startsWith("1d20") || !!mode;
+      const isD20Check = roll.notation.toLowerCase().startsWith("1d20");
       // A d20 tops out at 20, so a DC in the 20s is only beatable by the nat-20
       // auto-crit — effectively impossible. Pull the effective DC back into the
       // winnable range (scaled by difficulty) so every roll has a real chance.
-      if (dc !== undefined && isD20Check) {
+      if (dc !== undefined && isD20Check && !fullRules(campaign)) {
         dc = clampD20Dc(dc, campaign.difficulty, roll.modifier);
       }
       const natural = isD20Check ? roll.total - roll.modifier : undefined;
@@ -822,24 +887,33 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           return p?.id;
         })
         .filter((x): x is string => !!x);
-      startCombat(campaign, loc, ids && ids.length ? ids : undefined);
       // Pull the declared foes into this fight's location so they show up on
       // the TV rail and party roster where the fight is actually happening,
       // instead of wherever they were last tracked.
-      const rawEnemyIds = Array.isArray(args.enemyIds) ? (args.enemyIds as unknown[]).map(String) : undefined;
-      const relocatedEnemies: string[] = [];
-      for (const tok of rawEnemyIds || []) {
+      const armed = (Array.isArray(args.foes) ? args.foes : []).filter((f): f is Record<string, unknown> => !!f && typeof f === "object" && typeof (f as any).id === "string");
+      const rawEnemyIds = [...new Set([...armed.map((f) => String(f.id)), ...(Array.isArray(args.enemyIds) ? (args.enemyIds as unknown[]).map(String) : [])])];
+      const relocatedEnemies: string[] = [], unknown: string[] = [], foeIds = new Set<string>();
+      for (const tok of rawEnemyIds) {
         const npc = campaign.storyCharacters.find(
           (c) => c.id === tok || c.name.toLowerCase() === tok.toLowerCase()
         );
-        if (npc && npc.locationId !== loc.id) {
+        if (!npc) { unknown.push(tok); continue; }
+        foeIds.add(npc.id);
+        const numbers = armed.find((f) => f.id === tok);
+        if (numbers) armFoe(npc, numbers, campaign);
+        if (npc.locationId !== loc.id) {
           npc.locationId = loc.id;
+          npc.zoneId = undefined;
           relocatedEnemies.push(npc.name);
         }
       }
+      if (unknown.length) return { error: `No such NPC: ${unknown.join(", ")}. Create them first with update_campaign_state npcUpdates (name, HP), then call start_combat again.` };
+      beginFight(campaign, loc, [...foeIds], ids && ids.length ? ids : undefined);
       syncFocusedMirror(campaign);
       await saveCampaign(campaign);
-      return { ok: true, mode: "combat", locationId: loc.id, order: loc.turnState?.order, activeId: loc.turnState?.activeId, relocatedEnemies };
+      return { ok: true, mode: "combat", locationId: loc.id, order: loc.turnState?.order, activeId: loc.turnState?.activeId, relocatedEnemies,
+        ...(loc.turnState?.classic ? { note: "Initiative is thrown and the app now runs the turns. Narrate how the fight breaks out and stop; do not play anybody's turn." }
+          : { note: "Some foe has no attacks, so you must play the enemy side yourself. Give every foe its numbers in foes to let the app do it." }) };
     }
 
     if (name === "end_combat") {
@@ -847,6 +921,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       ensureLocations(campaign);
       const loc = getFocusedLocation(campaign);
       endCombat(loc);
+      calm(campaign, loc);
       syncFocusedMirror(campaign);
       await saveCampaign(campaign);
       return { ok: true, mode: "exploration", locationId: loc.id };
@@ -1153,7 +1228,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           }
           applyConditionFields(player, update);
           if (Array.isArray(update.stats)) {
-            player.stats = mergeStats(player.stats, update.stats);
+            settleStats(player, mergeStats(player.stats, update.stats));
           }
         }
       }

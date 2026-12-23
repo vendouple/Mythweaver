@@ -1,5 +1,6 @@
 "use client";
 
+import { EFFECT_LABELS } from "@/lib/rules/spells";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AmbienceAcoustic,
@@ -17,27 +18,35 @@ import type {
   StoryCharacter
 } from "@/lib/campaign/types";
 import { api, accentColor, getTvToken, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
-import { bgmDuck, bgmIsMuted, bgmSetContext, bgmSetTheme, bgmStop, subscribeBgm, type BgmContext } from "@/lib/client/audio";
-import { ambienceSetScene, ambienceStop, ambienceAccent } from "@/lib/client/ambience";
-import { playSfx, sfxStop } from "@/lib/client/sfx";
+import { bgmDuck, bgmHush, bgmIsMuted, bgmSetContext, bgmSetTheme, bgmStop, subscribeBgm, type BgmContext } from "@/lib/client/audio";
+import { ambienceSetScene, ambienceStop, ambienceAccent, ambienceHush } from "@/lib/client/ambience";
+import { useGentle } from "@/lib/client/gentle";
+import { playSfx, sfxSetSpace, sfxStop } from "@/lib/client/sfx";
 import { parseInline, plainText, renderInline, renderTokens } from "@/lib/client/markup";
 import { useTtsSpeech } from "@/lib/client/speech";
 import { CampaignThemeSettings } from "./CampaignThemeSettings";
 import DirectorDebugFeed from "./DirectorDebugFeed";
 import { NarrationSettings } from "./NarrationSettings";
+import PartySeats from "./PartySeats";
+import FightOrder from "./FightOrder";
+import { holdHealth } from "@/lib/campaign/battlefield";
 import SideNotifications from "./SideNotifications";
 import { isSideNotification } from "@/lib/campaign/notifications";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { expandPlaybackEvent } from "@/lib/campaign/beats";
-import StageAtmosphere, { AtmosphereHandle } from "@/components/three/StageAtmosphere";
+import { sceneAt } from "@/lib/campaign/scene";
+import { diceGroup, isSave } from "@/lib/campaign/seats";
+import { charAtLetter, HUSH, lettersIn, soundsOf, strikeOf, type Strike } from "@/lib/campaign/cues";
+import { settingOf } from "@/lib/campaign/setting";
+import StageWorld, { type AtmosphereHandle } from "@/components/three/StageWorld";
 import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import StillCountry from "@/components/three/StillCountry";
 import FateScene from "@/components/three/FateScene";
 import OutroTheater from "@/components/three/OutroTheater";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 import Weaving from "@/components/Weaving";
-import StageDebugPanel, { type DebugScene, type DebugBeat } from "@/components/StageDebugPanel";
+import StageDebugPanel, { type DebugScene, type DebugBeat, type DebugTable } from "@/components/StageDebugPanel";
 
 const MOOD_GRADES: Record<string, string> = {
   calm: "linear-gradient(180deg, rgba(30,24,10,0.12), rgba(5,7,13,0.55))",
@@ -129,6 +138,13 @@ const DEBUG_ENDING_SAMPLES: Record<EndingKind, Pick<CampaignEnding, "title" | "s
 };
 
 type Beat = DisplayEvent;
+const NOBODY: readonly string[] = [];
+/** How long results stay on the seats after the story has been told. */
+const LINGER_MS = 12_000;
+/** How long one blow of a fight stays up once it is written. */
+const QUICK_MS = 1500;
+/** How long the name card of a new place is up before its story starts. */
+const CUT_MS = 2300;
 
 /**
  * How long a fully-revealed beat stays on screen. Paced by *words* at a
@@ -154,6 +170,15 @@ const EFFECT_AMBIENCE: Partial<Record<StageEffectKind, AmbienceSound>> = {
   fog: "wind",
   embers: "fire"
 };
+/** Genres whose lights hang on wires, so darkness sounds like the power failing. */
+const WIRED = new Set<ThemeKey>(["scifi", "horror", "noir", "modern", "postapoc", "cyberpunk", "spaceopera", "urbanfantasy", "superhero"]);
+
+/** Where somebody sits on the screen, 0 at the left and 1 at the right. */
+const seatOf = (id: string) => {
+  const seat = [...document.querySelectorAll<HTMLElement>("[data-player], [data-npc]")].find((el) => el.dataset.player === id || el.dataset.npc === id);
+  const box = seat?.getBoundingClientRect();
+  return box ? Math.max(0, Math.min(1, (box.left + box.width / 2) / window.innerWidth)) : 0.5;
+};
 
 /**
  * The living stage: painted scene, mood atmosphere, letterboxed chronicle
@@ -161,21 +186,53 @@ const EFFECT_AMBIENCE: Partial<Record<StageEffectKind, AmbienceSound>> = {
  * a hidden director's drawer for the human host.
  */
 export default function HostStage({
-  campaign,
+  campaign: live,
   onExit,
+  onPlace,
   theme,
-  debugMode = false
+  debugMode = false,
+  onDebugTable
 }: {
   campaign: Campaign;
   onExit: () => void;
+  /** The place on screen changed, so music and ambience can follow it. */
+  onPlace?: (locationId: string | undefined) => void;
   theme?: ThemeKey | string | null;
   debugMode?: boolean;
+  /** Preview lab only: seats a sample party. */
+  onDebugTable?: (table: DebugTable) => void;
 }) {
   // This tab's TV identity. Every privileged party action the stage performs
   // (stage controls, playback telemetry) carries it so the server can tell a
   // host screen from an arbitrary caller — same per-tab token the poll and the
   // takeover prompt already use, so nothing new is stored.
   const tvToken = useMemo(() => getTvToken(), []);
+  // The TV shows the place whose story it is playing, which can be a scene
+  // behind the one the storyteller is already writing.
+  const [place, setPlace] = useState(live.focusedLocationId);
+  const scene = useMemo(() => sceneAt(live, place), [live, place]);
+  const seenRef = useRef<Set<string> | null>(null);
+  const queueRef = useRef<Beat[]>([]);
+  // Beat ids whose linked effect has already fired — prevents re-firing on
+  // re-render or on the refresh recap replay.
+  const beatFxFiredRef = useRef<Set<string>>(new Set());
+  const [currentBeat, setCurrentBeat] = useState<Beat | null>(null);
+  // Nobody's health changes on screen before the blow that changes it has landed.
+  const waitingBlows = [
+    ...(currentBeat ? [{ ...currentBeat, facts: currentBeat.facts?.filter((_, i) => !beatFxFiredRef.current.has(`${currentBeat.id}@${(currentBeat.marks?.length ?? 0) + i}`) && !beatFxFiredRef.current.has(currentBeat.id.split("#")[0])) }] : []),
+    ...queueRef.current,
+    ...(seenRef.current ? scene.displayEvents.filter((e) => e.facts && !seenRef.current!.has(e.id)) : []),
+  ].filter((e) => e.facts?.length);
+  const heldKey = waitingBlows.flatMap((e) => e.facts!.map((f, i) => `${e.id}${i}`)).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const campaign = useMemo(() => holdHealth(scene, waitingBlows), [scene, heldKey]);
+  const [cut, setCut] = useState<{ name: string; heroes: string } | null>(null);
+  useEffect(() => { onPlace?.(place); }, [place, onPlace]);
+  useEffect(() => {
+    if (!cut) return;
+    const timer = setTimeout(() => setCut(null), CUT_MS);
+    return () => clearTimeout(timer);
+  }, [cut]);
   const [debugOpen, setDebugOpen] = useState(debugMode);
   const [debugTheme, setDebugTheme] = useState<ThemeKey | null>(null);
   const [debugMood, setDebugMood] = useState<DebugMoodKey | null>(null);
@@ -219,12 +276,6 @@ export default function HostStage({
   /* ------------------------------------------------------------------ */
   /* Chronicle playback                                                  */
   /* ------------------------------------------------------------------ */
-  const seenRef = useRef<Set<string> | null>(null);
-  const queueRef = useRef<Beat[]>([]);
-  // Beat ids whose linked effect has already fired — prevents re-firing on
-  // re-render or on the refresh recap replay.
-  const beatFxFiredRef = useRef<Set<string>>(new Set());
-  const [currentBeat, setCurrentBeat] = useState<Beat | null>(null);
   const [shownChars, setShownChars] = useState(0);
   const [holdMs, setHoldMs] = useState(0);
   const [activeDice, setActiveDice] = useState<DiceRollData | null>(null);
@@ -233,13 +284,15 @@ export default function HostStage({
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pump, setPump] = useState(0);
   const [speechOutcome, setSpeechOutcome] = useState<{ beatId: string; spoken: boolean } | null>(null);
-  const presentedBatchRef = useRef<string | null>(null);
+  const presentedBatches = useRef(new Set<string>());
 
   // Parse the beat's inline markdown once; the typewriter walks visible
   // characters only, so *marks* never flash on screen mid-reveal.
   const beatTokens = useMemo(() => parseInline(currentBeat?.content || ""), [currentBeat]);
   const beatPlain = useMemo(() => plainText(beatTokens), [beatTokens]);
   const currentBeatId = currentBeat?.id;
+  const currentBatchId = currentBeat?.ttsBatchId;
+  const quick = !!currentBeat?.quick;
 
   // Ingest new display events into the playback queue (never replay history).
   useEffect(() => {
@@ -253,6 +306,7 @@ export default function HostStage({
       if (recap) {
         beatFxFiredRef.current.add(recap.id); // don't replay its linked effect
         const [firstRecapBeat, ...remainingRecapBeats] = expandPlaybackEvent(recap, campaign);
+        if (recap.locationId) setPlace(recap.locationId);
         setCurrentBeat(firstRecapBeat);
         queueRef.current.push(...remainingRecapBeats);
         setShownChars(plainText(parseInline(firstRecapBeat.content || "")).length);
@@ -273,12 +327,13 @@ export default function HostStage({
     // on a status change is a no-op once every event is already seen.
   }, [campaign]);
 
+  const fighting = !!campaign.locations?.find((l) => l.id === place)?.turnState?.classic;
   const playersById = useMemo(() => {
     const map = new Map<string, Player>();
     for (const player of campaign.players) map.set(player.id, player);
     return map;
   }, [campaign.players]);
-  const { speak: speakTts, stop: stopTts } = useTtsSpeech(
+  const { speak: speakTts, stop: stopTts, heard: voiceAt } = useTtsSpeech(
     campaign.id,
     campaign.ttsBatchId,
     tvToken,
@@ -297,52 +352,76 @@ export default function HostStage({
     setPump((n) => n + 1);
   }, [stopTts]);
 
+  // Every poll brings a new campaign object; timers here must not restart for that.
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const cutTo = useCallback((id: string) => {
+    const live = liveRef.current;
+    const loc = live.locations?.find((l) => l.id === id);
+    setPlace(id);
+    if (!loc) return;
+    const heroes = live.players.filter((p) => p.locationId === id && !p.away).map((p) => p.characterName || p.name).join(", ");
+    setCut({ name: loc.name, heroes });
+  }, []);
+
   // Take the next beat when idle.
   useEffect(() => {
-    if (currentBeat || activeDice) return;
-    const next = queueRef.current.shift();
+    if (currentBeat || activeDice || cut) return;
+    const next = queueRef.current[0];
     if (!next) return;
+    if (next.locationId && next.locationId !== place && liveRef.current.locations?.some((l) => l.id === next.locationId)) return cutTo(next.locationId);
+    queueRef.current.shift();
     if (next.type === "dice" && next.dice) {
-      const roller = next.playerId ? playersById.get(next.playerId) : undefined;
-      setActiveDice({
-        id: next.id,
-        notation: next.dice.notation,
-        reason: next.dice.reason || next.content || "Fate decides",
-        rolls: next.dice.rolls,
-        modifier: next.dice.modifier,
-        total: next.dice.total,
-        d20Mode: next.dice.d20Mode,
-        dc: next.dice.dc,
-        outcome: next.dice.outcome,
-        speaker: next.speaker !== "Dice" ? next.speaker : undefined,
-        isNpc: next.dice.isNpc,
-        color: roller ? accentColor(roller.color) : (next.dice.isNpc ? "#c48a8a" : undefined)
-      });
+      const rollOf = (event: Beat): DiceRollData => {
+        const dice = event.dice!, roller = event.playerId ? playersById.get(event.playerId) : undefined;
+        return {
+          id: event.id,
+          notation: dice.notation,
+          reason: dice.reason || event.content || "Fate decides",
+          rolls: dice.rolls,
+          modifier: dice.modifier,
+          total: dice.total,
+          d20Mode: dice.d20Mode,
+          dc: dice.dc,
+          outcome: dice.outcome,
+          speaker: event.speaker !== "Dice" ? event.speaker : undefined,
+          isNpc: dice.isNpc,
+          brisk: fighting,
+          color: roller ? accentColor(roller.color) : (dice.isNpc ? "#c48a8a" : undefined)
+        };
+      };
+      // Checks made together land together; a natural 20 or 1 is thrown alone.
+      const waiting = [next, ...queueRef.current.filter((b, i, all) => all.slice(0, i + 1).every((x) => x.locationId === next.locationId))], together = diceGroup(waiting);
+      if (together > 1) {
+        queueRef.current.splice(0, together - 1);
+        const cast = waiting.slice(0, together);
+        const reason = cast.every((e) => e.dice?.reason === "Initiative") ? "Who moves first?" : cast.every((e) => isSave(e.dice?.reason)) ? "Who withstands it?" : cast.every((e) => e.dice?.isNpc) ? "The enemies strike" : "Everyone's fate at once";
+        setActiveDice({ ...rollOf(next), reason, speaker: undefined, group: waiting.slice(0, together).map(rollOf) });
+      } else setActiveDice(rollOf(next));
       return;
     }
     setCurrentBeat(next);
     setShownChars(0);
     setHoldMs(0);
     playSfx("beat");
-  }, [pump, currentBeat, activeDice, playersById]);
+  }, [pump, currentBeat, activeDice, cut, place, cutTo, playersById, fighting]);
 
   // Audio belongs only to the turn the TV is actively presenting. TTL still
   // protects a crashed tab, while this releases normally completed/skipped
   // batches as soon as the local queue drains.
   useEffect(() => {
-    if (campaign.ttsBatchId && (currentBeat || activeDice || queueRef.current.length > 0)) {
-      presentedBatchRef.current = campaign.ttsBatchId;
-      return;
+    const needed = new Set([currentBeat, ...queueRef.current].flatMap((beat) => beat?.ttsBatchId || []));
+    for (const batchId of presentedBatches.current) {
+      if (needed.has(batchId)) continue;
+      presentedBatches.current.delete(batchId);
+      fetch("/api/tts", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "release", campaignId: campaign.id, batchId, hostToken: tvToken })
+      }).catch(() => undefined);
     }
-    const batchId = presentedBatchRef.current;
-    if (!batchId || currentBeat || activeDice || queueRef.current.length > 0) return;
-    presentedBatchRef.current = null;
-    fetch("/api/tts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "release", campaignId: campaign.id, batchId, hostToken: tvToken })
-    }).catch(() => undefined);
-  }, [campaign.id, campaign.ttsBatchId, currentBeat, activeDice, pump, tvToken]);
+    for (const batchId of needed) presentedBatches.current.add(batchId);
+  }, [campaign.id, currentBeat, activeDice, pump, tvToken]);
 
   // TTS begins alongside the subtitle typewriter. The clip completion becomes
   // the beat barrier; missing, disabled, or failed clips resolve to the old
@@ -353,15 +432,17 @@ export default function HostStage({
       return;
     }
     let cancelled = false;
+    // A blow in a fight is never voiced, so there is nothing to wait for.
+    if (quick) { setSpeechOutcome({ beatId: currentBeatId, spoken: false }); return; }
     setSpeechOutcome(null);
-    void speakTts(currentBeatId).then((spoken) => {
+    void speakTts(currentBeatId, currentBatchId).then((spoken) => {
       if (!cancelled) setSpeechOutcome({ beatId: currentBeatId, spoken });
     });
     return () => {
       cancelled = true;
       stopTts();
     };
-  }, [currentBeatId, speakTts, stopTts]);
+  }, [currentBeatId, currentBatchId, quick, speakTts, stopTts]);
 
   // Typewriter + auto-advance (paced over visible characters only).
   useEffect(() => {
@@ -376,7 +457,7 @@ export default function HostStage({
           if (advanceTimer.current) clearTimeout(advanceTimer.current);
         };
       }
-      const hold = beatHold(beatPlain);
+      const hold = currentBeat.quick ? QUICK_MS : beatHold(beatPlain);
       setHoldMs(hold);
       advanceTimer.current = setTimeout(advance, hold);
       return () => {
@@ -387,6 +468,36 @@ export default function HostStage({
     const timer = setTimeout(() => setShownChars((n) => Math.min(n + step, beatPlain.length)), 24);
     return () => clearTimeout(timer);
   }, [currentBeat, beatPlain, shownChars, speechOutcome, advance]);
+
+  // A seat keeps its move until the story has reached it, then shows how it went.
+  const [told, setTold] = useState<ReadonlySet<string>>(new Set());
+  const [lingering, setLingering] = useState(false);
+  const busy = !!campaign.dmStatus || !!currentBeat || !!activeDice || queueRef.current.length > 0;
+  const moveKeys = useMemo(
+    () => Object.entries(campaign.seatMoves || {}).filter(([, move]) => move.told).map(([id, move]) => `${id} ${move.at}`),
+    [campaign.seatMoves]
+  );
+  const moveKeysRef = useRef(moveKeys);
+  moveKeysRef.current = moveKeys;
+  const reached = currentBeat?.about && shownChars >= beatPlain.length ? currentBeat.about : null;
+  useEffect(() => {
+    if (!reached) return;
+    setTold((now) => new Set([...now, ...moveKeysRef.current.filter((key) => reached.includes(key.split(" ")[0]))]));
+  }, [reached]);
+  useEffect(() => {
+    if (busy) return;
+    // A short wait, so the gap between an answer arriving and its first line spoils nothing.
+    const show = setTimeout(() => { setTold(new Set(moveKeysRef.current)); setLingering(true); }, 500);
+    const rest = setTimeout(() => setLingering(false), LINGER_MS);
+    return () => { clearTimeout(show); clearTimeout(rest); setLingering(false); };
+  }, [busy]);
+  // Nothing left to play here: leave the results up a moment, then go where the story is being written.
+  useEffect(() => {
+    if (busy || !live.focusedLocationId || live.focusedLocationId === place) return;
+    const go = setTimeout(() => cutTo(live.focusedLocationId!), 3500);
+    return () => clearTimeout(go);
+  }, [busy, live.focusedLocationId, place, cutTo]);
+  const revealed = useMemo(() => new Set(moveKeys.filter((key) => told.has(key)).map((key) => key.split(" ")[0])), [moveKeys, told]);
 
   // Space / click skips typing, then skips the hold.
   const skip = useCallback(() => {
@@ -409,11 +520,12 @@ export default function HostStage({
   const presentingSentRef = useRef<boolean | null>(null);
   useEffect(() => {
     if (debugMode) return;
-    const isPresenting = !!currentBeat || queueRef.current.length > 0;
+    const isPresenting = !!currentBeat || !!activeDice || queueRef.current.length > 0;
+    const locationIds = [...new Set([...(currentBeat || activeDice ? [place] : []), ...queueRef.current.map((beat) => beat.locationId)])].filter(Boolean);
     if (!isPresenting && presentingSentRef.current === false) return;
     presentingSentRef.current = isPresenting;
-    api.party({ campaignId: campaign.id, action: "presenting", active: isPresenting, hostToken: tvToken }).catch(() => undefined);
-  }, [campaign.id, currentBeat, pump, tvToken, debugMode]);
+    api.party({ campaignId: campaign.id, action: "presenting", active: isPresenting, locationIds, hostToken: tvToken }).catch(() => undefined);
+  }, [campaign.id, currentBeat, activeDice, place, pump, tvToken, debugMode]);
 
   // Host fast-forward: flush the ENTIRE queue right now (not just the current
   // beat) and immediately tell the server playback is done, so a long turn
@@ -479,51 +591,93 @@ export default function HostStage({
   const [darkUntil, setDarkUntil] = useState(0);
   const [pulseUntil, setPulseUntil] = useState(0);
 
+  const gentle = useGentle();
+  const [rattling, setRattling] = useState(false);
+  const [struck, setStruck] = useState<{ id: string; kind: "hit" | "heal"; key: number } | null>(null);
+  const [murmur, setMurmur] = useState<{ key: number; words: string[] } | null>(null);
+  const later = useCallback((ms: number, work: () => void) => {
+    if (ms <= 0) return work();
+    const timer = setTimeout(() => { effectTimers.current.delete(timer); work(); }, ms);
+    effectTimers.current.add(timer);
+  }, []);
+  const saying = useRef("");
+  saying.current = beatPlain;
+  const wired = WIRED.has(visual.key);
+
+  // What one effect looks and sounds like, now. The scene performs it from the
+  // inside; the page's own simpler version is only for screens that cannot.
+  const perform = useCallback((strike: Strike) => {
+    const { visual: kind, strength, who } = strike, x = who ? seatOf(who) : 0.5;
+    for (const layer of strike.layers) later(layer.after ?? 0, () => playSfx(layer.cue, strength * 0.6 + 0.4 * (layer.gain ?? 1), undefined, { x: layer.x ?? x }));
+    if (who && kind) setStruck((was) => ({ id: who, kind: kind === "heal" || kind === "holy" ? "heal" : "hit", key: (was?.key ?? 0) + 1 }));
+    if (!kind) return;
+    const hush = HUSH[kind];
+    if (hush) { bgmHush(...hush); ambienceHush(...hush); }
+    if (kind === "whispers") {
+      const words = saying.current.split(/\s+/).filter((word) => word.length > 2), from = (n: number) => words.slice(Math.floor((words.length * n) / 3)).slice(0, 3).join(" ");
+      setMurmur((was) => ({ key: (was?.key ?? 0) + 1, words: words.length > 5 ? [from(0), from(1), from(2)] : [] }));
+    }
+    const shown = atmosphereRef.current?.burst(kind, { strength, x }) ?? false;
+    if (kind === "shake" || kind === "shockwave") {
+      if (!shown) setShakeKey((k) => k + 1);
+      else { setRattling(true); later(700, () => setRattling(false)); }
+    }
+    if (shown) return;
+    switch (kind) {
+      case "flash":
+      case "lightning": if (!gentle) setFlashKey((k) => k + 1); break;
+      case "darkness":
+      case "shadow": setDarkUntil(Date.now() + 4500); break;
+      case "heartbeat": setPulseUntil(Date.now() + 5200); break;
+      case "shake": case "rain": case "snow": case "fog": case "embers": break;
+      default: setScreenEffect((was) => ({ kind, strength, key: (was?.key ?? 0) + 1 }));
+    }
+  }, [gentle, later]);
+
   // Fire a single stage effect (with its repeat/delay envelope). Shared by the
   // turn-level effects queue (campaign.effects) and beat-linked effects that
   // fire the instant their story beat performs.
   const fireEffect = useCallback((kind: StageEffectKind | undefined, strength = 0.6, repeat?: number, delayMs?: number, cues?: SfxCue[]) => {
     const times = Math.max(1, Math.min(12, Math.round(Number(repeat) || 1)));
     const gap = Math.max(0, Math.min(10000, Number(delayMs) || 0));
-    const fire = () => {
-      for (const cue of cues || []) playSfx(cue, strength);
-      if (!kind) return;
-      const useDefaultSound = !cues?.length;
-      switch (kind) {
-        case "shake": setShakeKey((k) => k + 1); if (useDefaultSound) playSfx("rumble", strength); break;
-        case "flash": setFlashKey((k) => k + 1); if (useDefaultSound) playSfx("flash", strength); break;
-        case "darkness": setDarkUntil(Date.now() + 4500); if (useDefaultSound) playSfx("darkness"); break;
-        case "heartbeat": setPulseUntil(Date.now() + 5200); if (useDefaultSound) playSfx("heartbeat"); break;
-        case "shockwave":
-        case "heal":
-        case "glitch":
-        case "spotlight": {
-          setScreenEffect((previous) => ({ kind, strength, key: (previous?.key ?? 0) + 1 }));
-          if (useDefaultSound) playSfx(kind === "shockwave" ? "rumble" : kind === "spotlight" ? "reveal" : kind, strength);
-          break;
-        }
-        default: {
-          atmosphereRef.current?.burst(kind, strength);
-          // The weather effects are VISUAL-ONLY particles — a downpour used to
-          // start on screen while the room stayed silent. Swell the matching
-          // environmental bed underneath for the life of the effect, unless the
-          // DM named its own cues (then they own the sound) or that bed is
-          // already part of the standing scene.
-          if (useDefaultSound) {
-            const bed = EFFECT_AMBIENCE[kind];
-            if (bed) ambienceAccent(bed, 7000, strength);
-          }
-        }
-      }
-    };
-    for (let i = 0; i < times; i += 1) {
-      if (i === 0 || gap === 0) fire();
-      else {
-        const timer = setTimeout(() => { effectTimers.current.delete(timer); fire(); }, gap * i);
-        effectTimers.current.add(timer);
-      }
-    }
-  }, []);
+    // The storyteller's own sounds replace the usual ones.
+    const layers = cues?.length ? cues.map((cue) => ({ cue })) : kind ? soundsOf(kind, strength, wired) : [];
+    // A downpour used to start on screen while the room stayed silent, so
+    // weather swells its own recording for as long as it lasts.
+    const bed = kind && !cues?.length ? EFFECT_AMBIENCE[kind] : undefined;
+    for (let i = 0; i < times; i += 1) later(gap * i, () => {
+      perform({ visual: kind, layers, strength });
+      if (bed) ambienceAccent(bed, 7000, strength);
+    });
+  }, [later, perform, wired]);
+
+  const acoustics = campaign.ambience?.acoustics?.join();
+  useEffect(() => sfxSetSpace((acoustics ? acoustics.split(",") : []) as AmbienceAcoustic[]), [acoustics]);
+
+  // Marks and facts wait for their word: the one being spoken when there is a
+  // voice, otherwise the one being written.
+  const typed = useRef(0), outcome = useRef(speechOutcome);
+  typed.current = shownChars;
+  outcome.current = speechOutcome;
+  useEffect(() => {
+    const beat = currentBeat;
+    if (!beat || (!beat.marks && !beat.facts) || beatFxFiredRef.current.has(beat.id.split("#")[0])) return;
+    const text = plainText(parseInline(beat.content || "")), all = Math.max(1, lettersIn(text));
+    let waiting = [
+      ...(beat.marks || []).map((mark) => ({ at: mark.at, fire: () => fireEffect(mark.visual, 0.8, 1, 0, mark.cue ? [mark.cue] : undefined) })),
+      ...(beat.facts || []).map((fact) => ({ at: fact.at, fire: () => perform(strikeOf(fact, text)) })),
+    ].map((item, index) => ({ ...item, key: `${beat.id}@${index}`, share: item.at / all, char: charAtLetter(text, item.at) }));
+    const timer = setInterval(() => {
+      const voice = voiceAt(), silent = outcome.current?.beatId === beat.id;
+      waiting = waiting.filter((item) => {
+        if (voice !== undefined ? voice < item.share : !silent || typed.current < item.char) return true;
+        if (!beatFxFiredRef.current.has(item.key)) { beatFxFiredRef.current.add(item.key); item.fire(); }
+        return false;
+      });
+      if (!waiting.length) clearInterval(timer);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [currentBeat, fireEffect, perform, voiceAt]);
 
   useEffect(() => {
     const effects = campaign.effects || [];
@@ -545,7 +699,7 @@ export default function HostStage({
   useEffect(() => {
     const beat = currentBeat;
     if (!beat?.effect || !beat.id) return;
-    if (beatFxFiredRef.current.has(beat.id)) return;
+    if (beatFxFiredRef.current.has(beat.id) || beatFxFiredRef.current.has(beat.id.split("#")[0])) return;
     beatFxFiredRef.current.add(beat.id);
     fireEffect(beat.effect.visual, beat.effect.strength ?? 0.6, beat.effect.repeat, beat.effect.delayMs, beat.effect.cues);
   }, [currentBeat, fireEffect]);
@@ -810,6 +964,9 @@ export default function HostStage({
     setShakeKey(0);
     setFlashKey(0);
     setScreenEffect(null);
+    setRattling(false);
+    setStruck(null);
+    setMurmur(null);
     setDarkUntil(0);
     setPulseUntil(0);
     setActiveDice(null);
@@ -862,6 +1019,8 @@ export default function HostStage({
     [campaign.players, focusedId, focusHasPlayers]
   );
 
+  const foes = campaign.turnState?.classic ? campaign.turnState.foes?.join() : undefined;
+  const rank = (npc: StoryCharacter) => (!foes ? 0 : !foes.split(",").includes(npc.id) ? 2 : npc.canAct === false ? 1 : 0);
   const npcsOnStage = useMemo(
     () =>
       campaign.storyCharacters
@@ -869,15 +1028,19 @@ export default function HostStage({
         // (HP) is enough; enemies shouldn't be invisible until art is painted.
         .filter((npc) => !npc.claimedByPlayerId && npc.status !== "Future NPC" && (npc.portraitUrl || (npc.stats && npc.stats.length > 0) || npc.status))
         .filter((npc) => !focusHasPlayers || !focusedId || !npc.locationId || npc.locationId === focusedId)
-        .slice(-4),
-    [campaign.storyCharacters, focusedId, focusHasPlayers]
+        // In a fight the foes come first, those still standing above those who fell.
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(foes ? 0 : -4, foes ? 5 : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [campaign.storyCharacters, focusedId, focusHasPlayers, foes]
   );
 
-  // Heroes currently in OTHER locations (split party) — shown as a small hint.
-  const elsewhereCount = useMemo(
-    () => (focusedId ? campaign.players.filter((p) => p.locationId && p.locationId !== focusedId && !p.away).length : 0),
-    [campaign.players, focusedId]
+  // Heroes whose scene is somewhere else sit at the end of the row, smaller.
+  const elsewherePlayers = useMemo(
+    () => campaign.players.filter((p) => !p.away && !railPlayers.includes(p)),
+    [campaign.players, railPlayers]
   );
+  const elsewhereCount = elsewherePlayers.length;
 
   const questLine = useMemo(() => {
     if (!campaign.showQuestOnTV || !campaign.questLog) return null;
@@ -981,7 +1144,7 @@ export default function HostStage({
 
   return (
     <div
-      className={`stage screen ${debugMode ? "stage-debug" : ""} ${shaking ? "stage-shake" : ""} ${pulsing ? "stage-pulse" : ""} ${campaign.status === "completed" ? "stage-completed" : ""}`}
+      className={`stage screen ${debugMode ? "stage-debug" : ""} ${shaking ? "stage-shake" : ""} ${rattling ? "stage-rattle" : ""} ${pulsing ? "stage-pulse" : ""} ${campaign.status === "completed" ? "stage-completed" : ""}`}
       data-music-theme={visual.key}
       onClick={skip}
     >
@@ -997,7 +1160,6 @@ export default function HostStage({
             className={`backdrop-layer ${index === layers.length - 1 ? "front" : "back"} kenburns-${layer.key % 2}`}
           />
         ))}
-        <div className="stage-grade" style={{ background: MOOD_GRADES[mood] || MOOD_GRADES.calm }} />
       </div>
 
       {/* Unmounted under the finale: the reel covers the stage completely, so
@@ -1005,14 +1167,18 @@ export default function HostStage({
           can see — on a smart TV that is the difference between a smooth
           finale and a stuttering one. */}
       {activeEnding || debugScene ? null : (
-        <StageAtmosphere fullWorld={layers.length === 0} ref={atmosphereRef} mood={mood} intensity={intensity} theme={visual.key} visuals={campaign.ambience?.visuals} />
+        <StageWorld ref={atmosphereRef} theme={visual.key} seed={campaign.joinCode} mood={mood} intensity={intensity} visuals={campaign.ambience?.visuals}
+          painting={layers[layers.length - 1]?.url} setting={settingOf(campaign)} gentle={gentle} resting={!!activeDice} />
       )}
 
+      <div className="stage-grade" style={{ background: MOOD_GRADES[mood] || MOOD_GRADES.calm }} />
       <div className="stage-grain" aria-hidden />
       <div className={`stage-darkness ${dark ? "on" : ""}`} aria-hidden />
       {flashKey ? <div key={`flash-${flashKey}`} className="stage-flash" aria-hidden /> : null}
       {screenEffect ? <div key={`screen-${screenEffect.key}`} className={`stage-screen-effect effect-${screenEffect.kind}`} style={{ opacity: screenEffect.strength }} aria-hidden><span /></div> : null}
+      {murmur?.words.length ? <div key={`murmur-${murmur.key}`} className="stage-murmur" aria-hidden>{murmur.words.map((words, index) => <span key={index}>{words}</span>)}</div> : null}
       <div className="stage-vignette" aria-hidden />
+      <div className="stage-floor" aria-hidden />
 
       {/* Top chrome */}
       <header className="stage-mast">
@@ -1044,40 +1210,17 @@ export default function HostStage({
         </span>
       </header>
 
-      {/* Hero rail (players, left) — only those in the focused location */}
-      <aside className="stage-rail left">
-        {railPlayers.map((player) => {
-          const color = accentColor(player.color);
-          const hp = player.stats.find((stat) => stat.name.toUpperCase() === "HP");
-          const speaking = currentBeat?.playerId === player.id;
-          const activeTurn = campaign.turnState?.mode === "combat" && campaign.turnState?.activeId === player.id;
-          const down = player.canAct === false;
-          return (
-            <div key={player.id} className={`rail-card ${speaking ? "speaking" : ""} ${activeTurn ? "active-turn" : ""} ${down ? "downed" : ""}`} style={{ borderColor: `${color}` }}>
-              <div className="rail-portrait">
-                {player.portraitUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={player.portraitUrl} alt={player.characterName || player.name} />
-                ) : (
-                  <span className="forge-circle small" aria-hidden />
-                )}
-              </div>
-              <div className="rail-info">
-                <span className="rail-name" style={{ color }}>
-                  {activeTurn ? "▶ " : ""}{player.characterName || player.name}
-                </span>
-                {hp ? (
-                  <span className="rail-hp">
-                    <span className="rail-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (hp.value / Math.max(hp.maxValue, 1)) * 100))}%` }} />
-                    <span className="rail-hp-text">{hp.value}/{hp.maxValue}</span>
-                  </span>
-                ) : null}
-                {player.status ? <span className="rail-status">{player.status}</span> : null}
-              </div>
-            </div>
-          );
-        })}
-      </aside>
+      <FightOrder campaign={campaign} loc={campaign.locations?.find((l) => l.id === focusedId)}
+        moving={activeDice?.speaker || (activeDice?.isNpc ? activeDice.group?.[0].speaker : undefined) || (currentBeat?.quick ? currentBeat.content : undefined)} />
+
+      {cut ? (
+        <div className="place-card" role="status">
+          <strong>{cut.name}</strong>
+          {cut.heroes ? <span>{cut.heroes}</span> : null}
+        </div>
+      ) : null}
+
+      <PartySeats campaign={campaign} here={railPlayers} elsewhere={elsewherePlayers} busy={busy} lingering={lingering} revealed={revealed} speaking={currentBeat?.about || NOBODY} struck={struck} />
 
       {/* NPC rail (right) */}
       <aside className="stage-rail right">
@@ -1088,7 +1231,7 @@ export default function HostStage({
           const isGroup = npc.isGroup || (npc.count !== undefined && npc.count !== 1);
           const remaining = npc.count;
           return (
-            <div key={npc.id} className={`rail-card npc ${speaking ? "speaking" : ""}`} style={{ borderColor: color }}>
+            <div key={npc.id} data-npc={npc.id} className={`rail-card npc ${campaign.turnState?.activeId === npc.id ? "active-turn" : ""} ${npc.canAct === false ? "downed" : ""} ${speaking ? "speaking" : ""} ${struck?.id === npc.id ? `is-struck-${struck.kind}-${struck.key % 2}` : ""}`} style={{ borderColor: color }}>
               <div className="rail-portrait">
                 {npc.portraitUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -1107,10 +1250,11 @@ export default function HostStage({
                     <span className="rail-hp-text">{hp.value}/{hp.maxValue}</span>
                   </span>
                 ) : null}
-                {isGroup && remaining !== undefined ? (
+                {isGroup && remaining !== undefined && !(foes && remaining === npc.maxCount) ? (
                   <span className="rail-status">{remaining} left{npc.maxCount ? ` / ${npc.maxCount}` : ""}</span>
                 ) : null}
-                {npc.status ? <span className="rail-status">{npc.status}</span> : null}
+                {npc.effects?.length ? <span className="rail-status">{npc.effects.map((e) => EFFECT_LABELS[e.name]).join(", ")}</span> : null}
+                {foes && npc.plan ? <span className="rail-intent">{npc.plan.text}</span> : npc.status ? <span className="rail-status">{npc.status}</span> : null}
               </div>
             </div>
           );
@@ -1130,7 +1274,6 @@ export default function HostStage({
                 <span className="beat-speaker" style={{ color: speakerColor(currentBeat) }}>
                   {currentBeat.speaker}
                 </span>
-                {currentBeat.type === "playerAction" ? <span className="beat-tag">acts</span> : null}
                 {currentBeat.itemUsed ? <span className="beat-tag item">✦ {currentBeat.itemUsed}</span> : null}
                 {currentBeat.abilityUsed ? <span className="beat-tag ability">✧ {currentBeat.abilityUsed}</span> : null}
               </div>
@@ -1190,18 +1333,18 @@ export default function HostStage({
         {debugMode ? <button className={`tool-chip ${debugOpen ? "attention" : ""}`} onClick={() => setDebugOpen((open) => !open)}>Gallery</button> : null}
       </div>
 
-      {/* Debug-only Three.js scene overlays (Cosmos backdrop / Weaving loom) */}
+      {/* Debug-only Three.js scene overlays (still country / Weaving loom) */}
       {debugMode && debugScene ? (
         <div className="debug-scene-overlay" onClick={(event) => event.stopPropagation()}>
-          {debugScene === "cosmos" ? (
-            <CosmosCanvas accent={visual.accent} drama={0.85} theme={visual.key} />
+          {debugScene === "still" ? (
+            <StillCountry theme={visual.key} seed={campaign.joinCode} />
           ) : debugScene === "forge-lobby" ? (
             <FateScene mode="lobby" theme={visual.key} seed={campaign.joinCode} arrivals={campaign.players.length} />
           ) : (
             <Weaving key={previewKey} title={campaign.title} progress={loomProgress} complete={loomProgress >= 1} theme={visual.key} />
           )}
           <button className="ghost-button debug-scene-close" onClick={stopPreview}>
-            ✕ Close {debugScene === "cosmos" ? "cosmos" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
+            ✕ Close {debugScene === "still" ? "still picture" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
           </button>
         </div>
       ) : null}
@@ -1219,6 +1362,8 @@ export default function HostStage({
               effectTimers.current.add(timer);
             } else fireEffect(...args);
           }}
+          onMoment={(kind, blow) => { const hero = railPlayers[Math.floor(Math.random() * railPlayers.length)]; if (hero) perform(strikeOf({ kind, id: hero.id, at: 0, share: 0.45 }, blow)); }}
+          onTable={(table) => { setDebugScene(null); setDebugOutro(null); onDebugTable?.(table); }}
           onDice={previewDice} onBeat={previewBeat} onAmbience={previewAmbience} onBackdrop={previewBackdrop}
           onSigil={() => setDebugSigil((shown) => !shown)} onTome={() => setTomeOpen(true)}
           onStop={stopPreview} onReset={resetPreview} onHide={() => setDebugOpen(false)} onExit={onExit}

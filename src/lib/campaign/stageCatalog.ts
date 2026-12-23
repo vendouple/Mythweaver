@@ -1,7 +1,8 @@
 /** Shared by model tools, persisted-state validation, and the stage preview UI. */
 export const EFFECT_KINDS = [
   "shake", "flash", "embers", "fog", "rain", "snow", "darkness", "heartbeat",
-  "shockwave", "heal", "glitch", "spotlight"
+  "shockwave", "heal", "glitch", "spotlight",
+  "lightning", "hit", "fire", "frost", "poison", "holy", "shadow", "whispers", "timestop"
 ] as const;
 
 export const SFX_CUES = [
@@ -20,6 +21,11 @@ export const SFX_CUES = [
   "page-turn", "quill-write", "bell", "clock-tick", "crowd-gasp", "applause",
   "vault-open", "vault-open-light", "vault-open-heavy", "sliding-door-heavy", "sliding-door-heavy-close",
   "vault-close", "vault-close-light", "vault-close-heavy", "safe-dial", "safe-dial-old",
+  "door-slam", "light-flicker", "blade-hit", "blunt-hit", "armor-hit", "miss-whoosh", "body-fall", "punch", "sword-draw", "whip-crack",
+  "magic-fire", "magic-ice", "magic-lightning", "magic-poison", "magic-holy", "magic-dark", "magic-earth", "summon", "invisibility", "barrier-up",
+  "ice-crack", "lava-bubble", "torch-ignite", "steam-hiss", "water-drip", "rockslide", "boulder-roll", "tree-fall", "branch-snap", "bush-rustle",
+  "monster-growl", "wolf-howl", "bat-swarm", "wings-flap", "hiss", "bones-rattle", "distant-scream", "breathing-heavy",
+  "chest-open", "potion-drink", "lockpick", "key-jingle", "portcullis", "rope-bridge", "gear-clank", "time-hold", "gong",
   "intro-rise", "outro-resolve"
 ] as const;
 

@@ -28,12 +28,19 @@ type Specks = {
   glows?: boolean;
 };
 
+/** The view over a painting, and how much of the air a unit away from it is filled: the picture and a little around it. */
+export const GLASS_FOV = 40;
+const FILLED = 2 * Math.tan((GLASS_FOV * Math.PI) / 360) * 1.2;
+
 /**
  * Specks by the hundred in a box of air around the camera. Where each one is
  * follows from the wind so far, so the page only moves two numbers. The box
  * goes with the camera, but what is in it stays where it is in the world.
+ *
+ * Over a painting, where `aspect` is given, the camera never moves. There each
+ * speck keeps its distance and crosses the picture, so none are out of sight.
  */
-function createSpecks(d: Dials, look: Specks, box: THREE.Vector3, glass: boolean, rand: () => number) {
+function createSpecks(d: Dials, look: Specks, box: THREE.Vector3, aspect: { value: number } | undefined, rand: () => number) {
   const { count, glows = false } = look;
   const seeds = new THREE.InstancedBufferAttribute(Float32Array.from({ length: count * 4 }, rand), 4);
   // In order of chance, so fewer of them can be drawn when few are wanted.
@@ -45,11 +52,20 @@ function createSpecks(d: Dials, look: Specks, box: THREE.Vector3, glass: boolean
 
   // Speeds come in eighths, so the distance gone can start over without anything jumping.
   const pace: N = luck.mul(4).floor().add(6).div(8);
-  const room = vec3(box.x, box.y, box.z), cell: N = fract(s.xyz.add((gone as N).mul(pace).sub(middle).div(room)));
   const wander: N = vec3(sin(d.time.mul(beat).add(s.x.mul(40))), sin(d.time.mul(beat).mul(0.7).add(s.y.mul(40))).mul(0.5), sin(d.time.mul(beat).mul(0.83).add(s.z.mul(40))));
-  const at: N = cell.sub(0.5).mul(room).add(middle).add(wander.mul(sway));
-  const rim: N = abs(cell.sub(0.5)).oneMinus().sub(0.5), away: N = at.sub(cameraPosition).length();
-  const seen: N = smoothstep(0, 0.07, min(rim.x, min(rim.y, rim.z))).mul(smoothstep(0.35, 1.3, away)).mul(smoothstep(15, 9, away));
+  let at: N, seen: N, least: N = float(0);
+  if (aspect) {
+    // Nearness comes in steps too. The nearest are out of focus, large and faint; the furthest never thinner than a pixel.
+    const near: N = s.z.mul(80).add(1.2).sqrt().reciprocal().mul(64).round().div(64), off: N = near.reciprocal();
+    at = (vec3 as N)(fract(s.xy.add((gone as N).xy.mul(near).mul(pace))).sub(0.5).mul(vec2(aspect as N, 1)).mul(off).mul(FILLED), off.negate()).add(wander.mul(sway));
+    seen = smoothstep(1, 3.6, off).mul(0.62).add(0.38);
+    least = off.mul(0.0011);
+  } else {
+    const room = vec3(box.x, box.y, box.z), cell: N = fract(s.xyz.add((gone as N).mul(pace).sub(middle).div(room)));
+    at = cell.sub(0.5).mul(room).add(middle).add(wander.mul(sway));
+    const rim: N = abs(cell.sub(0.5)).oneMinus().sub(0.5), away: N = at.sub(cameraPosition).length();
+    seen = smoothstep(0, 0.07, min(rim.x, min(rim.y, rim.z))).mul(smoothstep(0.35, 1.3, away)).mul(smoothstep(15, 9, away));
+  }
 
   const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false });
   if (glows) {
@@ -61,16 +77,22 @@ function createSpecks(d: Dials, look: Specks, box: THREE.Vector3, glass: boolean
     m.blendDstAlpha = THREE.OneFactor;
   }
   m.positionNode = at;
-  const width: N = size.mul(luck.mul(0.95).add(0.55)), turned: N = cos(d.time.mul(tumble).mul(luck.add(0.6)).add(s.x.mul(TAU)));
+  const width: N = max(size.mul(luck.mul(0.95).add(0.55)), least), turned: N = cos(d.time.mul(tumble).mul(luck.add(0.6)).add(s.x.mul(TAU)));
   m.scaleNode = vec2(width.mul(mix(1, abs(turned).mul(0.85).add(0.15), tumble.min(1))), width.mul(max(1, long)));
   // A streak points the way it moves across the picture.
   const p: N = cameraViewMatrix.mul(vec4(at, 1)).xyz, v: N = cameraViewMatrix.mul(vec4(path, 0)).xyz;
   const along: N = atan(v.x.mul(p.z).sub(p.x.mul(v.z)), p.y.mul(v.z).sub(v.y.mul(p.z)));
   m.rotationNode = mix(s.y.mul(TAU).add(d.time.mul(tumble).mul(luck.sub(0.5))), along, long.min(1));
   const shade: N = varying(seen.mul(sin(d.time.mul(luck.mul(5).add(3)).add(s.z.mul(TAU))).mul(flicker).add(1).sub(flicker)));
-  const round: N = smoothstep(1, mix(float(0), float(0.72), hard), uv().sub(0.5).length().mul(2));
-  const body: N = mix(round.mul(round), round, hard);
-  m.colorNode = vec4(mix(first, second, varying(fract(luck.mul(7.7)).greaterThan(0.5).select(float(1), float(0)))), body.mul(shade).mul(strength).min(1));
+  const r: N = uv().sub(0.5).length().mul(2), round: N = smoothstep(1, mix(float(0), float(0.72), hard), r);
+  let body: N = mix(round.mul(round), round, hard), colour: N = mix(first, second, varying(fract(luck.mul(7.7)).greaterThan(0.5).select(float(1), float(0))));
+  if (aspect && glows) {
+    // Nothing makes light bloom over a painting, so each brings its own: a hot point in a wide, faint halo.
+    const core: N = smoothstep(0.34, 0.08, r);
+    body = core.add(r.oneMinus().max(0).pow(2.4).mul(0.4)).min(1);
+    colour = mix(colour, vec3(1, 1, 1), core.mul(0.5));
+  }
+  m.colorNode = vec4(colour, body.mul(shade).mul(strength).min(1));
   const sprite = new THREE.Sprite(m as N);
   sprite.frustumCulled = false;
   sprite.renderOrder = 5;
@@ -92,7 +114,8 @@ function createSpecks(d: Dials, look: Specks, box: THREE.Vector3, glass: boolean
     move(dt: number, x: number, y: number, z: number, centre: THREE.Vector3) {
       middle.value.copy(centre);
       path.value.set(x, y, z);
-      gone.value.set((gone.value.x + x * dt) % span.x, (gone.value.y + y * dt) % span.y, (gone.value.z + z * dt) % span.z);
+      if (aspect) gone.value.set((gone.value.x + (x * dt) / (FILLED * aspect.value)) % 512, (gone.value.y + (y * dt) / FILLED) % 512, 0);
+      else gone.value.set((gone.value.x + x * dt) % span.x, (gone.value.y + y * dt) % span.y, (gone.value.z + z * dt) % span.z);
     },
     dispose: () => m.dispose(),
   };
@@ -132,12 +155,13 @@ export function daylight(look: Look, out: THREE.Color) {
 
 /**
  * All weather that hangs in the air. It is the same over the living country
- * and, on `glass`, over a painting; there the colours are for the page's own
- * colour space and nothing shines brighter than white.
+ * and over a painting, which has an `aspect`. There the colours are for the
+ * page's own colour space, and nothing shines brighter than white.
  */
-export function createWeather(d: Dials, theme: ThemeKey, o: { small: boolean; glass: boolean }) {
-  const rand = seeded(theme + "air"), many = o.small ? 0.4 : 1, box = o.glass ? new THREE.Vector3(12, 6.6, 8) : new THREE.Vector3(10.5, 5.6, 11);
-  const make = (look: Specks) => createSpecks(d, { ...look, count: Math.round(look.count * many) }, box, o.glass, rand);
+export function createWeather(d: Dials, theme: ThemeKey, o: { small: boolean; aspect?: { value: number } }) {
+  const rand = seeded(theme + "air"), glass = !!o.aspect, many = o.small ? 0.4 : 1, box = new THREE.Vector3(10.5, 5.6, 11);
+  // A light over a painting is drawn with its halo, so it needs the room.
+  const make = (look: Specks) => createSpecks(d, { ...look, size: look.size * (glass && look.glows ? 3 : 1), count: Math.round(look.count * many) }, box, o.aspect, rand);
   const drift = DRIFTS[theme];
   const fields = {
     motes: make({ count: 260, size: 0.03, beat: 0.5, sway: 0.25, flicker: 0.35, glows: true }),
@@ -149,31 +173,31 @@ export function createWeather(d: Dials, theme: ThemeKey, o: { small: boolean; gl
   };
   const day = new THREE.Color(), a = new THREE.Color(), b = new THREE.Color();
   const own = drift.colors.map((c) => new THREE.Color(c));
-  /** On glass the numbers go to the page as they are, so they have to be the page's own. */
-  const ink = (color: THREE.Color) => (o.glass ? color.convertLinearToSRGB() : color);
-  const shine = o.glass ? 1 : 2.4;
+  /** Over a painting the numbers go to the page as they are, so they have to be the page's own. */
+  const ink = (color: THREE.Color) => (glass ? color.convertLinearToSRGB() : color);
+  const shine = glass ? 1 : 2.4, grain = glass ? 3.4 : 1;
   return {
     objects: Object.values(fields).map((f) => f.object),
     /** `levels` says how much of each kind there is. Loud music makes the lights in the air dance. */
     step(dt: number, look: Look, levels: Record<keyof typeof fields, number>, centre: THREE.Vector3, sparkle = 0) {
       daylight(look, day);
       const w = look.wind, lively = 1 + sparkle;
-      fields.motes.size.value = look.grain * (1 + sparkle * 0.35);
+      fields.motes.size.value = look.grain * grain * (1 + sparkle * 0.35);
       fields.motes.sway.value = look.stray;
-      fields.motes.show(levels.motes, ink(a.copy(look.mote)), ink(b.copy(look.spark)), shine * 0.62 * lively, 0.85);
+      fields.motes.show(levels.motes, ink(a.copy(look.mote)), ink(b.copy(look.spark)), shine * (glass ? 0.8 : 0.62) * lively, 0.85);
       fields.motes.move(dt, 0.12 * w, look.rise, 0.05, centre);
       fields.embers.show(levels.embers, ink(a.copy(COAL[0])), ink(b.copy(COAL[1])), shine * lively);
       fields.embers.move(dt, 0.34 * w, 0.62 + levels.embers * 0.3, 0.1, centre);
       fields.ash.show(levels.ash, ink(a.copy(CINDER[0]).multiply(day)), ink(b.copy(CINDER[1]).multiply(day)), 1, 0.85);
       fields.ash.move(dt, 0.22 * w, -0.3, 0.08, centre);
-      fields.rain.show(levels.rain, ink(a.copy(day).lerp(WHITE, 0.12)), ink(b.copy(day)), 1, o.glass ? 0.34 : 0.4);
+      fields.rain.show(levels.rain, ink(a.copy(day).lerp(WHITE, 0.12)), ink(b.copy(day)), 1, 0.4);
       fields.rain.move(dt, 0.9 * w, -7.6, 0.5, centre);
       fields.snow.show(levels.snow, ink(a.copy(day).lerp(WHITE, 0.25)), ink(b.copy(day)), 1, 0.92);
       fields.snow.move(dt, 0.3 * w, -0.66, 0.12, centre);
       a.copy(own[0]);
       b.copy(own[1]);
       if (!drift.glows) { a.multiply(day); b.multiply(day); }
-      fields.drift.show(levels.drift * (drift.share ?? 1), ink(a), ink(b), drift.glows ? shine * 0.7 * lively : 1, 0.95);
+      fields.drift.show(levels.drift * (drift.share ?? 1), ink(a), ink(b), drift.glows ? shine * (glass ? 0.9 : 0.7) * lively : 1, 0.95);
       fields.drift.move(dt, drift.blow * w, drift.fall, 0.1, centre);
     },
     dispose() { for (const f of Object.values(fields)) f.dispose(); },
@@ -182,9 +206,12 @@ export function createWeather(d: Dials, theme: ThemeKey, o: { small: boolean; gl
 
 /** Decides when lightning strikes and how its light flutters. Never more than two flashes in a strike, and seconds between strikes. */
 export function createStorm(rand: () => number) {
-  let wait = 1.6, age = 99, force = 0;
+  let wait = 1.6, age = 99, force = 0, called = 0;
   return {
+    /** One strike on the next step, as hard as `level`. */
+    call(level: number) { called = level; },
     step(dt: number, level: number, beat: boolean) {
+      if (called && dt > 0) { level = Math.max(level, called, 0.31); wait = -1; called = 0; }
       age += dt;
       wait -= dt;
       const struck = level > 0.3 && dt > 0 && (wait < 0 || (beat && age > 4));
@@ -293,14 +320,21 @@ function sheet(colour: N, lights: boolean) {
   };
 }
 
-/** Mist creeping over a painting from below, and light falling into it from above. The middle stays clear for the art and the words. */
+/**
+ * What lies over a whole painting: the gloom of bad weather, mist creeping in
+ * from below, beams falling from above, lightning, and the glow of a fire
+ * just out of the picture. The middle stays clear for the art and the words.
+ */
 export function createVeil(d: Dials, rays: N, aspect: N) {
+  const gloom = uniform(0), heat = uniform(0), front = uniform(1);
   const at: N = vec2((screenUV as N).x.sub(0.5).mul(aspect), (screenUV as N).y.oneMinus()), map = detailTexture();
   const billow: N = texture(map, vec2(at.x.mul(0.21).sub(d.blown.mul(0.007)), at.y.mul(0.5).add(d.blown.mul(0.002)))).r.mul(0.6)
     .add(texture(map, vec2(at.x.mul(0.5).sub(d.blown.mul(0.013)), at.y.mul(1.1).sub(d.blown.mul(0.003)))).r.mul(0.4));
   const low: N = smoothstep(0.95, 0, at.y), sides: N = smoothstep(0.35, 1.05, abs(at.x));
-  const thick: N = smoothstep(0.32, 0.86, billow.add(low.mul(0.34)).add(sides.mul(0.12))).mul(low.mul(0.62).add(0.2));
-  const mist = sheet(vec4(d.horizon, thick.mul(d.mist).clamp(0, 0.72)), false);
+  const thick: N = smoothstep(0.32, 0.86, billow.add(low.mul(0.34)).add(sides.mul(0.12))).mul(low.mul(0.62).add(0.2)).mul(d.mist).mul(front).clamp(0, 0.72);
+  // Mist lies over the gloom. Both are one sheet, so what is left of the painting is worked out once.
+  const dark: N = (gloom as N).mul(at.y.mul(0.35).add(0.75)), cover: N = thick.oneMinus().mul(dark.oneMinus()).oneMinus();
+  const mist = sheet(vec4((d.horizon as N).mul(thick).div(cover.max(0.001)), cover), false);
 
   // The beams fan out from a point above the frame on the left.
   const ray: N = at.sub(vec2(-0.72, 1.32)), angle: N = atan(ray.x, ray.y.negate());
@@ -308,6 +342,9 @@ export function createVeil(d: Dials, rays: N, aspect: N) {
   const shaft: N = smoothstep(0.17, 0.42, beams).mul(smoothstep(1.75, 0.35, ray.length())).mul(rays).mul(0.5);
   const near: N = at.sub(vec2((d.flashAt as N).x, 1.05)).length();
   const blink: N = d.flash.mul(near.mul(near).mul(-1.6).exp().mul(0.6).add(0.16));
-  const light = sheet(vec4((d.sunColor as N).mul(shaft).add(vec3(0.72, 0.82, 1).mul(blink)), 1), true);
-  return { mist, light };
+  // Firelight leaps in tongues, each at a pace of its own.
+  const leap: N = texture(map, vec2(at.x.mul(0.35), d.time.mul(0.11))).r.mul(0.7).add(texture(map, vec2(at.x.mul(0.9).add(0.4), d.time.mul(0.23))).r.mul(0.3));
+  const fire: N = at.y.div(leap.mul(0.42).add(0.1)).negate().exp().mul(leap.add(0.35)).mul(heat);
+  const light = sheet(vec4((d.sunColor as N).mul(shaft).add(vec3(0.72, 0.82, 1).mul(blink)).add(vec3(1, 0.42, 0.13).mul(fire)), 1), true);
+  return { mist, light, gloom, heat, front };
 }

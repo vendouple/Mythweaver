@@ -1,15 +1,16 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import type { AmbienceMood, AmbienceVisual, StageEffectKind } from "@/lib/campaign/types";
+import type { AmbienceMood, AmbienceVisual, SceneSetting, StageEffectKind } from "@/lib/campaign/types";
 import { createMusicPulse } from "@/lib/client/musicPulse";
+import type { Act } from "./forge/acts";
 import type { Wish } from "./forge/climate";
 import type { Scenery } from "./forge/play";
 import type { ThemeKey } from "./themeVisuals";
 
 export type AtmosphereHandle = {
-  /** One storyteller effect, now. */
-  burst(kind: StageEffectKind, strength: number): void;
+  /** One storyteller effect, now. False when the scene cannot show it, so the page may do it more simply. */
+  burst(kind: StageEffectKind, act: Act): boolean;
   /** Ends all running effects. */
   clear(): void;
 };
@@ -30,22 +31,29 @@ const StageWorld = forwardRef<AtmosphereHandle, {
   mood: AmbienceMood;
   intensity: number;
   visuals?: readonly AmbienceVisual[];
-  painted: boolean;
+  /** The picture behind it, if there is one. */
+  painting?: string;
+  /** What is above the scene, so it does not rain inside a room. */
+  setting?: SceneSetting;
+  /** Fewer and fainter flashes, for people they hurt. */
+  gentle?: boolean;
   /** Something else is being drawn on top, so take every other frame off. */
   resting?: boolean;
-}>(function StageWorld({ theme, seed, mood, intensity, visuals, painted, resting = false }, ref) {
+}>(function StageWorld({ theme, seed, mood, intensity, visuals, painting, setting, gentle = false, resting = false }, ref) {
   const hostRef = useRef<HTMLDivElement>(null);
   const scenery = useRef<Scenery>();
   const redraw = useRef<() => void>();
-  const wish = useRef<Wish>({ mood, intensity, visuals });
-  wish.current = { mood, intensity, visuals };
+  const painted = !!painting, wish = useRef<Wish>({ mood, intensity, visuals, painting, setting });
+  wish.current = { mood, intensity, visuals, painting, setting };
+  const soft = useRef(gentle);
+  soft.current = gentle;
   const rest = useRef(resting);
   rest.current = resting;
   /** Everything still running, including scenery that is fading out. */
   const running = useRef(new Set<() => void>());
 
   useImperativeHandle(ref, () => ({
-    burst: (kind, strength) => scenery.current?.burst(kind, strength),
+    burst: (kind, act) => scenery.current?.burst(kind, act) ?? false,
     clear: () => scenery.current?.clear(),
   }), []);
 
@@ -85,7 +93,7 @@ const StageWorld = forwardRef<AtmosphereHandle, {
       owed = 0;
     };
     const still = () => scene?.draw(0, pulse.read(0, 0));
-    const dev = window as Window & { __stageStep?: (seconds: number, dt?: number) => number };
+    const dev = window as Window & { __stageStep?: (seconds: number, dt?: number) => number; __stage?: Scenery };
     import("./forge/play")
       .then(({ createGlass, createWorld }) => (painted ? createGlass : createWorld)(mount, theme, reduced, ctrl.signal))
       .then((made) => {
@@ -93,13 +101,17 @@ const StageWorld = forwardRef<AtmosphereHandle, {
         if (ctrl.signal.aborted) return made.dispose();
         scenery.current = scene = made;
         scene.ask(wish.current);
+        scene.soften(soft.current);
         mount.dataset.shown = "true";
         // Dev only: move time by hand and hold there, so a throttled tab can be inspected.
-        if (process.env.NODE_ENV !== "production") dev.__stageStep = (seconds, dt = 1 / 30) => {
-          frozen = true;
-          for (let i = Math.round(seconds / dt); i > 0; i--) made.draw(dt, pulse.read(dt, (clock += dt)), i === 1);
-          return clock;
-        };
+        if (process.env.NODE_ENV !== "production") {
+          dev.__stage = made;
+          dev.__stageStep = (seconds, dt = 1 / 30) => {
+            frozen = true;
+            for (let i = Math.round(seconds / dt); i > 0; i--) made.draw(dt, pulse.read(dt, (clock += dt)), i === 1);
+            return clock;
+          };
+        }
         redraw.current = reduced ? still : undefined;
         if (reduced) still();
         else {
@@ -114,6 +126,7 @@ const StageWorld = forwardRef<AtmosphereHandle, {
       });
     return () => {
       delete dev.__stageStep;
+      delete dev.__stage;
       redraw.current = undefined;
       if (!scene || !host.isConnected) return stop();
       mount.dataset.leaving = "true";
@@ -125,7 +138,8 @@ const StageWorld = forwardRef<AtmosphereHandle, {
   useEffect(() => {
     scenery.current?.ask(wish.current);
     redraw.current?.();
-  }, [mood, intensity, weather]);
+  }, [mood, intensity, weather, painting, setting]);
+  useEffect(() => scenery.current?.soften(gentle), [gentle]);
 
   return <div className="stage-worlds" ref={hostRef} aria-hidden />;
 });

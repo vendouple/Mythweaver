@@ -12,7 +12,7 @@ campaign changes. The four tabs cover Scenes, Stage, Audio, and Dice; the theme
 selector includes every supported genre.
 
 - Scenes previews the real Worldforge intro with simulated progress and a final
-  hold, the lobby/cosmos, and all six real outro finales. Select again to replay.
+  hold, the lobby, and all six real outro finales. Select again to replay.
 - Stage previews beat text, particle effects, and the new shockwave, restorative
   glow, signal glitch, and spotlight accents. Paired presets use optional SFX.
 - Audio searches all cues and shows recorded, synthesized, or missing status.

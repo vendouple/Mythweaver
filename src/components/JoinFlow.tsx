@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, loadSeat, saveSeat, StoredSeat } from "@/lib/client/api";
 import type { ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
+import { ANCESTRIES, CLASSES } from "@/lib/rules/classes";
+import { fullRules } from "@/lib/rules/sheet";
 
 /** Retry cadence while the opening weave still holds the doors shut. */
 const QUEUE_RETRY_MS = 6000;
@@ -28,6 +30,10 @@ export default function JoinFlow({
   const [step, setStep] = useState<"code" | "picker" | "character">("code");
   const [code, setCode] = useState(initialCode?.toUpperCase() || "");
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  /** Full D&D only: which class and ancestry this hero is. Empty lets the backstory decide. */
+  const [dnd, setDnd] = useState(false);
+  const [className, setClassName] = useState("");
+  const [ancestry, setAncestry] = useState("");
   const [tableTitle, setTableTitle] = useState<string | null>(null);
   const [reconnectable, setReconnectable] = useState<{ id: string; name: string; characterName?: string }[]>([]);
   const [name, setName] = useState("");
@@ -61,6 +67,7 @@ export default function JoinFlow({
       setCode(found.joinCode);
       setCampaignId(found.id);
       setTableTitle(found.title);
+      setDnd(fullRules(found));
       await refreshReconnectable(found.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reach the table.");
@@ -93,7 +100,7 @@ export default function JoinFlow({
       const { result } = await api.generate({
         type: "character",
         joinCode: code,
-        prompt: background.trim() || undefined,
+        prompt: [dnd && ancestry ? ANCESTRIES[ancestry as keyof typeof ANCESTRIES].name : "", dnd && className ? CLASSES[className as keyof typeof CLASSES].name : "", background.trim()].filter(Boolean).join(". ") || undefined,
         characterName: characterName.trim() || undefined,
         personality: personality.trim() || undefined
       });
@@ -160,7 +167,8 @@ export default function JoinFlow({
           name: name.trim(),
           characterName: characterName.trim(),
           background: background.trim(),
-          personality: personality.trim()
+          personality: personality.trim(),
+          ...(dnd ? { className, ancestry } : {})
         }),
       false
     );
@@ -265,6 +273,17 @@ export default function JoinFlow({
               placeholder="Character name — or leave blank and be surprised"
               onChange={(event) => setCharacterName(event.target.value)}
             />
+            {dnd ? ([["Class", CLASSES, className, setClassName], ["Ancestry", ANCESTRIES, ancestry, setAncestry]] as const).map(([label, choices, value, choose]) => (
+              <div key={label} role="group" aria-label={label}>
+                <span className="director-label">{label}</span>
+                <div className="pick-grid">
+                  <button type="button" aria-pressed={!value} onClick={() => choose("")}><b>Choose for me</b><small>From your backstory</small></button>
+                  {Object.entries(choices).map(([id, info]) => (
+                    <button key={id} type="button" aria-pressed={value === id} onClick={() => choose(id)}><b>{info.name}</b><small>{info.blurb}</small></button>
+                  ))}
+                </div>
+              </div>
+            )) : null}
             <label htmlFor="backstory" className="director-label">Backstory (optional)</label>
             <textarea id="backstory"
               className="field textarea slim"

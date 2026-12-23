@@ -36,11 +36,13 @@ export function rollDice(notation: string): DiceRoll {
   return { notation: normalized, rolls, modifier, total };
 }
 
-export function rollD20Mode(mode: "normal" | "advantage" | "disadvantage" = "normal") {
-  if (mode === "normal") return rollDice("1d20");
+/** A d20 thrown once, or twice keeping the better or worse, plus a bonus. */
+export function rollD20Mode(mode: "normal" | "advantage" | "disadvantage" = "normal", modifier = 0) {
+  const bonus = modifier ? `${modifier > 0 ? "+" : ""}${modifier}` : "";
+  if (mode === "normal") return rollDice(`1d20${bonus}`);
   const rolls = [rollDice("1d20").rolls[0], rollDice("1d20").rolls[0]];
   const chosen = mode === "advantage" ? Math.max(...rolls) : Math.min(...rolls);
-  return { notation: `1d20 ${mode}`, rolls, modifier: 0, total: chosen };
+  return { notation: `1d20${bonus} ${mode}`, rolls, modifier, total: chosen + modifier };
 }
 
 /**
@@ -79,6 +81,9 @@ export function difficultyDcBias(difficulty?: Difficulty | string): number {
     default: return 0;
   }
 }
+
+/** The same setting for a foe's roll against a hero: harder games make foes surer, not clumsier. */
+export const foeDcBias = (difficulty?: Difficulty | string) => 0 - difficultyDcBias(difficulty);
 
 /**
  * The highest EFFECTIVE d20 DC that still leaves a check winnable, per

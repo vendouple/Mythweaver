@@ -1,9 +1,11 @@
-import type { AmbienceMood, Campaign } from "./types";
+import { SETTINGS } from "./setting";
+import type { AmbienceMood, Campaign, SceneSetting } from "./types";
 
 export const DIRECTION_MOODS: AmbienceMood[] = ["calm", "tense", "adrenaline", "battle", "boss", "mystery", "dread", "triumph", "wonder", "somber"];
 export type BackdropIntent = { mode: "keep" | "reuse" | "new"; backgroundId?: string; prompt?: string };
 export type TurnDirection = {
   sceneDescription?: string;
+  setting?: SceneSetting;
   backdrop?: BackdropIntent;
   music?: { mood: AmbienceMood; intensity?: number; changeTrack?: boolean };
   combat?: "keep" | "start" | "end";
@@ -11,10 +13,11 @@ export type TurnDirection = {
 
 export const directionSchema = {
   type: "object", description: "Own the final physical scene and music. Supply every turn. Keep only when the displayed image depicts the actual place, not merely the same theme. Tools already queued must not be duplicated.",
-  required: ["sceneDescription", "backdrop", "music", "combat"],
+  required: ["sceneDescription", "setting", "backdrop", "music", "combat"],
   properties: {
     combat: { type: "string", enum: ["keep", "start", "end"], description: "Independent of mood. Start ONLY when an identified hostile actually engages; end only an existing fight clearly over. Threats, dread, countdowns and environmental HP mean keep." },
     sceneDescription: { type: "string", description: "Concrete physical setting AFTER these beats: room/area, visible features, lighting. Not plot summary." },
+    setting: { type: "string", enum: SETTINGS, description: "What is above this scene: sky, a roof, rock or water. Weather only falls outdoors." },
     backdrop: { type: "object", required: ["mode"], properties: {
       mode: { type: "string", enum: ["keep", "reuse", "new"] },
       backgroundId: { type: "string", description: "Existing image ID for reuse." },
@@ -33,6 +36,8 @@ export function normalizeDirection(raw: unknown, campaign: Campaign): TurnDirect
   const result: TurnDirection = {};
   if (["keep", "start", "end"].includes(value.combat)) result.combat = value.combat;
   if (typeof value.sceneDescription === "string" && value.sceneDescription.trim()) result.sceneDescription = value.sceneDescription.trim().slice(0, 2400);
+  const setting = SETTINGS.find((s) => s === value.setting);
+  if (setting) result.setting = setting;
   const b = value.backdrop;
   if (b && typeof b === "object") {
     if (b.mode === "keep" && campaign.currentImageUrl) result.backdrop = { mode: "keep" };

@@ -9,6 +9,7 @@ import {
   bgmSetVolume,
   subscribeBgm
 } from "@/lib/client/audio";
+import { setGentle, useGentle } from "@/lib/client/gentle";
 import { sfxGetVolume, sfxSetVolume } from "@/lib/client/sfx";
 import {
   ambienceGetVolume,
@@ -26,6 +27,7 @@ import {
  */
 export default function MusicWidget() {
   const [open, setOpen] = useState(false);
+  const gentle = useGentle();
   const [blocked, setBlocked] = useState(false);
   const [muted, setMuted] = useState(false);
   const [shelf, setShelf] = useState<string | null>(null);
@@ -166,6 +168,10 @@ export default function MusicWidget() {
             />
             <span className="music-pct">{Math.round((muted ? 0 : ambienceVol) * 100)}</span>
           </label>
+
+          <button className="music-mute" role="switch" aria-checked={gentle} onClick={() => setGentle(!gentle)}>
+            Fewer flashes: {gentle ? "on" : "off"}
+          </button>
 
           <div className="music-now">
             <span className="music-now-label">Now playing</span>

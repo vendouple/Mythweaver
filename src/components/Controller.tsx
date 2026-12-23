@@ -1,42 +1,50 @@
 "use client";
+import FightOrder from "./FightOrder";
+import FightPanel from "./FightPanel";
+import DndSheet from "./DndSheet";
+import { nextUp } from "@/lib/campaign/battlefield";
+import { splitEntry } from "@/lib/campaign/kit";
+import type { FightMove } from "@/lib/campaign/types";
 import { isSideNotification } from "@/lib/campaign/notifications";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { DisplayEvent } from "@/lib/campaign/types";
+import type { DisplayEvent, SeatOutcome } from "@/lib/campaign/types";
 import { api, accentColor, clearSeat, createActionId, StoredSeat, useCampaignPoll, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
+import { sceneAt } from "@/lib/campaign/scene";
+import { occupiedLocations, playingAt } from "@/lib/campaign/turns";
 import { playSfx } from "@/lib/client/sfx";
 import { renderInline, renderMarkdown } from "@/lib/client/markup";
 import { CampaignThemeSettings } from "./CampaignThemeSettings";
 import { NarrationSettings } from "./NarrationSettings";
+import FateSeal from "./FateSeal";
 import { CharacterVoiceSettings } from "./CharacterVoiceSettings";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { useThemeSkin } from "@/lib/client/skin";
 import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import StillCountry from "@/components/three/StillCountry";
+import { themeVisual } from "@/components/three/themeVisuals";
 
 type Tab = "act" | "sheet" | "party" | "quest" | "director";
 
-// A beat can hold on the TV for up to ~32s before the next playback-progress
-// broadcast; this must comfortably exceed that per-beat gap so a controller
-// never flickers unlocked mid-hold, while still recovering within a reasonable
-// window if the TV genuinely crashed/closed.
-const PRESENTING_STALE_MS = 60_000;
+/** After new story arrives, how long the TV gets to pick it up before this phone would unlock. */
+const PICKUP_MS = 4000;
 
-/**
- * Split a sheet entry like "Pattern Recognition: Can spot anomalies…" or
- * "Professional-grade lockpick set (concealed)" into a bold name and a
- * quieter descriptive line, so the sheet reads at a glance.
- */
-function splitEntry(entry: string): { name: string; detail?: string } {
-  const colon = entry.indexOf(":");
-  if (colon > 0 && colon <= 48) {
-    const detail = entry.slice(colon + 1).trim();
-    if (detail) return { name: entry.slice(0, colon).trim(), detail };
-  }
-  const paren = entry.match(/^(.{3,}?)\s*\((.+)\)\s*$/);
-  if (paren) return { name: paren[1].trim(), detail: paren[2].trim() };
-  return { name: entry.trim() };
-}
+/** Why the table did not take a move. The words stay in the box. */
+const REFUSED: Record<string, string> = {
+  "no-target": "That can't be done any more. Pick again.",
+  "out-of-reach": "Too far away. Move closer, or use something that reaches.",
+  "no-item": "You no longer have that.",
+  "no-spell": "Your hero can't do that.",
+  "used-up": "You have none of that left. A rest brings it back.",
+  "once-a-turn": "Only one of those a turn. Do something else, or finish your turn.",
+  "not-a-person": "That spell only holds people.",
+  "not-hurt": "They aren't hurt.",
+  "telling": "The story moved on while you were writing. See what happened, then send it.",
+  "not-your-turn": "It isn't your turn yet. Your words are kept here.",
+  "cannot-act": "Your hero can't act right now. Your words are kept here.",
+  "not-active": "This tale has ended.",
+};
+const RESULT: Record<SeatOutcome, string> = { success: "It worked", partial: "It partly worked", failure: "It went wrong" };
 
 /**
  * A live countdown toward a turn/round deadline (turnState.deadlineAt). Ticks
@@ -76,16 +84,29 @@ function useTurnCountdown(deadlineAt: string | undefined): { frac: number; secon
  * cards and a free-form voice — under the thumb.
  */
 export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeave: () => void }) {
-  const { campaign, refresh, lost, reconnecting, hostActive } = useCampaignPoll(seat.campaignId, false, seat.playerId);
+  const { campaign: live, refresh, lost, reconnecting, hostActive } = useCampaignPoll(seat.campaignId, false, seat.playerId);
+  // A phone follows its own hero: when the party splits, this is their scene, not the one on the TV.
+  const homeId = live?.players.find((player) => player.id === seat.playerId)?.locationId;
+  const campaign = useMemo(() => live && sceneAt(live, homeId), [live, homeId]);
   // The phone wears the same world skin as the TV (D&D always reads as fantasy).
   const worldTheme = campaign?.musicThemeOverride || campaign?.musicTheme || (campaign?.campaignType === "dnd" ? "fantasy" : null);
   useThemeSkin(worldTheme);
   const [tab, setTab] = useState<Tab>("act");
+  const draftKey = `mythweaver.draft.${seat.campaignId}.${seat.playerId}`;
   const [composer, setComposer] = useState("");
+  const [saying, setSaying] = useState(false);
+  // What a player is writing survives a locked screen or a reload.
+  useEffect(() => { try { setComposer(localStorage.getItem(draftKey) || ""); } catch { /* Drafts still work without storage. */ } }, [draftKey]);
+  const write = (text: string) => {
+    setComposer(text);
+    try { if (text) localStorage.setItem(draftKey, text); else localStorage.removeItem(draftKey); } catch { /* As above. */ }
+  };
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
-  const [miniDice, setMiniDice] = useState<DiceRollData | null>(null);
+  const [myDice, setMyDice] = useState<DiceRollData[]>([]);
+  const [thrown, setThrown] = useState<string | null>(null);
+  const miniDice = myDice[0];
   const [accent, setAccent] = useState("gold");
   const diceSeenRef = useRef<Set<string> | null>(null);
 
@@ -116,23 +137,33 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   );
   const isLeader = campaign?.partyLeaderId === seat.playerId;
   const color = accentColor(me?.color);
-  const weaving = !!campaign?.dmStatus;
-  // The TV broadcasts playback progress separately from dmStatus (#2 player
-  // feedback): dmStatus clears the instant the server finishes generating,
-  // long before the TV finishes typing/holding the turn's beats. Stale (no
-  // update in a while — a closed/crashed TV) is treated as not-presenting so
-  // the table can never be locked forever.
-  const presenting = !!(
-    campaign?.presenting?.active && Date.now() - campaign.presenting.updatedAt < PRESENTING_STALE_MS
-  );
-  const locked = weaving || presenting;
-
+  const weaving = !!campaign?.dmStatus || (!!live?.telling && live.telling === homeId);
+  // Writing ends long before the TV has told the story, and the TV reports what
+  // it still has to play. A closed TV goes stale, so it can never lock a table.
+  const presenting = !!live && playingAt(live, homeId);
+  // Between the two there is a moment when the TV has not picked the story up yet.
+  const latestStoryId = campaign?.displayEvents.filter((e) => !e.echo && (e.type === "narration" || e.type === "dialogue") && (!e.locationId || e.locationId === homeId)).at(-1)?.id;
+  const heardRef = useRef(latestStoryId);
+  const [arriving, setArriving] = useState(false);
+  useEffect(() => {
+    if (!latestStoryId || heardRef.current === latestStoryId) return;
+    const first = heardRef.current === undefined;
+    heardRef.current = latestStoryId;
+    if (first || !hostActive) return;
+    setArriving(true);
+    const timer = setTimeout(() => setArriving(false), PICKUP_MS);
+    return () => clearTimeout(timer);
+    // hostActive only decides whether there is a TV to wait for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestStoryId]);
+  const locked = weaving || presenting || arriving;
 
   // Structured lifecycle gate: a stunned/incapacitated/dead player cannot act
   // this turn. Undefined = able (back-compat). Drives a hard controller lock.
   const canAct = me ? me.canAct !== false : true;
+  const dying = me?.sheet?.dying;
   const downReason = me && me.canAct === false
-    ? (me.status || (me.conditions && me.conditions[0]) || "You can't act right now")
+    ? dying && !dying.stable ? `You are dying: ${dying.made} of 3 saves made, ${dying.failed} of 3 failed. A friend can still heal you` : dying ? "You will live, but you are out cold until somebody heals you" : (me.status || (me.conditions && me.conditions[0]) || "You can't act right now")
     : null;
   // Turn model (#1) — read MY location's turn state (the party may be split).
   const myLoc = campaign?.locations?.find((l) => l.id === me?.locationId);
@@ -145,6 +176,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const activeName = activeId === "enemies"
     ? "the enemies"
     : activePlayer ? (activePlayer.characterName || activePlayer.name) : null;
+  const foeTurn = isCombat ? campaign?.storyCharacters.find((c) => c.id === activeId) : undefined;
   const lockedIn = !!(me && myLoc?.pendingActions && myLoc.pendingActions[me.id]);
   const pendingCount = myLoc?.pendingActions ? Object.keys(myLoc.pendingActions).length : 0;
   // Turn-timeout bar: the round/turn auto-resolves at turnState.deadlineAt. Show
@@ -154,26 +186,30 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const countdown = useTurnCountdown(myTurnState?.deadlineAt);
   // In combat you must wait for your turn; in exploration everyone may lock in.
   const turnBlocked = isCombat && !myCombatTurn;
-  // Split-party spotlight (server-scheduled): locations take turns like
-  // players do. Mirror the server's occupancy rules (present + able players)
-  // to work out which location may act right now — everyone else waits.
-  const occupiedLocIds = (campaign?.locations || [])
-    .filter((l) => campaign!.players.some((p) => p.locationId === l.id && p.canAct !== false && !p.away))
-    .map((l) => l.id);
-  const splitNow = occupiedLocIds.length > 1;
-  const spotlightLocId = !splitNow
-    ? myLoc?.id
-    : occupiedLocIds.includes(campaign?.activeLocationId || "")
-      ? campaign!.activeLocationId
-      : occupiedLocIds.includes(campaign?.focusedLocationId || "")
-        ? campaign!.focusedLocationId
-        : occupiedLocIds[0];
-  // The spotlight is on another group's scene — this controller waits its turn.
-  const notMyScene = splitNow && !!myLoc && spotlightLocId !== myLoc.id;
-  const spotlightLocName = campaign?.locations?.find((l) => l.id === spotlightLocId)?.name;
-  // Split-party: the TV is currently showing another group's scene.
-  const elsewhere = !!(campaign?.locations && campaign.locations.length > 1 && myLoc && campaign.focusedLocationId !== myLoc.id);
+  // Every group can move whenever it likes; the TV shows one of them at a time.
+  const split = !!live && occupiedLocations(live).length > 1;
+  const screenElsewhere = split && !!live && playingAt(live) && !presenting;
   const myLocName = myLoc?.name;
+  const canMove = campaign?.status === "active" && canAct && !locked && !turnBlocked;
+  const myMove = me ? campaign?.seatMoves?.[me.id] : undefined;
+
+  // Tell a player it is up to them, even when the phone lies on the table.
+  const waiting = canMove && !lockedIn;
+  const wasWaiting = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!campaign) return;
+    const before = wasWaiting.current;
+    wasWaiting.current = waiting;
+    if (before === null || before || !waiting) return;
+    playSfx("your-turn");
+    navigator.vibrate?.([60, 50, 110]);
+  }, [waiting, campaign]);
+  const hurry = waiting && !!countdown && countdown.seconds > 0 && countdown.seconds <= 10;
+  useEffect(() => {
+    if (!hurry) return;
+    playSfx("timer-warning");
+    navigator.vibrate?.(90);
+  }, [hurry]);
 
   // Play a compact dice cinematic when the Weaver rolls for *this* player.
   useEffect(() => {
@@ -187,20 +223,21 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
       if (seen.has(event.id)) continue;
       seen.add(event.id);
       if (event.type === "dice" && event.dice && event.playerId === seat.playerId) {
-        setMiniDice({
+        const dice = event.dice;
+        setMyDice((queue) => [...queue, {
           id: event.id,
-          notation: event.dice.notation,
-          reason: event.dice.reason || event.content || "Fate decides",
-          rolls: event.dice.rolls,
-          modifier: event.dice.modifier,
-          total: event.dice.total,
-          d20Mode: event.dice.d20Mode,
-          dc: event.dice.dc,
-          outcome: event.dice.outcome,
+          notation: dice.notation,
+          reason: dice.reason || event.content || "Fate decides",
+          rolls: dice.rolls,
+          modifier: dice.modifier,
+          total: dice.total,
+          d20Mode: dice.d20Mode,
+          dc: dice.dc,
+          outcome: dice.outcome,
           speaker: event.speaker,
           color,
-          isNpc: event.dice.isNpc
-        });
+          isNpc: dice.isNpc
+        }]);
       }
     }
   }, [campaign, seat.playerId, color]);
@@ -210,36 +247,45 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     return (
       [...campaign.displayEvents]
         .reverse()
-        .find((event) => !isSideNotification(event) && (event.type === "narration" || event.type === "dialogue" || event.type === "system")) || null
+        .find((event) => !event.echo && !isSideNotification(event) && (!event.locationId || event.locationId === homeId) && (event.type === "narration" || event.type === "dialogue" || event.type === "system")) || null
     );
-  }, [campaign]);
+  }, [campaign, homeId]);
 
   const myActions = campaign && me ? campaign.playerActions[me.id] || [] : [];
   const partyActions = campaign?.partyActions || [];
 
-  const act = async (prompt: string, display?: string, partyActionId?: string) => {
-    if (!campaign || !me || sending || locked || me.canAct === false) return;
-    if (isCombat && activeId !== me.id) return; // not your turn
-    if (notMyScene) return; // another group's scene holds the spotlight
+  const act = async (prompt: string, display?: string, partyActionId?: string, typed?: "do" | "say", fight?: FightMove) => {
+    if (!campaign || !me || sending || !canMove) return;
     setSending(true);
     setSendError(null);
     playSfx("send");
     try {
-      await api.chat({
+      const { blocked } = await api.chat({
         campaignId: campaign.id,
         playerId: me.id,
         action: prompt,
         displayAction: display,
         actionId: createActionId(),
-        partyActionId
+        partyActionId,
+        fight,
+        say: typed === "say"
       });
-      setComposer("");
+      // Only words the table took leave the box. A tapped card never touches a draft.
+      if (blocked) setSendError(REFUSED[blocked] || "The table could not take that yet. Your words are kept here.");
+      else if (typed) write("");
       await refresh();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "The Weaver did not hear you. Try again.");
     } finally {
       setSending(false);
     }
+  };
+
+  /** Start a move from the sheet, after anything already written. */
+  const prefill = (start: string) => {
+    setTab("act");
+    setSaying(false);
+    write(composer.trim() ? `${composer.trim()} ${start}` : start);
   };
 
   const resolveNow = async () => {
@@ -436,7 +482,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   if (!campaign || !me) {
     return (
       <div className="controller screen">
-        <CosmosCanvas drama={0.4} />
+        <StillCountry />
         <div className="portal-veil" />
         <div className="loading-center">
           <span className="forge-circle" aria-hidden />
@@ -452,7 +498,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     const forging = (me.status || "").toLowerCase().includes("generating");
     return (
       <div className="controller screen lobby-wait">
-        <CosmosCanvas theme={worldTheme} drama={0.5} accent={me.color ? color : undefined} />
+        <StillCountry theme={themeVisual(worldTheme).key} seed={campaign.joinCode} />
         <div className="portal-veil" />
         {!hostActive ? <div className="net-banner host-down">Waiting for the screen to reconnect…</div> : null}
         <div className="wait-center">
@@ -547,22 +593,31 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
       <main className="controller-body">
         {tab === "act" ? (
           <section className="act-panel">
-            {myLocName && campaign.locations && campaign.locations.length > 1 ? (
-              <div className={`turn-banner ${elsewhere ? "" : ""}`}>
-                ⌖ You&apos;re at {myLocName}{elsewhere ? " · the screen is with another group" : ""}
+            {split && myLocName ? (
+              <div className="turn-banner">
+                ⌖ You&apos;re at {myLocName}{screenElsewhere ? ". The screen is with another group, but you can go ahead." : ""}
               </div>
             ) : null}
+            {!locked && !lockedIn && myMove?.told && (myMove.outcome || myMove.note || myMove.detail) ? (
+              <div className={`my-result ${myMove.outcome ? `went-${myMove.outcome}` : ""}`}>
+                <strong>{myMove.outcome ? RESULT[myMove.outcome] : "What came of it"}{myMove.note ? `: ${myMove.note}` : ""}</strong>
+                {myMove.detail ? <p>{myMove.detail}</p> : null}
+              </div>
+            ) : null}
+            {isCombat ? <FightOrder campaign={campaign} loc={myLoc} me={me.id} /> : null}
             {isCombat ? (
               <div className={`turn-banner ${myCombatTurn ? "yours" : ""}`}>
-                {activeId === "enemies"
-                  ? "The enemies are acting…"
+                {activeId === "enemies" || foeTurn
+                  ? foeTurn ? `${foeTurn.name} is moving…` : "The enemies are acting…"
                   : myCombatTurn
-                    ? "⚔ Your turn — make your move."
+                    ? "Your turn. Make your move."
+                    : nextUp(campaign, myLoc) === me.id
+                    ? `You're next, after ${activeName || "this turn"}. Get your move ready.`
                     : `Waiting — it's ${activeName || "another hero"}'s turn.`}
                 {myTurnState?.round ? <span className="turn-round"> · Round {myTurnState.round}</span> : null}
               </div>
             ) : null}
-            {countdown && countdown.seconds > 0 && !locked && canAct && !notMyScene &&
+            {countdown && countdown.seconds > 0 && !locked && canAct &&
              ((isCombat && myCombatTurn) || (!isCombat && !!myTurnState?.deadlineAt)) ? (
               <div className={`timeout-bar ${countdown.frac <= 0.25 ? "urgent" : ""}`}>
                 <span className="timeout-bar-fill" style={{ width: `${countdown.frac * 100}%` }} />
@@ -575,6 +630,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 </span>
               </div>
             ) : null}
+            {isCombat && myTurnState?.classic && myLoc && canAct ? (
+              <FightPanel campaign={campaign} loc={myLoc} me={me} open={canMove && !sending}
+                onMove={(move) => act("", undefined, undefined, undefined, move)} onTry={(words, display) => act(words, display)} />
+            ) : null}
             {!canAct ? (
               <div className="weaving-lock downed">
                 <span className="sigil-ring small" aria-hidden />
@@ -583,17 +642,12 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             ) : locked ? (
               <div className="weaving-lock">
                 <span className="sigil-ring small" aria-hidden />
-                <span>{weaving ? campaign.dmStatus : "The tale is still playing out on the screen…"}</span>
-              </div>
-            ) : notMyScene ? (
-              <div className="weaving-lock">
-                <span className="sigil-ring small" aria-hidden />
-                <span>The story is with the group at {spotlightLocName || "another place"} — your scene comes next.</span>
+                <span>{weaving ? campaign.dmStatus || "The Weaver takes up your scene…" : "Your story is playing on the screen."} Write your next move below while you watch.</span>
               </div>
             ) : turnBlocked ? (
               <div className="weaving-lock">
                 <span className="sigil-ring small" aria-hidden />
-                <span>It&apos;s {activeName || "another hero"}&apos;s turn. Watch how it unfolds…</span>
+                <span>It&apos;s {activeName || "another hero"}&apos;s turn. Get your own move ready below.</span>
               </div>
             ) : (
               <>
@@ -614,7 +668,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                       </button>
                     ))}
                   </div>
-                ) : (
+                ) : myTurnState?.classic ? null : (
                   <p className="panel-hint center">The Weaver has left your path open — write your own move below.</p>
                 )}
                 {partyActions.length ? (
@@ -641,22 +695,25 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </>
             )}
 
-            <div className="composer">
+            <div className={`composer ${waiting ? "is-yours" : ""}`}>
+              <div className="composer-mode" role="group" aria-label="What kind of move">
+                <button type="button" aria-pressed={!saying} onClick={() => setSaying(false)}>Do</button>
+                <button type="button" aria-pressed={saying} onClick={() => setSaying(true)}>Say</button>
+              </div>
               <textarea
                 className="field textarea slim"
                 rows={2}
-                aria-label="Your action"
+                aria-label={saying ? "Your words" : "Your action"}
                 value={composer}
-                placeholder={!canAct ? "You cannot act this turn…" : weaving ? "The Weaver is weaving…" : presenting ? "Watch the screen…" : notMyScene ? "The other group's scene is playing…" : turnBlocked ? "Wait for your turn…" : "Speak or act in your own words…"}
-                disabled={!canAct || locked || sending || turnBlocked || notMyScene}
-                onChange={(event) => setComposer(event.target.value)}
+                placeholder={!canAct ? "Your hero can't act right now." : saying ? "What do you say, word for word?" : canMove ? "What do you do?" : "Get your next move ready…"}
+                onChange={(event) => write(event.target.value)}
               />
               <button
                 className="primary-button"
-                disabled={!canAct || locked || sending || turnBlocked || notMyScene || !composer.trim()}
-                onClick={() => act(composer.trim())}
+                disabled={!canMove || sending || !composer.trim()}
+                onClick={() => act(composer.trim(), undefined, undefined, saying ? "say" : "do")}
               >
-                {sending ? "Sending…" : "Send action"}
+                {sending ? "Sending…" : !canMove ? "Not yet" : saying ? "Say it" : "Do it"}
               </button>
             </div>
             {sendError ? <div role="alert" className="form-error">{sendError}</div> : null}
@@ -669,6 +726,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               await api.party({ campaignId: campaign.id, action: "setCharacterVoice", playerId: seat.playerId, characterId: me.id, voiceId, delivery });
               await refresh();
             }} />
+            {me.sheet ? <DndSheet campaign={campaign} me={me} onRest={canMove && !isCombat ? (kind) => { setTab("act"); void act(kind === "short" ? "I suggest we take a short rest here, about an hour." : "I suggest we make camp and take a long rest for the night.", `Suggests a ${kind} rest`); } : undefined} /> : null}
             {otherStats.length ? (
               <>
                 <span className="director-label">Traits</span>
@@ -694,12 +752,12 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </>
             ) : null}
 
-            <span className="director-label">Abilities</span>
+            {me.sheet && !me.abilities.length ? null : <><span className="director-label">Abilities</span>
             <div className="kit-stack">
               {me.abilities.length ? me.abilities.map((ability, index) => {
                 const { name, detail } = splitEntry(ability);
                 return (
-                  <button key={`${ability}-${index}`} className="kit-card ability" disabled={locked || sending} onClick={() => { setTab("act"); setComposer(`I use ${name}: `); }}>
+                  <button key={`${ability}-${index}`} className="kit-card ability" disabled={!canAct} onClick={() => prefill(`I use ${name}: `)}>
                     <span className="kit-head">
                       <span className="kit-glyph" aria-hidden>✧</span>
                       <span className="kit-name">{name}</span>
@@ -709,14 +767,14 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                   </button>
                 );
               }) : <span className="panel-hint">Raw talent only, so far.</span>}
-            </div>
+            </div></>}
 
             <span className="director-label">Inventory</span>
             <div className="kit-stack">
               {me.inventory.length ? me.inventory.map((item, index) => {
                 const { name, detail } = splitEntry(item);
                 return (
-                  <button key={`${item}-${index}`} className="kit-card" disabled={locked || sending} onClick={() => { setTab("act"); setComposer(`I use my ${name}: `); }}>
+                  <button key={`${item}-${index}`} className="kit-card" disabled={!canAct} onClick={() => prefill(`I use my ${name}: `)}>
                     <span className="kit-head">
                       <span className="kit-glyph" aria-hidden>✦</span>
                       <span className="kit-name">{name}</span>
@@ -1010,8 +1068,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         ))}
       </nav>
 
-      {miniDice ? (
-        <DiceTheater theme={worldTheme} key={miniDice.id} roll={miniDice} compact onDone={() => setMiniDice(null)} />
+      {miniDice && thrown !== miniDice.id ? (
+        <FateSeal key={miniDice.id} reason={miniDice.reason} color={color} onThrow={() => setThrown(miniDice.id)} />
+      ) : miniDice ? (
+        <DiceTheater theme={worldTheme} key={miniDice.id} roll={miniDice} compact onDone={() => setMyDice((queue) => queue.slice(1))} />
       ) : null}
     </div>
   );
