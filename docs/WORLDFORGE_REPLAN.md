@@ -43,9 +43,14 @@ Everything is in `src/components/three/forge/`.
 | `solids.ts`, `dieBody.ts` | Dice shapes, numbering, numerals and meshes |
 | `throw.ts` | Physics. A throw is simulated in advance, then played back |
 | `hand.ts`, `tray.ts` | Which dice to throw for a roll, and the tray they land on |
+| `play.ts` | Behind a game in progress: the campaign's country, or only weather and light over a painting |
+| `climate.ts` | What each mood does to light, sky, weather and camera, and how bursts of weather rise and pass |
+| `weather.ts` | Rain, snow, ash, embers, each genre's own drift, lightning, light shafts and mist |
+| `country.ts` | The finished country merged into two meshes, and the land beyond it |
+| `still.ts` | One picture of a campaign's country, for screens that should not keep drawing |
 | `util.ts` | Small helpers |
 
-`FateScene.tsx` puts a scene on a page, `OutroTheater.tsx` runs the ending and `DiceTheater.tsx` runs a roll in play.
+`FateScene.tsx` puts a scene on a page, `OutroTheater.tsx` runs the ending and `DiceTheater.tsx` runs a roll in play. `StageWorld.tsx` is for the scenery behind a game, but only `/envtest` uses it so far.
 
 **Fair rolls.** The server decides the number. The throw is simulated without looking at it, then the die is turned by one of its own symmetries so that number is the one that lands up. `tests/dice.test.cjs` checks this for every die.
 
@@ -62,9 +67,31 @@ Everything is in `src/components/three/forge/`.
 | `/weavetest?gather=1&theme=pirate` | The lobby with two heroes |
 | `/weavetest?dice=2d6&rolls=3,5` | A roll. Also `mode=advantage`, `npc=1`, `compact=1`, `theme=` |
 | `/outrotest?theme=gothic&kind=defeat&clean=1` | An ending. Right and left step through, End skips to the last scene |
+| `/envtest?theme=pirate&mood=boss&weather=rain` | The new scenery behind a game. `sheet=moods` or `sheet=genres` shows them all side by side, and `painted=1` plays weather over a painting |
 
-Add `rm=1` to a `/weavetest` address for reduced motion. In development the console also has `__fateStep(seconds, { progress })`, `__loomTick(seconds)` for endings and `__diceAt(seconds)`, which hold a scene at one moment.
+Add `rm=1` to a `/weavetest` address for reduced motion. In development the console also has `__fateStep(seconds, { progress })`, `__loomTick(seconds)` for endings, `__diceAt(seconds)`, and `__stageStep(seconds)` for `/envtest`, which hold a scene at one moment.
 
-## Still on the old system
+## In progress: the scenery behind a game
 
-The atmosphere behind a game in progress has not been rebuilt: `CosmosCanvas.tsx`, `StageAtmosphere.tsx`, `themeEnvironments.ts`, `themeLayers.ts` and `themeProps.ts`. It is the last part made by the older model, and the next thing to deprecate.
+The game still uses the old scenes here: `CosmosCanvas.tsx`, `StageAtmosphere.tsx`, `themeEnvironments.ts`, `themeLayers.ts` and `themeProps.ts`. They are the last part made by the older model. Their replacement is written and can be seen on `/envtest`, but nothing in the game uses it yet.
+
+**Decided**
+
+- Generated pictures take the world's place on the stage, so the 3D country is only a stand-in for when there is no picture. Weather and light over the picture matter more, and the art and the text have to stay readable.
+- No die in play, and worlds never cycle. Nothing is borrowed from the look of the old scenes.
+- A calm scene has the genre's own light. Moods change the light, sky, weather and camera, never the land.
+- Birds, ships and chimney smoke were taken out when the country became a stand-in. They are in the commit "Add a living country and weather for games in progress".
+
+**Left to do**
+
+1. Look at the weather over a painting (`painted=1`) and tune it. It is written but has never been looked at.
+2. Give phones, loading screens and the takeover prompt a backdrop that costs almost nothing to draw. The campaign's current picture would do, or a gradient when there is none. They use `CosmosCanvas` now.
+3. Put `StageWorld` in `HostStage.tsx` in place of `StageAtmosphere`, with `painted` set once there is a picture and the join code as `seed`. It has the same `burst` and `clear`. Every effect the storyteller can call today has to keep working. The "Cosmos" button in the stage preview panel needs replacing too.
+4. Delete the five old files, their `.cosmos-canvas` and `.atmosphere-canvas` rules in `globals.css`, and whatever then goes unused in `themeVisuals.ts`.
+5. Let `realm.ts` use `dress` and `surround` from `country.ts` instead of its own copy.
+6. Check genres and moods on WebGPU and with `?webgl=1`, at TV and phone size and with reduced motion. A frame should cost no more than the finished creation scene, which takes about 15 ms at 1932×1086 on Intel integrated graphics.
+
+**Known faults**
+
+- Pictures from `still.ts` keep the reflections of the genre's own light in every mood, because `createWorld` only refreshes them when it draws to the screen.
+- Once, on the first load after a compile, the country was drawn 1.5 times too large. It has not happened again, and the cause is not known.

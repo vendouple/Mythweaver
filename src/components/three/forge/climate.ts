@@ -181,21 +181,17 @@ export function underWeather(look: Look, w: Levels) {
   return look;
 }
 
-/** How long an effect is felt, in seconds. Weather lasts as long as the sound that comes with it. */
-const SPAN: Partial<Record<StageEffectKind, number>> = {
-  embers: 7, fog: 7, rain: 7, snow: 7, darkness: 5.6, heartbeat: 5.2, spotlight: 3.4, heal: 3.2, flash: 0.9,
-};
+/** How long a burst of weather lasts, in seconds: as long as the sound that comes with it. */
+const SPAN = 7;
 
 export function createClimate(air: Air) {
   let wish: Wish = { mood: "calm", intensity: 0.5 };
   const mood = lookOf(air, wish), now = Object.fromEntries(WEATHERS.map((name) => [name, 0])) as Levels;
   let bursts: { kind: StageEffectKind; strength: number; at: number }[] = [];
   let clock = 0, first = true, goal = lookOf(air, wish), wet = 0, settled = 0, soot = 0;
-  /** The strongest running effect of a kind, rising quickly and dying away. */
-  const felt = (kind: StageEffectKind) => {
-    const span = SPAN[kind] ?? 1;
-    return bursts.reduce((most, b) => (b.kind === kind ? Math.max(most, b.strength * smooth(0, span * 0.16, clock - b.at) * smooth(span, span * 0.55, clock - b.at)) : most), 0);
-  };
+  /** The strongest running burst of a kind, quick to rise and slow to pass. */
+  const felt = (kind: string) =>
+    bursts.reduce((most, b) => (b.kind === kind ? Math.max(most, b.strength * smooth(0, 1.1, clock - b.at) * smooth(SPAN, SPAN * 0.55, clock - b.at)) : most), 0);
   return {
     ask(next: Wish) {
       wish = next;
@@ -205,17 +201,16 @@ export function createClimate(air: Air) {
       bursts.push({ kind, strength: clamp01(strength), at: clock });
     },
     clear() { bursts = []; },
-    felt,
     /** Moves on by `dt`. Without time passing everything is where it is going to be. */
     step(dt: number, snap = false) {
       clock += dt;
       const jump = snap || first;
       first = false;
-      if (bursts.length) bursts = bursts.filter((b) => clock - b.at < (SPAN[b.kind] ?? 1));
+      if (bursts.length) bursts = bursts.filter((b) => clock - b.at < SPAN);
       blend(mood, goal, jump ? 1 : approach(dt, 0.42));
       for (const name of WEATHERS) {
         const standing = wish.visuals?.includes(name) ? 1 : 0;
-        now[name] = Math.max(jump ? standing : now[name] + (standing - now[name]) * approach(dt, 0.5), name in SPAN ? felt(name as StageEffectKind) : 0);
+        now[name] = Math.max(jump ? standing : now[name] + (standing - now[name]) * approach(dt, 0.5), felt(name));
       }
       const near = (value: number, to: number, up: number, down: number) => (jump ? to : value + (to - value) * approach(dt, to > value ? up : down));
       wet = near(wet, now.rain, 0.22, 0.05);

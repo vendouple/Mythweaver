@@ -6,7 +6,6 @@ import type { ThemeKey } from "../themeVisuals";
 import { createClimate, type Wish } from "./climate";
 import { dress, settle, surround } from "./country";
 import { airOf } from "./genres";
-import { populate } from "./life";
 import { cloudBanks, openStudio, openView } from "./studio";
 import { survey } from "./terrain";
 import { approach, clamp01, hashString, mix, seeded, smooth, TAU } from "./util";
@@ -16,7 +15,7 @@ import { createBolt, createShafts, createStorm, createVeil, createWeather } from
 export type Scenery = {
   /** The mood and weather the storyteller wants. It gets there by itself. */
   ask(wish: Wish): void;
-  /** One effect, now. Weather swells and passes; blows go through the land. */
+  /** One burst of weather, now. It swells and passes; everything else the storyteller can call is done by the page. */
   burst(kind: StageEffectKind, strength: number): void;
   clear(): void;
   /** `show` false advances everything without drawing it. Without motion `dt` is always 0. */
@@ -36,25 +35,24 @@ const capture = (canvas: HTMLCanvasElement, render: () => void) => new Promise<B
 const LIGHTNING = new THREE.Color("#c4d6ff"), SNOW = new THREE.Color("#dde8f6"), ASH = new THREE.Color("#6d6862");
 
 /**
- * The campaign's own country, finished and lived in. It is the land the die
- * built, seen from where the building ended; the story changes its light, its
- * weather and where the camera stands, never the place itself.
+ * The campaign's own country, for as long as there is no picture of the scene.
+ * It is the land the die built, seen from where the building ended; the story
+ * changes its light, its weather and where the camera stands, never the place.
  */
 export const createWorld: Open = async (mount, theme, reduced, signal) => {
   const seed = hashString(theme + (mount.dataset.seed ?? "")), chance = seeded(seed + 5), rand = seeded(seed + 17);
   const air = airOf(theme), country = survey(theme, seed);
   const studio = await openStudio(mount, air, { fov: 34, reach: 4.5, flat: country.flat ? 99 : 4.2, reduced, living: true, audible: () => false }, signal);
   if (!studio) return;
-  const { scene, camera, d, key, rim, fill, heart, sparks, keep, view, small } = studio;
+  const { scene, camera, d, key, rim, fill, keep, view, small } = studio;
   dress(studio, country);
   d.life.value = 22.4;
   const land = await settle(studio, country, signal);
   if (!land) return void studio.dispose();
-  const { whole, summit } = land;
+  const { summit } = land;
   surround(studio, theme, seed);
   const clouds = studio.makeClouds(cloudBanks(11, chance, (i) => 2.6 + (i % 3) * 0.8, (i) => 1.35 + (i % 4) * 0.2 + chance() * 0.2, 2));
   const cloudColor = new THREE.Color(air.cloud);
-  const life = populate(studio, theme, seed, whole, summit);
 
   const climate = createClimate(air), weather = keep(createWeather(d, theme, { small, glass: false })), storm = createStorm(rand);
   const rays = uniform(0), beam = uniform(new THREE.Vector3()), shafts = keep(createShafts(d, rays, beam, rand)), bolt = keep(createBolt(d));
@@ -74,9 +72,9 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
   const onMove = (event: PointerEvent) => { lean.tx = event.clientX / innerWidth - 0.5; lean.ty = event.clientY / innerHeight - 0.5; };
   if (!reduced) addEventListener("pointermove", onMove, { passive: true });
 
-  let clock = 0, count = 0, busy = 0, painted = -9, gutter = 0;
+  let clock = 0, count = 0, painted = -9, gutter = 0;
   const seen = { sky: new THREE.Color(), horizon: new THREE.Color(), sun: new THREE.Color(), power: -1 };
-  const amber = new THREE.Color(), v = new THREE.Vector3();
+  const v = new THREE.Vector3();
   let last: MusicPulse | undefined;
 
   const draw: Scenery["draw"] = (dt, music, show = true) => {
@@ -90,7 +88,7 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
       bolt.object.visible = near;
       if (near) bolt.strike(x, 6.4 + rand() * 1.4, -8.5 - rand() * 2.5, rand);
     }
-    const flash = strike.flash, dark = climate.felt("darkness"), spot = climate.felt("spotlight"), pulse = climate.felt("heartbeat"), healing = climate.felt("heal");
+    const { flash } = strike;
     if (flash < 0.01) bolt.object.visible = false;
 
     /* Sky and air */
@@ -103,7 +101,6 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
     d.sunColor.value.copy(look.sun).multiplyScalar(halo);
     d.sunDir.value.copy(look.glow);
     for (const name of ["stars", "wind", "cover", "murk", "shade", "mist", "aurora", "disc", "vivid"] as const) d[name].value = look[name];
-    d.vivid.value *= 1 - pulse * 0.35;
     d.disc.value /= Math.sqrt(halo);
     d.haze.value = air.haze * 0.55 * look.haze;
     d.wet.value = wet;
@@ -112,29 +109,23 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
     d.flash.value = flash;
 
     /* Light */
-    const dim = (1 - dark * 0.8) * (1 - spot * 0.6), bloom = 1 + music.swell * 0.12;
+    const bloom = 1 + music.swell * 0.12;
     key.color.copy(look.sun).lerp(LIGHTNING, Math.min(1, flash * 1.4));
-    key.intensity = look.power * dim * bloom + flash * 7;
+    key.intensity = look.power * bloom + flash * 7;
     // For an instant the whole country is lit, and throws its shadows, from where the lightning struck.
     key.position.copy(look.from).lerp(v.copy(d.flashAt.value).setY(0.55), smooth(0.15, 0.4, flash)).normalize().multiplyScalar(10);
     if (count++ % 3 === 0 || flash > 0.02 || reduced) key.shadow.needsUpdate = true;
     rim.color.set(air.accent).lerp(look.sun, 0.4);
-    rim.intensity = look.rim * dim;
+    rim.intensity = look.rim;
     fill.color.copy(look.horizon).lerp(look.sky, 0.4).lerp(LIGHTNING, Math.min(0.8, flash));
     fill.groundColor.copy(d.stone.value).lerp(look.horizon, 0.35);
-    fill.intensity = look.fill * (1 - dark * 0.55) * (1 - spot * 0.4) + flash * 0.9;
-    scene.environmentIntensity = 0.62 * look.fill * dim;
+    fill.intensity = look.fill + flash * 0.9;
+    scene.environmentIntensity = 0.62 * look.fill;
     const cough = Math.max(0, Math.sin(clock * 1.7) * Math.sin(clock * 5.3) * Math.sin(clock * 0.31)) * 2.2;
     gutter += (Math.min(1, cough) - gutter) * approach(dt, 14);
-    d.lamps.value = look.lamps * (1 - look.gutter * gutter * 0.75) * (1 + music.kick * look.throb * 0.9) + dark * 0.6;
-    rays.value = look.rays * bloom * dim;
+    d.lamps.value = look.lamps * (1 - look.gutter * gutter * 0.75) * (1 + music.kick * look.throb * 0.9);
+    rays.value = look.rays * bloom;
     beam.value.copy(look.from);
-
-    // The light in the middle of the land belongs to whatever is being told there.
-    const beat = pulse * Math.max(0, Math.sin(clock * 7.2)) ** 6;
-    heart.color.set(healing > 0.02 ? "#9dffb8" : beat > 0.01 ? "#ff3a3a" : air.accent);
-    heart.position.set(0, summit * (spot > 0.02 ? 1.7 : 0.7) + 0.35, spot > 0.02 ? 0.5 : 0.9);
-    heart.intensity = Math.max(healing * 14, beat * 16, spot * 20, music.kick * look.throb * 3);
 
     // Reflections follow the sky, a little behind it.
     const moved = Math.abs(seen.power - look.power) * 0.1 + [["sky", look.sky], ["horizon", look.horizon], ["sun", look.sun]].reduce((sum, [name, c]) => {
@@ -159,19 +150,12 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
     const around = Math.sin(stroll) * look.swing + lean.x * 0.14, high = look.high + Math.sin(stroll * 0.73) * 0.014 + lean.y * 0.05;
     aim.set(0, look.up + spare * 0.6, 0);
     eye.set(Math.sin(around) * Math.cos(high), Math.sin(high), Math.cos(around) * Math.cos(high)).multiplyScalar(dist).add(aim);
-    const { shake } = studio;
-    shake.now *= Math.exp(-dt * 6);
-    eye.x += Math.sin(clock * 71) * shake.now;
-    eye.y += Math.sin(clock * 83 + 1) * shake.now;
     camera.position.copy(eye);
     camera.lookAt(aim);
-    camera.rotateZ(Math.sin(clock * 57) * shake.now * 0.12);
     studio.slide(0, portrait ? 0 : -0.1);
     d.setback.value = 2 + dist * (1 - 1 / tight) * 0.6;
 
     /* What moves in it */
-    busy += (w.world - busy) * approach(dt, 0.4);
-    life(clock, reduced ? w.world : busy);
     clouds.tint.copy(cloudColor).lerp(look.horizon, 0.25).multiplyScalar(1 - look.murk * 0.55);
     clouds.drift(clock * 0.6 + d.blown.value * 0.5, 0.94 + look.cover * 0.3, 0, (x, z) => 1 - 0.9 * smooth(0.6, 2.4, z) * smooth(3.2, 1.6, Math.abs(x)));
     if (music.playing && music.kickHit && dt > 0) studio.ripple(0, 0, look.throb * (0.5 + music.kick * 0.5));
@@ -191,28 +175,7 @@ export const createWorld: Open = async (mount, theme, reduced, signal) => {
     return void studio.dispose();
   }
   return {
-    ask: climate.ask,
-    burst(kind, strength) {
-      climate.burst(kind, strength);
-      const s = clamp01(strength), now = d.time.value;
-      if (reduced) return;
-      if (kind === "shake") {
-        studio.shake.now = Math.max(studio.shake.now, 0.05 * s);
-        studio.ripple(mix(-1.5, 1.5, rand()), 1, 0.9 * s);
-      } else if (kind === "shockwave") {
-        studio.ripple(0, 0, 2.4 * s);
-        studio.shake.now = Math.max(studio.shake.now, 0.04 * s);
-        sparks.emit(v.set(0, 0.35, 0), small ? 40 : 130, { color: amber.set(air.accent), speed: 4.2 * (0.5 + s * 0.5), up: 0.5, life: 1.1, sink: 0.9, spread: 0.5 }, now);
-      } else if (kind === "heal") {
-        studio.ripple(0, 0, 0.8 * s);
-        for (let i = small ? 14 : 44; i > 0; i--) {
-          const a = rand() * TAU, r = 0.4 + rand() * 2.6;
-          sparks.emit(v.set(Math.cos(a) * r, 0.15, Math.sin(a) * r), 2, { color: amber.set(i % 3 ? "#8dffb0" : "#ffe9a0"), speed: 0.35, up: 2.4, life: 2.8, sink: -0.16, spread: 0.12 }, now);
-        }
-      }
-    },
-    clear: climate.clear,
-    draw,
+    ask: climate.ask, burst: climate.burst, clear: climate.clear, draw,
     picture: () => capture(studio.renderer.domElement, () => studio.render(0, true)),
     dispose() {
       removeEventListener("pointermove", onMove);
