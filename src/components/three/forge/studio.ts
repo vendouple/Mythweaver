@@ -1,16 +1,16 @@
 import * as THREE from "three/webgpu";
 import {
-  builtinAOContext, fog, mrt, normalViewGeometry, normalWorldGeometry, packNormalToRGB, pass, sample, screenUV, smoothstep,
-  unpackRGBToNormal, vec3, vec4,
+  builtinAOContext, fog, luminance, materialColor, mix, mrt, normalViewGeometry, normalWorldGeometry, packNormalToRGB, pass, sample, screenUV,
+  smoothstep, unpackRGBToNormal, vec3, vec4,
 } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ssao } from "three/addons/tsl/display/SSAONode.js";
 import { playSfx } from "@/lib/client/sfx";
 import type { ThemeKey } from "../themeVisuals";
 import type { Air } from "./genres";
-import { createDials, createSparks, hazeFactor, hexField, skyNode, type Dials } from "./surfaces";
+import { createDials, createSparks, hazeFactor, hexField, LIGHTNING, skyNode, type Dials } from "./surfaces";
 import type { Hit } from "./throw";
-import { clamp01, TAU } from "./util";
+import { clamp01, TAU, TILE } from "./util";
 
 type N = any;
 
@@ -45,8 +45,6 @@ export type Stage = {
 /** Fired when the menu's die comes to rest. */
 export type Landing = { value: number; theme: ThemeKey };
 
-/** Width of a table tile, side to side. A plot of land is exactly one tile. */
-export const TILE = 0.92;
 export const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 export const yieldFrame = () => new Promise((r) => setTimeout(r));
 
@@ -71,7 +69,7 @@ export function skyLight(renderer: THREE.WebGPURenderer, d: Dials, air: Air) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new THREE.Scene();
   room.backgroundNode = skyNode(d, normalWorldGeometry.normalize());
-  const panel = new THREE.MeshBasicMaterial({ color: new THREE.Color(air.sun).multiplyScalar(9), side: THREE.DoubleSide });
+  const panel = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   const quad = new THREE.PlaneGeometry(1, 1);
   for (const [x, y, z, w, h] of [[-6, 6, 5, 6, 3], [7, 3, -4, 2, 6], [0, 9, 0, 5, 5]]) {
     const light = new THREE.Mesh(quad, panel);
@@ -80,94 +78,53 @@ export function skyLight(renderer: THREE.WebGPURenderer, d: Dials, air: Air) {
     light.lookAt(0, 0, 0);
     room.add(light);
   }
-  const target = pmrem.fromScene(room, 0.03);
-  pmrem.dispose();
-  panel.dispose();
-  quad.dispose();
-  return target;
+  const take = (sun: THREE.ColorRepresentation, power: number, into: ReturnType<typeof pmrem.fromScene> | null = null) => {
+    panel.color.set(sun).multiplyScalar(power);
+    return pmrem.fromScene(room, 0.03, 0.1, 100, { renderTarget: into });
+  };
+  const target = take(air.sun, 9);
+  const tidy = () => {
+    pmrem.dispose();
+    panel.dispose();
+    quad.dispose();
+  };
+  // Only a sky with weather in it needs its reflections taken again.
+  if (!d.living) tidy();
+  return {
+    texture: target.texture,
+    refresh: (sun: THREE.Color, power: number) => void take(sun, power, target),
+    dispose() {
+      target.dispose();
+      if (d.living) tidy();
+    },
+  };
 }
 
 /** Clouds like cotton on a model table, circling `r` from the middle at height `h`. */
 export type Puff = { a: number; r: number; h: number; s: number; dx: number; dy: number; dz: number; v: number };
 
 /**
- * Everything the big scenes share: renderer, sky, lights, stone table, sparks,
- * the finished picture, and the quality control that keeps it smooth.
+ * What every scene on a page needs: a renderer that fits its place, a camera,
+ * and the quality control that keeps it smooth. `glass` leaves the page behind
+ * it in sight, and `living` worlds have weather.
  */
-export async function openStudio(mount: HTMLElement, air: Air, o: {
-  fov: number; reach: number; flat: number; reduced: boolean; audible: () => boolean;
-}, signal: AbortSignal) {
+export async function openView(mount: HTMLElement, o: { fov: number; reduced: boolean; glass?: boolean; living?: boolean }, signal: AbortSignal) {
   const forceWebGL = new URLSearchParams(location.search).get("webgl") === "1";
   const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL, powerPreference: "high-performance" });
   await renderer.init();
   if (signal.aborted) return void renderer.dispose();
   const modern = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
   const small = Math.min(mount.clientWidth, mount.clientHeight) < 560;
-  const rich = modern && !small;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const rich = modern && !small && !o.glass;
 
-  const d = createDials();
+  const d = createDials(o.living);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(o.fov, 1, 0.12, 90);
   const trash: { dispose(): void }[] = [];
   const keep = <T extends { dispose(): void }>(thing: T) => (trash.push(thing), thing);
 
-  /* Sky, light and air --------------------------------------------------------------- */
-  scene.backgroundNode = skyNode(d, normalWorldGeometry.normalize());
-  scene.fogNode = (fog as N)(d.horizon, hazeFactor(d));
-  const key = new THREE.DirectionalLight("#fff", 4);
-  key.castShadow = true;
-  key.shadow.mapSize.setScalar(rich ? 2048 : 1024);
-  Object.assign(key.shadow.camera, { left: -o.reach, right: o.reach, top: o.reach, bottom: -o.reach, near: 1, far: 20 });
-  key.shadow.bias = -0.0006;
-  key.shadow.normalBias = 0.012;
-  key.shadow.radius = 2.4;
-  const rim = new THREE.DirectionalLight(air.accent, 1.6);
-  rim.position.set(5, 3.4, -6);
-  const fill = new THREE.HemisphereLight("#fff", "#444", 1);
-  const heart = new THREE.PointLight("#ffb45a", 0, 9, 1.8);
-  scene.add(key, key.target, rim, fill, heart);
-
-  /* The table ------------------------------------------------------------------------ */
-  const table = hexField(d, TILE, small ? 18 : 27, o.flat);
-  keep(table.geometry);
-  keep(table.material as THREE.Material);
-  // Drawn after the die, near tiles first, so hidden stone is never shaded.
-  table.renderOrder = 1;
-  scene.add(table);
-
-  const sparks = createSparks(d, small ? 220 : 640);
-  trash.push(sparks);
-  scene.add(sparks.object);
-  setAir(d, air);
-  scene.environment = keep(skyLight(renderer, d, air)).texture;
-
-  /* Image ------------------------------------------------------------------------------ */
-  const pipeline = new THREE.RenderPipeline(renderer);
-  const colour = pass(scene, camera, { samples: 4 });
-  if (rich) {
-    // The shading is worked out at half size, so the shapes feeding it can be too.
-    const pre = pass(scene, camera, { type: THREE.UnsignedByteType, samples: 0 });
-    pre.setResolutionScale(0.5);
-    pre.transparent = false;
-    pre.setMRT(mrt({ output: packNormalToRGB(normalViewGeometry) }));
-    const facing = (sample as N)((at: N) => unpackRGBToNormal((pre.getTextureNode() as N).sample(at)));
-    const ambient = ssao(pre.getTextureNode("depth") as N, facing, camera);
-    ambient.radius.value = 0.22;
-    ambient.intensity.value = 1.9;
-    colour.contextNode = builtinAOContext((ambient.getTextureNode() as N).sample(screenUV).r);
-    trash.push(pre, ambient);
-  }
-  const halo = bloom(colour.getTextureNode() as N, 0.42, 0.62, 0.95);
-  const image: N = (colour as N).add(halo);
-  const corner: N = (screenUV as N).sub(0.5).length();
-  pipeline.outputNode = (vec4 as N)(image.rgb.mul((smoothstep as N)(0.95, 0.35, corner).mul(0.35).add(0.65)), 1);
-  trash.push(colour, halo, pipeline);
-
   /* Size and quality --------------------------------------------------------------------- */
-  let density = Math.min(devicePixelRatio, rich ? 1.5 : 1.25);
+  let density = Math.min(devicePixelRatio, o.glass ? 1 : rich ? 1.5 : 1.25);
   const view = { wide: 1, tall: 1 };
   let onResize = () => {};
   const fit = () => {
@@ -206,6 +163,100 @@ export async function openStudio(mount: HTMLElement, air: Air, o: {
     } else tried = undefined;
   };
 
+  return {
+    renderer, scene, camera, d, trash, keep, view, small, rich,
+    onResize: (then: () => void) => { onResize = then; },
+    /** `now` draws at once, for a caller that wants the picture in hand. */
+    paint(dt: number, picture: () => void, now = false) {
+      tune(dt);
+      if (!o.reduced || now) return picture();
+      // The passes run once per browser frame. A still picture is drawn only once, so it waits for a frame of its own.
+      cancelAnimationFrame(still);
+      still = requestAnimationFrame(picture);
+    },
+    /** Slides the picture, not the camera, so the world keeps its perspective. */
+    slide(x: number, y: number) {
+      camera.setViewOffset(view.wide, view.tall, -x * view.wide, -y * view.tall, view.wide, view.tall);
+      camera.updateProjectionMatrix();
+    },
+    dispose() {
+      cancelAnimationFrame(still);
+      watcher.disconnect();
+      for (const thing of trash) thing.dispose();
+      renderer.dispose();
+      renderer.domElement.remove();
+      delete mount.dataset.backend;
+      delete mount.dataset.frame;
+    },
+  };
+}
+
+/** Everything the big scenes share on top of that: sky, lights, stone table, sparks and the finished picture. */
+export async function openStudio(mount: HTMLElement, air: Air, o: {
+  fov: number; reach: number; flat: number; reduced: boolean; living?: boolean; audible: () => boolean;
+}, signal: AbortSignal) {
+  const opened = await openView(mount, o, signal);
+  if (!opened) return;
+  const { renderer, scene, camera, d, trash, keep, small, rich, paint } = opened;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  /* Sky, light and air --------------------------------------------------------------- */
+  scene.backgroundNode = skyNode(d, normalWorldGeometry.normalize());
+  scene.fogNode = (fog as N)(o.living ? (d.horizon as N).add(LIGHTNING.mul(d.flash).mul(0.3)) : d.horizon, hazeFactor(d));
+  const key = new THREE.DirectionalLight("#fff", 4);
+  key.castShadow = true;
+  key.shadow.mapSize.setScalar(rich ? 2048 : 1024);
+  Object.assign(key.shadow.camera, { left: -o.reach, right: o.reach, top: o.reach, bottom: -o.reach, near: 1, far: 20 });
+  key.shadow.bias = -0.0006;
+  key.shadow.normalBias = 0.012;
+  key.shadow.radius = 2.4;
+  const rim = new THREE.DirectionalLight(air.accent, 1.6);
+  rim.position.set(5, 3.4, -6);
+  const fill = new THREE.HemisphereLight("#fff", "#444", 1);
+  const heart = new THREE.PointLight("#ffb45a", 0, 9, 1.8);
+  scene.add(key, key.target, rim, fill, heart);
+
+  /* The table ------------------------------------------------------------------------ */
+  const table = keep(hexField(d, TILE, small ? 18 : 27, o.flat));
+  keep(table.geometry);
+  keep(table.material as THREE.Material);
+  // Drawn after the die, near tiles first, so hidden stone is never shaded.
+  table.renderOrder = 1;
+  scene.add(table);
+
+  const sparks = keep(createSparks(d, small ? 220 : 640));
+  scene.add(sparks.object);
+  setAir(d, air);
+  const reflections = keep(skyLight(renderer, d, air));
+  scene.environment = reflections.texture;
+
+  /* Image ------------------------------------------------------------------------------ */
+  const pipeline = new THREE.RenderPipeline(renderer);
+  const colour = pass(scene, camera, { samples: 4 });
+  if (rich) {
+    // The shading is worked out at half size, so the shapes feeding it can be too.
+    const pre = pass(scene, camera, { type: THREE.UnsignedByteType, samples: 0 });
+    pre.setResolutionScale(0.5);
+    pre.transparent = false;
+    pre.setMRT(mrt({ output: packNormalToRGB(normalViewGeometry) }));
+    const facing = (sample as N)((at: N) => unpackRGBToNormal((pre.getTextureNode() as N).sample(at)));
+    const ambient = ssao(pre.getTextureNode("depth") as N, facing, camera);
+    ambient.radius.value = 0.22;
+    ambient.intensity.value = 1.9;
+    colour.contextNode = builtinAOContext((ambient.getTextureNode() as N).sample(screenUV).r);
+    trash.push(pre, ambient);
+  }
+  const halo = bloom(colour.getTextureNode() as N, 0.42, 0.62, 0.95);
+  const image: N = (colour as N).add(halo);
+  const corner: N = (screenUV as N).sub(0.5).length();
+  // The page darkens the corners of a living world itself, along with its text.
+  pipeline.outputNode = o.living
+    ? (vec4 as N)(mix(vec3(luminance(image.rgb)), image.rgb, d.vivid).max(0), 1)
+    : (vec4 as N)(image.rgb.mul((smoothstep as N)(0.95, 0.35, corner).mul(0.35).add(0.65)), 1);
+  trash.push(colour, halo, pipeline);
+
   /* Impacts ---------------------------------------------------------------------------------- */
   const say = (name: Parameters<typeof playSfx>[0], gain: number) => { if (!o.reduced && o.audible()) playSfx(name, gain, signal); };
   let slot = 0;
@@ -228,20 +279,19 @@ export async function openStudio(mount: HTMLElement, air: Air, o: {
   /* Clouds ------------------------------------------------------------------------------------- */
   const makeClouds = (puffs: Puff[]) => {
     const material = keep(new THREE.MeshStandardNodeMaterial({ color: air.cloud, roughness: 1 }));
-    material.emissiveNode = (vec3 as N)(...new THREE.Color(air.cloud).toArray()).mul(0.09);
-    const mesh = new THREE.InstancedMesh(keep(new THREE.IcosahedronGeometry(1, 3)), material, puffs.length);
-    trash.push(mesh);
+    material.emissiveNode = materialColor.mul(0.09);
+    const mesh = keep(new THREE.InstancedMesh(keep(new THREE.IcosahedronGeometry(1, 3)), material, puffs.length));
     mesh.castShadow = true;
     mesh.frustumCulled = false;
     scene.add(mesh);
     const turn = new THREE.Quaternion(), at = new THREE.Vector3(), size = new THREE.Vector3(), m = new THREE.Matrix4();
-    return (clock: number, amount: number, base: number, thin?: (x: number, z: number) => number) => {
+    const drift = (clock: number, amount: number, base: number, thin?: (x: number, z: number, p: Puff) => number) => {
       mesh.visible = amount > 0.02;
       if (!mesh.visible) return;
       puffs.forEach((p, i) => {
         const angle = p.a + clock * p.v;
         turn.setFromAxisAngle(Y, -angle);
-        const x = Math.cos(angle) * p.r, z = Math.sin(angle) * p.r, whole = amount * (thin?.(x, z) ?? 1);
+        const x = Math.cos(angle) * p.r, z = Math.sin(angle) * p.r, whole = amount * (thin?.(x, z, p) ?? 1);
         at.set(p.dz, p.dy, p.dx).multiplyScalar(whole).applyQuaternion(turn);
         at.x += x;
         at.z += z;
@@ -252,33 +302,14 @@ export async function openStudio(mount: HTMLElement, air: Air, o: {
       });
       mesh.instanceMatrix.needsUpdate = true;
     };
+    return { drift, tint: material.color };
   };
 
   return {
-    renderer, scene, camera, d, key, rim, fill, heart, table, sparks, trash, keep, view, small, say, ripple, strike, shake, makeClouds,
-    onResize: (then: () => void) => { onResize = then; },
-    render(dt: number) {
-      tune(dt);
-      if (!o.reduced) return void pipeline.render();
-      // The passes run once per browser frame. A still picture is drawn only once, so it waits for a frame of its own.
-      cancelAnimationFrame(still);
-      still = requestAnimationFrame(() => pipeline.render());
-    },
-    /** Slides the picture, not the camera, so the world keeps its perspective. */
-    slide(x: number, y: number) {
-      camera.setViewOffset(view.wide, view.tall, -x * view.wide, -y * view.tall, view.wide, view.tall);
-      camera.updateProjectionMatrix();
-    },
-    dispose() {
-      cancelAnimationFrame(still);
-      watcher.disconnect();
-      for (const thing of trash) thing.dispose();
-      table.dispose();
-      renderer.dispose();
-      renderer.domElement.remove();
-      delete mount.dataset.backend;
-      delete mount.dataset.frame;
-    },
+    ...opened, key, rim, fill, heart, table, sparks, reflections, say, ripple, strike, shake, makeClouds,
+    /** Prepares everything in the scene for drawing, without holding up the page. */
+    ready: () => colour.compileAsync(renderer).catch(() => undefined),
+    render: (dt: number, now = false) => paint(dt, () => pipeline.render(), now),
   };
 }
 export type Studio = NonNullable<Awaited<ReturnType<typeof openStudio>>>;

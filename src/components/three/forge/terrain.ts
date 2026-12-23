@@ -2,8 +2,7 @@ import * as THREE from "three/webgpu";
 import type { ThemeKey } from "../themeVisuals";
 import { FACES, GENRES, LAKES, PEAKS, WILDS, type Genre } from "./genres";
 import { fbm, Kit, lamp, paint, type Site } from "./kit";
-import { TILE } from "./studio";
-import { clamp01, mix, seeded, smooth, TAU } from "./util";
+import { clamp01, mix, ROW, seeded, smooth, TAU, TILE } from "./util";
 
 /**
  * The country the die builds: 37 hexagonal plots, one per table tile, cut from
@@ -89,7 +88,7 @@ export function survey(theme: ThemeKey, seed: number, open = false): Country {
         : city || (ring === 2 && (r === 0 || (r === -2 && side === 0) || r === 2 || (r === 1 && side < 0))) || (ring === 3 && r === 1) ? "town"
         : "forest";
       const own: ThemeKey = mixed ? FACES[(plots.length + row.length) % FACES.length] : theme;
-      const x = TILE * side, z = TILE * r * Math.sin(Math.PI / 3);
+      const x = TILE * side, z = TILE * r * ROW;
       row.push({ x, z, far: Math.hypot(x, z), kind, genre: !mixed ? home : kind === "court" ? CROWNLAND : GENRES[own as keyof typeof GENRES], theme: own, chance: rand() });
     }
     if (r % 2) row.reverse();
@@ -109,7 +108,7 @@ export function survey(theme: ThemeKey, seed: number, open = false): Country {
   /** The empty tiles around the country. Hills come down before they reach one. */
   const outside: Rise[] = [];
   for (let r = -4; r <= 4; r++) for (let q = -4; q <= 4; q++) {
-    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === 4) outside.push({ x: SIZE * (q + r / 2), z: SIZE * r * Math.sin(Math.PI / 3), r: 4, h: 0 });
+    if (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === 4) outside.push({ x: SIZE * (q + r / 2), z: SIZE * r * ROW, r: 4, h: 0 });
   }
   const bend = rand() * 2;
   /** Distance from the middle of the river, which passes the landmark on the right and widens towards the viewer. */
