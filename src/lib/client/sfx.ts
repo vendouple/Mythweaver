@@ -1,7 +1,8 @@
 "use client";
 
 import { loadSfxManifest } from "@/lib/client/audio";
-import type { SfxCue } from "@/lib/campaign/types";
+import { acousticProfile, impulse } from "@/lib/client/ambience";
+import type { AmbienceAcoustic, SfxCue } from "@/lib/campaign/types";
 
 /**
  * Table foley. Core UI cues have WebAudio fallbacks; other missing cues
@@ -65,6 +66,8 @@ export type SfxName = SfxCue
   | "wet-tires"
   | "world-awaken"
   | "world-fold"
+  | "your-turn"      // phone: it is up to you
+  | "timer-warning"  // phone: ten seconds left
   | "tap"        // small UI touch (action card, tab)
   | "confirm"    // begin / summon buttons
   | "send"       // free-form action dispatched to the Weaver
@@ -148,6 +151,31 @@ function audioContext(): AudioContext | null {
   } catch {
     return null;
   }
+}
+
+/** The place the story is in, for sounds that happen there. Table sounds do not echo. */
+let room: { input: AudioNode; close(): void } | null = null, roomKey = "";
+let places: AmbienceAcoustic[] = [];
+export function sfxSetSpace(acoustics: AmbienceAcoustic[]) { places = acoustics; }
+
+function roomOf(context: AudioContext): AudioNode {
+  const key = places.join();
+  if (room && roomKey === key) return room.input;
+  const old = room;
+  // Sounds still ringing keep their old room until they are done.
+  if (old) setTimeout(() => old.close(), 12000);
+  const profile = acousticProfile(places), filter = context.createBiquadFilter(), dry = context.createGain(), wet = context.createGain(), echo = context.createConvolver();
+  filter.type = "lowpass";
+  filter.frequency.value = profile.cutoff;
+  dry.gain.value = 1 - profile.reverb * 0.3;
+  // Even under the open sky a loud sound comes back a little.
+  wet.gain.value = Math.max(0.08, profile.reverb * 1.3);
+  echo.buffer = impulse(context, Math.max(1.1, profile.duration), profile.decay);
+  filter.connect(dry).connect(context.destination);
+  filter.connect(echo).connect(wet).connect(context.destination);
+  roomKey = key;
+  room = { input: filter, close() { for (const node of [filter, dry, wet, echo]) node.disconnect(); } };
+  return filter;
 }
 
 function makeNoise(context: AudioContext, seconds: number) {
@@ -273,14 +301,18 @@ export async function sfxSources(names: readonly SfxName[]): Promise<Record<stri
   return Object.fromEntries(names.map((name) => [name, fileMap?.[name] ? "recorded" : SYNTHS[name] ? "synthesized" : "missing"]));
 }
 
-/** Fire a cue. Silently does nothing if audio is unavailable or muted. */
-export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal) {
+/**
+ * Fire a cue. Silently does nothing if audio is unavailable or muted. With
+ * `place` it happens in the story: heard from 0 (left) to 1 (right), with the
+ * echo of where the heroes are.
+ */
+export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal, place?: { x: number }) {
   if (signal?.aborted) return;
   if (sfxMuted || sfxVolume <= 0) return;
   if (!fileMap) {
     const generation = playbackGeneration;
     ensureManifest().then(() => {
-      if (generation === playbackGeneration) playSfx(name, volume, signal);
+      if (generation === playbackGeneration) playSfx(name, volume, signal, place);
     });
     return;
   }
@@ -291,13 +323,26 @@ export function playSfx(name: SfxName, volume = 1, signal?: AbortSignal) {
       el.volume = Math.max(0, Math.min(1, 0.55 * volume * sfxVolume));
       playingFiles.add(el);
       const stop = () => { el.pause(); release(); };
+      let side: StereoPannerNode | undefined;
       const release = () => {
+        side?.disconnect();
         signal?.removeEventListener("abort", stop);
         playingFiles.delete(el);
       };
       signal?.addEventListener("abort", stop, { once: true });
       el.addEventListener("ended", release, { once: true });
       el.addEventListener("error", release, { once: true });
+      const context = place ? audioContext() : null;
+      // An element handed to a sleeping context would be silent, so then it plays plainly.
+      if (place && context?.state === "running") {
+        side = context.createStereoPanner();
+        side.pan.value = Math.max(-0.8, Math.min(0.8, (place.x - 0.5) * 1.7));
+        context.createMediaElementSource(el).connect(side).connect(roomOf(context));
+        // Let the echo ring out before the sound is let go.
+        const last = side;
+        side = undefined;
+        el.addEventListener("ended", () => setTimeout(() => last.disconnect(), 200), { once: true });
+      }
       el.play().catch(release);
       return;
     }

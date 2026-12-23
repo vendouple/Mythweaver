@@ -1,3 +1,6 @@
+import type { Ability } from "@/lib/rules/classes";
+import type { Effect, Sheet } from "@/lib/rules/sheet";
+import type { EffectName } from "@/lib/rules/spells";
 export type Role = "system" | "user" | "assistant" | "tool";
 export type CampaignType = "tabletop" | "dnd";
 
@@ -87,6 +90,46 @@ export type Player = {
   locationId?: string;
   /** Narrative zone within the current location. */
   zoneId?: string;
+  /** What it takes to hit them. */
+  defense?: number;
+  attacks?: Attack[];
+  /** Full D&D only. */
+  sheet?: Sheet;
+  effects?: Effect[];
+};
+
+/** One way to hurt somebody, settled by the app without asking the storyteller. */
+export type Attack = {
+  name: string;
+  /** Dice, such as 1d8+2. */
+  damage: string;
+  toHit?: number;
+  /** Reaches across the whole place. */
+  ranged?: boolean;
+  /** Kind of harm, such as fire. */
+  type?: string;
+  /** Full D&D only: a finesse or ranged weapon, which a rogue can place exactly. */
+  precise?: boolean;
+  /** Full D&D only: the target saves against `dc` instead of being rolled against. */
+  save?: Ability;
+  dc?: number;
+  /** Full D&D only: what it leaves behind, such as poisoned. */
+  condition?: EffectName;
+  /** More dice of the same kind, thrown on top. */
+  more?: string;
+};
+
+/** What a foe means to do on its next turn. Everyone at the table can see it. */
+export type FoePlan = { text: string; move: "attack" | "defend" | "other"; targetId?: string };
+
+/** An ordinary move in a fight. Anything else goes to the storyteller in words. */
+export type FightMove = {
+  kind: "attack" | "item" | "defend" | "help" | "move" | "spell" | "feature";
+  targetId?: string;
+  /** Name of the attack, the inventory entry used, or the id of the spell or feature. */
+  with?: string;
+  /** Level of the spell slot used. The lowest that is left when not given. */
+  slot?: number;
 };
 
 export type StoryCharacter = {
@@ -121,6 +164,18 @@ export type StoryCharacter = {
   locationId?: string;
   /** Narrative zone within the current location. */
   zoneId?: string;
+  /** What it takes to hit them. */
+  defense?: number;
+  attacks?: Attack[];
+  plan?: FoePlan;
+  /** Full D&D only: bonus on every saving throw, and which kinds of harm hurt less, more or not at all. */
+  saves?: number;
+  resists?: string[];
+  weak?: string[];
+  immune?: string[];
+  /** Full D&D only: person, beast, undead, fiend and so on. */
+  creature?: string;
+  effects?: Effect[];
 };
 
 export type PlannedNpcDisposition = "friendly" | "neutral" | "suspicious" | "hostile" | "conflicted";
@@ -159,8 +214,12 @@ export type PendingAction = {
   action: string;
   display?: string;
   actionId?: string;
+  /** Spoken aloud rather than done: shown as a speech bubble. */
+  say?: boolean;
   /** Set when the player opted into a shared "together" action (its index). */
   partyActionId?: string;
+  /** An ordinary move in a fight, which the app settles on its own. */
+  fight?: FightMove;
   lockedAt: string;
 };
 
@@ -181,6 +240,24 @@ export type TurnState = {
   round?: number;
   /** ISO deadline for the current turn/round; past it, idle/absent actors are skipped. */
   deadlineAt?: string;
+  /** Combat only: the app knows every foe's numbers and runs the fight; `order` then holds heroes and foes together. */
+  classic?: boolean;
+  /** Who is on the other side. */
+  foes?: string[];
+  /** What everybody threw for initiative. */
+  rolls?: Record<string, number>;
+  /** The throws have been shown. */
+  announced?: boolean;
+  /** What happened since the storyteller last spoke, in plain words. */
+  log?: string[];
+  /** The storyteller owes the table this round, or how the fight ended. */
+  telling?: "round" | "end";
+  /** Who is braced until their next turn. */
+  braced?: string[];
+  /** Who has help with their next attack. */
+  aided?: string[];
+  /** Full D&D only: what the active hero has already used this turn. `extra` is a second action still to come. */
+  spent?: { quick?: boolean; slot?: boolean; extra?: boolean };
 };
 
 /** A physical object present in a location (loot, cover prop, interactable). */
@@ -242,9 +319,14 @@ export type Location = {
   /** Scene text the backdrop depicts (per-location analog of backdropScene). */
   backdropScene?: string;
   ambience?: Ambience;
+  setting?: SceneSetting;
   /** Per-location turn state + exploration lock-ins for the group present here. */
   turnState?: TurnState;
   pendingActions?: Record<string, PendingAction>;
+  /** Shared choices offered to the group here. */
+  partyActions?: SuggestedAction[];
+  /** When this group's story last moved on. The longest waiting group goes next. */
+  lastBeatAt?: string;
   createdAt: string;
 };
 
@@ -290,6 +372,36 @@ export type DiceEvent = {
   isNpc?: boolean;
 };
 
+export type SeatOutcome = "success" | "partial" | "failure";
+
+/** A hero's latest declared move, shown on their seat on the TV and answered on their phone. */
+export type SeatMove = {
+  text: string;
+  say?: boolean;
+  at: string;
+  outcome?: SeatOutcome;
+  /** A few words stamped on the seat once the story reaches this hero. */
+  note?: string;
+  /** One or two sentences for this player's own phone. */
+  detail?: string;
+  /** True once the storyteller has answered this move. */
+  told?: boolean;
+};
+
+/** An effect or sound that lands on a word. `at` counts letters from the start, without spaces and markdown. */
+export type StageMark = { at: number; visual?: StageEffectKind; cue?: SfxCue };
+/** Something that really happened to someone, taken from the game and not from the prose. */
+export type StageFact = {
+  kind: "hit" | "miss" | "heal" | "down" | "rise";
+  /** A hero or a character. */
+  id: string;
+  at: number;
+  /** How big a part of their health it was, 0 to 1. */
+  share: number;
+  /** Their health before it, so a bar does not drop before the blow lands. */
+  from?: number;
+};
+
 export type DisplayEvent = {
   /** Optional validated voice-role boundaries; visible content remains unchanged. */
   speechParts?: Array<{ role: "narrator" | "character"; text: string; speaker?: string }>;
@@ -298,6 +410,16 @@ export type DisplayEvent = {
   speaker?: string;
   playerId?: string;
   content?: string;
+  /** Player ids this passage is about; their seats rise while it plays. */
+  about?: string[];
+  /** Where this happens, so the TV can cut there when it plays. */
+  locationId?: string;
+  /** Voice clips for this passage. */
+  ttsBatchId?: string;
+  /** A player's own words handed back. Shown on their seat, never performed. */
+  echo?: boolean;
+  /** A line of a fight: shown briskly, never voiced. */
+  quick?: boolean;
   dice?: DiceEvent;
   itemUsed?: string;
   abilityUsed?: string;
@@ -308,6 +430,10 @@ export type DisplayEvent = {
    * immediately) still travel via campaign.effects.
    */
   effect?: BeatEffect;
+  /** Effects that land on a word inside this passage. */
+  marks?: StageMark[];
+  /** What this passage does to people, so the stage can show it. */
+  facts?: StageFact[];
   createdAt: string;
 };
 
@@ -356,6 +482,8 @@ export type Ambience = {
   updatedAt: string;
 };
 
+/** What is above a scene: sky, a roof, rock or water. */
+export type SceneSetting = "outdoors" | "indoors" | "underground" | "underwater";
 export type StageEffectKind = (typeof import("./stageCatalog").EFFECT_KINDS)[number];
 export type AmbienceVisual = (typeof import("./stageCatalog").AMBIENCE_VISUALS)[number];
 export type SfxCue = (typeof import("./stageCatalog").SFX_CUES)[number];
@@ -519,6 +647,8 @@ export type Campaign = {
   images: SceneImage[];
   portraits: PortraitImage[];
   currentImageUrl?: string;
+  /** What is above the current scene. Unset means it is worked out from the text. */
+  setting?: SceneSetting;
   /** Final physical description, supplied by the main storyteller. */
   sceneDescription?: string;
   directionTurnId?: string;
@@ -548,7 +678,11 @@ export type Campaign = {
    * produce. Stale (old updatedAt) is treated as false so a closed TV can never
    * permanently lock the table.
    */
-  presenting?: { active: boolean; updatedAt: number };
+  presenting?: { active: boolean; updatedAt: number; /** Places with story left to play. */ locationIds?: string[] };
+  /** Place the storyteller is writing for. Added for the TV and phones, never saved. */
+  telling?: string;
+  /** What each hero last did, and how it went, keyed by player id. */
+  seatMoves?: Record<string, SeatMove>;
   /**
    * Running summary of everything BEFORE the recent transcript window, kept
    * current by the housekeeping pass (see runHousekeeping in aqua/chat.ts) so
@@ -617,6 +751,9 @@ export type Campaign = {
     payload?: {
       playerName: string;
       action: string;
+      /** Heroes whose moves the turn answers, and where they are. */
+      playerIds?: string[];
+      locationId?: string;
     };
   };
   messages: ChatMessage[];

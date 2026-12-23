@@ -1,6 +1,9 @@
+import { fullRules } from "@/lib/rules/sheet";
+import { describeSheet } from "@/lib/tools/dnd";
 import { Campaign, Location } from "./types";
 import { getFocusedLocation } from "./store";
 import { getActiveLocation, occupiedLocations } from "./turns";
+import { describeFight } from "./fight";
 import { trimToBudget } from "@/lib/utils/inputBudget";
 import { aquaConfig } from "@/lib/aqua/client";
 
@@ -25,7 +28,8 @@ export function buildCampaignContext(campaign: Campaign) {
     inventory: player.inventory,
     abilities: player.abilities,
     notes: player.notes,
-    stats: player.stats
+    stats: player.stats,
+    ...(player.sheet ? { sheet: describeSheet(player, campaign) } : {})
   }));
 
   const recentMessages = campaign.messages.slice(-RECENT_MESSAGE_COUNT);
@@ -49,7 +53,7 @@ export function buildCampaignContext(campaign: Campaign) {
     `Campaign Type: ${campaign.campaignType === "dnd" ? "Dungeons & Dragons campaign" : "Standard tabletop RPG campaign (not D&D unless the setup explicitly says so)"}`,
     `Campaign Mode: ${campaign.isRandomized ? "Surprise / Randomized Campaign" : "Normal Campaign"}`,
     `Rules Mode: ${campaign.campaignType === "dnd" ? (campaign.rulesMode === "full" ? "Full D&D 5e" : "D&D-inspired rules-light") : "Rules-light tabletop"}`,
-    `Difficulty: ${campaign.difficulty || "medium"} (easy -2 DC / medium 0 / hard +2 / insane +4). Applies to attacks-to-hit, escape/flee, stealth, persuasion, and all contested checks. Enemy competence, HP, and damage scale with difficulty. Partials only on easy/medium.`,
+    fullRules(campaign) ? `Difficulty: ${campaign.difficulty || "medium"}. Set through how many foes there are and how strong; it adds nothing to any roll.` : `Difficulty: ${campaign.difficulty || "medium"} (easy -2 DC / medium 0 / hard +2 / insane +4). Applies to attacks-to-hit, escape/flee, stealth, persuasion, and all contested checks. Enemy competence, HP, and damage scale with difficulty. Partials only on easy/medium.`,
     `Roll Mode: ${campaign.rollMode || "standard"} (light = rare checks; standard = meaningful risk; heavy = frequent; all = nearly every uncertain action)`,
     `Campaign Length Setting: ${campaign.campaignLength || "auto"}`,
     campaign.ending
@@ -152,11 +156,9 @@ function describeLocation(loc: Location): string {
 }
 
 /**
- * When the party is genuinely split, spell out the harness's spotlight
- * protocol in plain words — which ONE scene this turn resolves, who is frozen
- * off-stage, and what comes next. The small RP model can't juggle two live
- * scenes at once (the first split session silently dropped whichever group
- * wasn't acting), so the harness narrows its job to a single location per turn.
+ * When the party is split, say in plain words which ONE scene this turn
+ * resolves and who is elsewhere. The storyteller mixed groups up when it was
+ * handed two live scenes, so the server narrows its job to one place per turn.
  */
 function describeSplitDirective(campaign: Campaign): string {
   const occupied = occupiedLocations(campaign);
@@ -168,19 +170,18 @@ function describeSplitDirective(campaign: Campaign): string {
       .filter((p) => p.locationId === locId && !p.away)
       .map((p) => p.characterName || p.name)
       .join(", ") || "nobody";
-  const idx = occupied.findIndex((l) => l.id === active.id);
-  const next = occupied[(idx + 1) % occupied.length];
-  const waiting = occupied
+  const others = occupied
     .filter((l) => l.id !== active.id)
     .map((l) => `"${l.name}" (${groupOf(l.id)})`)
     .join("; ");
   return [
-    `SPLIT PARTY — HARNESS-MANAGED SPOTLIGHT (obey exactly):`,
-    `The party is split across ${occupied.length} locations. The spotlight is on "${active.name}" (${groupOf(active.id)}) — this turn resolves ONLY events there.`,
-    `- Waiting off-stage with their scenes FROZEN: ${waiting}. Do not narrate, move, damage, or decide anything for them this turn; keep their last-known situation exactly as it was.`,
-    `- The server rotates the spotlight automatically after this scene's action resolves${next && next.id !== active.id ? ` — next up is "${next.name}"` : ""}. Do NOT call set_focus to cut away yourself.`,
-    `- You may refresh playerActions for off-stage players, but those choices must fit THEIR OWN location and last-known situation, not this scene.`,
-    `- A waiting group may only react to events here if communication genuinely allows it (shouting range, radios, an open connection).`
+    `SPLIT PARTY (obey exactly):`,
+    `The party is in ${occupied.length} places. This turn resolves ONLY "${active.name}" (${groupOf(active.id)}).`,
+    `- Elsewhere: ${others}. They play their own scenes in their own turns. Do not narrate, move, damage, or decide anything for them; keep their situation exactly as it was.`,
+    `- The server chooses which place comes next. Do NOT call set_focus to cut away yourself.`,
+    `- Give playerActions to the heroes at "${active.name}" only; everyone elsewhere keeps the choices they have.`,
+    `- A group elsewhere may only react to events here if communication genuinely allows it (shouting range, radios, an open connection).`,
+    ...(occupied.length > 3 ? [`- ${occupied.length} separate groups is too many for one table. Without forcing anyone, give this group a clear reason and an easy way to rejoin another one soon: a shared danger, a message, a path that leads back.`] : [])
   ].join("\n");
 }
 
@@ -209,6 +210,7 @@ function describeTurnState(campaign: Campaign): string {
   if (!ts || ts.mode !== "combat") {
     return "EXPLORATION (free). All able players lock in actions and you receive them together — resolve them in ONE narration. Call start_combat when a fight begins.";
   }
+  if (ts.classic) return describeFight(campaign, getFocusedLocation(campaign));
   const order = (ts.order || []).map(nameOf).filter(Boolean).join(" → ");
   if (ts.activeId === "enemies") {
     return `COMBAT (sequential), round ${ts.round || 1}. It is the ENEMIES' turn — resolve all hostile actions now (attack rolls, damage, moves). Initiative: ${order}.`;

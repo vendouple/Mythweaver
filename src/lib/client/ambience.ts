@@ -93,6 +93,9 @@ let desiredText = "";
 let desiredOptions: AmbienceOptions = {};
 let changeToken = 0;
 let context: AudioContext | null = null;
+/** How much of the surroundings an effect leaves standing. */
+let hushed = 1;
+let hushTimer: ReturnType<typeof setTimeout> | undefined;
 
 function notify() {
   for (const listener of listeners) listener({ ...state, categories: [...state.categories], acoustics: [...state.acoustics] });
@@ -100,7 +103,7 @@ function notify() {
 
 function targetVolume(layerCount = Math.max(active.size, 1)) {
   if (state.muted) return 0;
-  return BASE_VOLUME * userVolume / Math.sqrt(layerCount);
+  return BASE_VOLUME * userVolume * hushed / Math.sqrt(layerCount);
 }
 
 function fade(element: HTMLAudioElement, from: number, to: number, onDone?: () => void) {
@@ -122,7 +125,7 @@ function audioContext() {
   return context;
 }
 
-function acousticProfile(acoustics: AmbienceAcoustic[]) {
+export function acousticProfile(acoustics: AmbienceAcoustic[]) {
   let cutoff = 20000;
   if (acoustics.includes("distant")) cutoff = Math.min(cutoff, 4200);
   if (acoustics.includes("muffled")) cutoff = Math.min(cutoff, 1500);
@@ -134,7 +137,7 @@ function acousticProfile(acoustics: AmbienceAcoustic[]) {
   return { cutoff, reverb: acoustics.includes("underwater") ? 0.12 : 0, duration: 0.7, decay: 2.4 };
 }
 
-function impulse(contextValue: AudioContext, duration: number, decay: number) {
+export function impulse(contextValue: AudioContext, duration: number, decay: number) {
   const length = Math.max(1, Math.floor(contextValue.sampleRate * duration));
   const buffer = contextValue.createBuffer(2, length, contextValue.sampleRate);
   for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
@@ -304,6 +307,15 @@ export async function ambienceAccent(sound: AmbienceSound, holdMs = 6000, streng
   }
 }
 
+/** Steps back to `left` of the surroundings for a moment, then returns. */
+export function ambienceHush(ms: number, left: number) {
+  const settle = () => { for (const layer of active.values()) fade(layer.element, layer.element.volume, targetVolume()); };
+  clearTimeout(hushTimer);
+  hushed = left;
+  settle();
+  hushTimer = setTimeout(() => { hushed = 1; settle(); }, ms);
+}
+
 export function ambienceSetVolume(next: number) {
   userVolume = Math.min(1, Math.max(0, next));
   state.volume = userVolume;
@@ -355,6 +367,8 @@ export function ambienceResume() {
 export function ambienceStop() {
   changeToken += 1;
   accentGeneration += 1;
+  clearTimeout(hushTimer);
+  hushed = 1;
   desiredText = "";
   desiredOptions = {};
   for (const timer of fades.values()) clearInterval(timer);

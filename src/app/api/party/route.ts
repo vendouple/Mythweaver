@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, ensureLocations, getFocusedLocation, getPlayerLocation, reconcilePresence, playerLastSeen, DEPARTURE_WEAVE_GRACE_MS, claimHostSession, isHostSessionToken, logCampaignEvent } from "@/lib/campaign/store";
+import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, ensureLocations, getFocusedLocation, getPlayerLocation, applyFocus, playerLastSeen, DEPARTURE_WEAVE_GRACE_MS, claimHostSession, isHostSessionToken, logCampaignEvent } from "@/lib/campaign/store";
 import { listChatTargets, DEFAULT_CHAT_TARGET_ID, isChatTargetConfigured } from "@/lib/aqua/client";
-import { runDungeonMaster, repaintBackdrop, resolveExplorationRound, advanceCombatAndRunEnemies, rotateSpotlight, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
-import { turnMode, deadlinePassed, syncFocusedMirror, getActiveLocation, isPartySplit } from "@/lib/campaign/turns";
+import { runRounds, notePresence } from "@/lib/aqua/rounds";
+import { effectiveDeadline, projectLive, reportPlayback, setTelling, withdrawMove } from "@/lib/campaign/live";
+import { runDungeonMaster, repaintBackdrop, advanceCombatAndRunEnemies, closeBeat, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
+import { turnMode, syncFocusedMirror, getActiveLocation } from "@/lib/campaign/turns";
+import type { Campaign } from "@/lib/campaign/types";
 import { isValidVoiceId } from "@/lib/tts/voices";
 import { ttsApiConfig } from "@/lib/tts/provider";
 import { MUSIC_THEMES, type MusicTheme } from "@/lib/campaign/musicTheme";
@@ -65,6 +68,33 @@ const AUTHORITY_MESSAGE: Record<PartyAuthority, string> = {
   open: "Not permitted"
 };
 
+/** The one gate every action passes (see ACTION_AUTHORITY). Returns the refusal, if any. */
+function authorize(subject: Campaign, action: string, body: Record<string, unknown>) {
+  const authority: PartyAuthority = ACTION_AUTHORITY[action] ?? "leader";
+  if (authority === "open") return undefined;
+  const actorId = String(body.playerId || "");
+  const hostToken = String(body.hostToken || "").trim();
+  const isJoinedPlayer = !!actorId && subject.players.some((player) => player.id === actorId);
+  // No leader claimed yet → any seated player counts as the host.
+  const isLeader = subject.partyLeaderId ? subject.partyLeaderId === actorId : isJoinedPlayer;
+  const isTv = !!hostToken && isHostSessionToken(subject.id, hostToken);
+  const allowed =
+    authority === "leader" ? isLeader
+      : authority === "host" ? (isLeader || isTv)
+        : authority === "tv" ? isTv
+          : isJoinedPlayer;
+  if (allowed) return undefined;
+  serverLog("API party", `Rejected unauthorized '${action}' on campaign ${subject.id} (needs ${authority})`);
+  void logCampaignEvent(subject.id, "WARN", "Host", "Unauthorized party action rejected", {
+    action,
+    requiredAuthority: authority,
+    actorPlayerId: actorId || undefined,
+    actorIsJoined: isJoinedPlayer,
+    hadHostToken: !!hostToken
+  });
+  return NextResponse.json({ error: AUTHORITY_MESSAGE[authority] }, { status: 403 });
+}
+
 export async function POST(request: Request) {
   let campaignId = "";
   let action = "";
@@ -103,6 +133,23 @@ export async function POST(request: Request) {
       });
     }
 
+    // These must not wait for the storyteller either, so they stay outside the lock.
+    if (action === "presenting" || action === "resolveRound") {
+      const campaign = ensureLocations(await getCampaign(campaignId));
+      const denied = authorize(campaign, action, body);
+      if (denied) return denied;
+      if (action === "presenting") {
+        // What the TV still has to play. Phones in those places stay locked and their timers wait.
+        reportPlayback(campaignId, { active: !!body.active, locationIds: Array.isArray(body.locationIds) ? body.locationIds.map(String) : undefined });
+        return NextResponse.json({ ok: true });
+      }
+      // Go with whoever has decided: the leader's "go now", or the TV when a round's time is up.
+      const loc = campaign.locations!.find((l) => l.id === String(body.locationId || "")) || getPlayerLocation(campaign, String(body.playerId || ""));
+      const due = Date.parse(projectLive(campaign).locations!.find((l) => l.id === loc.id)?.turnState?.deadlineAt || "");
+      if (campaign.status === "active" && turnMode(loc) === "exploration" && (!body.auto || Date.now() > due)) runRounds(campaignId, loc.id);
+      return NextResponse.json({ ok: true });
+    }
+
     let isReleased = false;
     const release = await getCampaignLock(campaignId).acquire();
     const safeRelease = () => {
@@ -113,33 +160,8 @@ export async function POST(request: Request) {
     };
 
     try {
-      // Single authorization gate for every action (see ACTION_AUTHORITY).
-      const authority: PartyAuthority = ACTION_AUTHORITY[action] ?? "leader";
-      if (authority !== "open") {
-        const actorId = String(body.playerId || "");
-        const hostToken = String(body.hostToken || "").trim();
-        const subject = await getCampaign(campaignId);
-        const isJoinedPlayer = !!actorId && subject.players.some((player) => player.id === actorId);
-        // No leader claimed yet → any seated player counts as the host.
-        const isLeader = subject.partyLeaderId ? subject.partyLeaderId === actorId : isJoinedPlayer;
-        const isTv = !!hostToken && isHostSessionToken(campaignId, hostToken);
-        const allowed =
-          authority === "leader" ? isLeader
-            : authority === "host" ? (isLeader || isTv)
-              : authority === "tv" ? isTv
-                : isJoinedPlayer;
-        if (!allowed) {
-          serverLog("API party", `Rejected unauthorized '${action}' on campaign ${campaignId} (needs ${authority})`);
-          void logCampaignEvent(campaignId, "WARN", "Host", "Unauthorized party action rejected", {
-            action,
-            requiredAuthority: authority,
-            actorPlayerId: actorId || undefined,
-            actorIsJoined: isJoinedPlayer,
-            hadHostToken: !!hostToken
-          });
-          return NextResponse.json({ error: AUTHORITY_MESSAGE[authority] }, { status: 403 });
-        }
-      }
+      const denied = authorize(await getCampaign(campaignId), action, body);
+      if (denied) return denied;
 
       if (action === "start") {
         const campaign = await getCampaign(campaignId);
@@ -186,6 +208,7 @@ export async function POST(request: Request) {
             serverError("API party background", `Failed to complete campaign setup narrative in background for campaign: ${campaignId}`, err);
           } finally {
             bgRelease();
+            runRounds(campaignId);
           }
         })();
 
@@ -197,6 +220,8 @@ export async function POST(request: Request) {
         if (!guidance) return NextResponse.json({ error: "guidance is required" }, { status: 400 });
         serverLog("API party", `Swaying campaign: ${campaignId} | Guidance: "${guidance}"`);
         const result = await runDungeonMaster(campaignId, "Game Master", `Game Master guidance: ${guidance}`, { hiddenUserMessage: true });
+        // A fight may have broken out with a foe to move first.
+        runRounds(campaignId);
         return NextResponse.json(result);
       }
 
@@ -212,43 +237,20 @@ export async function POST(request: Request) {
         return NextResponse.json({ campaign });
       }
 
-      if (action === "resolveRound") {
-        // Force-resolve the ACTIVE location's exploration round with whoever
-        // locked in. Triggered by the party leader ("go now") or the host as a
-        // deadline backstop. `auto` = deadline-driven only, to avoid racing.
-        const campaign = await getCampaign(campaignId);
-        ensureLocations(campaign);
-        const loc = getActiveLocation(campaign) || getFocusedLocation(campaign);
-        if (campaign.status !== "active" || turnMode(loc) !== "exploration") {
-          return NextResponse.json({ campaign });
-        }
-        const pendingCount = Object.keys(loc.pendingActions || {}).length;
-        if (!pendingCount) {
-          // Split party, spotlight group idled past its whole window with no
-          // lock-ins: hand the spotlight to the next location instead of
-          // letting one silent group freeze the entire table.
-          if (body.auto && isPartySplit(campaign) && deadlinePassed(loc)) {
-            serverLog("API party", `Spotlight group at ${loc.name} idled past the deadline — rotating for ${campaignId}`);
-            const rotated = await rotateSpotlight(campaignId, loc.id);
-            return NextResponse.json({ campaign: rotated });
-          }
-          return NextResponse.json({ campaign });
-        }
-        if (body.auto && !deadlinePassed(loc)) return NextResponse.json({ campaign });
-        serverLog("API party", `Resolving exploration round for ${campaignId}/${loc.id} (${pendingCount} locked in, auto=${!!body.auto})`);
-        const resolved = await resolveExplorationRound(campaignId, loc.id);
-        return NextResponse.json({ campaign: resolved });
-      }
-
       if (action === "skipTurn") {
         // Advance the ACTIVE location's combat past an idle/absent active player.
         const campaign = await getCampaign(campaignId);
         ensureLocations(campaign);
-        const loc = getActiveLocation(campaign) || getFocusedLocation(campaign);
+        const loc = campaign.locations!.find((l) => l.id === String(body.locationId || "")) || getActiveLocation(campaign) || getFocusedLocation(campaign);
         if (campaign.status !== "active" || turnMode(loc) !== "combat") {
           return NextResponse.json({ campaign });
         }
-        if (body.auto && !deadlinePassed(loc)) return NextResponse.json({ campaign });
+        if (body.auto && !(Date.now() > Date.parse(effectiveDeadline(campaign, loc) || ""))) return NextResponse.json({ campaign });
+        if (loc.turnState?.telling || loc.turnState?.foes?.includes(loc.turnState.activeId || "")) {
+          // Not a player's turn: something was interrupted, so pick the fight up where it stopped.
+          runRounds(campaignId);
+          return NextResponse.json({ campaign });
+        }
         const activeId = loc.turnState?.activeId;
         const actor = campaign.players.find((p) => p.id === activeId);
         if (actor) {
@@ -261,6 +263,7 @@ export async function POST(request: Request) {
         }
         serverLog("API party", `Skipping combat turn for ${campaignId}/${loc.id} (active=${activeId}, auto=${!!body.auto})`);
         const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id);
+        runRounds(campaignId);
         return NextResponse.json({ campaign: fresh });
       }
 
@@ -281,15 +284,18 @@ export async function POST(request: Request) {
           content: `${player.characterName || player.name} steps away from the table.`
         });
         const loc = getPlayerLocation(campaign, pid);
-        // Clear any pending lock-in so they don't hold up their location's round.
+        withdrawMove(campaignId, pid);
         if (loc.pendingActions) delete loc.pendingActions[pid];
         syncFocusedMirror(campaign);
         await saveCampaign(campaign);
         // If it was their combat turn, pass initiative on in that location.
         if (turnMode(loc) === "combat" && loc.turnState?.activeId === pid) {
           const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id);
+          runRounds(campaignId);
           return NextResponse.json({ campaign: fresh });
         }
+        // Everyone still here may already have decided.
+        runRounds(campaignId);
         return NextResponse.json({ campaign });
       }
 
@@ -366,6 +372,7 @@ export async function POST(request: Request) {
         serverLog("API party", `Host force-reset a stuck turn for campaign: ${campaignId}`);
         campaign.dmStatus = undefined;
         campaign.dmPhase = undefined;
+        setTelling(campaignId, undefined);
         safePushDisplayEvent(campaign, {
           type: "system",
           speaker: "SYSTEM",
@@ -386,15 +393,9 @@ export async function POST(request: Request) {
         const campaign = await getCampaign(campaignId);
         if (campaign.status !== "active") return NextResponse.json({ campaign });
         const storyStarted = campaign.displayEvents.some((e) => e.type === "narration" || e.type === "dialogue");
-        const presence = reconcilePresence(campaign);
-        for (const id of presence.wentAway) {
-          const p = campaign.players.find((x) => x.id === id);
-          if (p) safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content: `${p.characterName || p.name} slips from the weave — disconnected.` });
-        }
-        for (const id of presence.returned) {
-          const p = campaign.players.find((x) => x.id === id);
-          if (p) safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content: `${p.characterName || p.name} returns to the table.` });
-        }
+        const presenceChanged = notePresence(campaign);
+        // A round must not wait for someone who has gone.
+        if (presenceChanged) runRounds(campaignId);
 
         const canWeave = storyStarted && !campaign.dmStatus;
         // A return weave needs a LIVE heartbeat, not presence's never-seen
@@ -414,7 +415,7 @@ export async function POST(request: Request) {
           : undefined;
         if (returning) returning.wovenOut = false;
         if (departed) departed.wovenOut = true;
-        if (presence.wentAway.length || presence.returned.length || returning || departed) {
+        if (presenceChanged || returning || departed) {
           await saveCampaign(campaign);
         }
 
@@ -491,17 +492,6 @@ export async function POST(request: Request) {
         claimHostSession(campaignId, token);
         serverLog("API party", `TV claimed host session for campaign: ${campaignId}`);
         return NextResponse.json({ ok: true });
-      }
-
-      if (action === "presenting") {
-        // Lightweight playback-progress broadcast from the TV: no DM turn, no
-        // saveCampaign lock contention beyond the usual mutex. Lets controllers
-        // stay locked until the TV actually finishes typing/holding this turn's
-        // beats (not just until the server finished generating them).
-        const campaign = await getCampaign(campaignId);
-        campaign.presenting = { active: !!body.active, updatedAt: Date.now() };
-        await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
       }
 
       if (action === "setBackground") {
@@ -695,7 +685,7 @@ export async function POST(request: Request) {
         if (campaign.dmStatus) {
           return NextResponse.json({ error: "The Weaver is already working — wait for this turn to finish" }, { status: 409 });
         }
-        const { playerName, action: failedAction } = failure.payload;
+        const { playerName, action: failedAction, playerIds, locationId } = failure.payload;
         const targetId = campaign.selectedChatTargetId || DEFAULT_CHAT_TARGET_ID;
         serverLog("API party", `Host ${playerId} retrying the failed turn for campaign ${campaignId} on target ${targetId}`);
         void logCampaignEvent(campaignId, "INFO", "Narration", "Failed turn retry requested", {
@@ -726,7 +716,16 @@ export async function POST(request: Request) {
               serverLog("API party background", `Abandoned the failed-turn retry for ${campaignId} — another turn is already running`);
               return;
             }
-            await runDungeonMaster(campaignId, playerName, failedAction, { hiddenUserMessage: true });
+            const place = ensureLocations(fresh).locations!.find((l) => l.id === locationId) || getFocusedLocation(fresh);
+            if (place.id !== fresh.focusedLocationId) {
+              applyFocus(fresh, place);
+              await saveCampaign(fresh);
+            }
+            await runDungeonMaster(campaignId, playerName, failedAction, { hiddenUserMessage: true, playerIds });
+            // The turn is now truly over: pass it on, exactly as if it had worked the first time.
+            if (turnMode(place) === "combat" && playerIds?.includes(place.turnState?.activeId || "")) await advanceCombatAndRunEnemies(campaignId, place.id);
+            else await closeBeat(campaignId, place.id);
+            runRounds(campaignId);
           } catch (err) {
             serverError("API party background", `Retry of the failed turn also failed for campaign: ${campaignId}`, err);
           } finally {

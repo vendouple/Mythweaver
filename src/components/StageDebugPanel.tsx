@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { AmbienceAcoustic, AmbienceSound, DiceOutcome, EndingKind, StageEffectKind, SfxCue } from "@/lib/campaign/types";
+import type { AmbienceAcoustic, AmbienceSound, DiceOutcome, EndingKind, StageEffectKind, SfxCue, StageFact } from "@/lib/campaign/types";
 import { AMBIENCE_ACOUSTICS, AMBIENCE_SOUNDS, EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
 import { MUSIC_THEMES } from "@/lib/campaign/musicTheme";
 import { loadAmbienceManifest } from "@/lib/client/audio";
 import { playSfx, sfxSources, type SfxSource } from "@/lib/client/sfx";
 import type { ThemeKey } from "@/components/three/themeVisuals";
 
-export type DebugScene = "cosmos" | "loom" | "forge-lobby";
+export type DebugScene = "still" | "loom" | "forge-lobby";
 export type DebugBeat = "narration" | "dialogue" | "playerAction" | "system";
+export type DebugTable = { heroes: number; phase: "choosing" | "story" | "fight"; split?: boolean };
 const ENDINGS: EndingKind[] = ["victory", "defeat", "bittersweet", "escape", "draw", "cliffhanger"];
 const MOODS = ["calm", "tense", "adrenaline", "battle", "boss", "mystery", "dread", "triumph", "wonder", "somber", "outro", ...ENDINGS.map((kind) => `outro-${kind}`)];
 const OUTCOMES: DiceOutcome[] = ["critical-success", "strong-success", "success", "partial-success", "failure", "hard-failure", "critical-failure"];
@@ -20,8 +21,10 @@ export default function StageDebugPanel(props: {
   onTheme: (theme: ThemeKey) => void; onMood: (mood: string) => void;
   onScene: (scene: DebugScene) => void; onOutro: (kind: EndingKind) => void;
   onEffect: (kind: StageEffectKind | undefined, strength?: number, repeat?: number, delay?: number, cues?: SfxCue[]) => void;
+  onMoment: (kind: StageFact["kind"], blow: string) => void;
   onDice: (outcome: DiceOutcome, npc?: boolean) => void; onBeat: (beat: DebugBeat) => void;
   onAmbience: (sound: AmbienceSound, acoustics: AmbienceAcoustic[]) => void;
+  onTable: (table: DebugTable) => void;
   onBackdrop: () => void; onSigil: () => void; onTome: () => void;
   onStop: () => void; onReset: () => void; onHide: () => void; onExit: () => void;
 }) {
@@ -39,6 +42,7 @@ export default function StageDebugPanel(props: {
     void loadAmbienceManifest().then((value) => { if (!cancelled) setBeds(value); }).catch(() => { if (!cancelled) setBeds({}); });
     return () => { cancelled = true; };
   }, []);
+  const [heroes, setHeroes] = useState(4);
   const matches = (name: string) => name.replaceAll("-", " ").includes(query.trim().toLowerCase().replaceAll("-", " "));
   const cues = SFX_CUES.filter(matches);
   return (
@@ -68,16 +72,31 @@ export default function StageDebugPanel(props: {
           <div className="debug-grid">
             <button className="chip-toggle" aria-pressed={props.scene === "loom"} onClick={() => props.onScene("loom")}>Play intro</button>
             <button className="chip-toggle" aria-pressed={props.scene === "forge-lobby"} onClick={() => props.onScene("forge-lobby")}>Forge lobby</button>
-            <button className="chip-toggle" aria-pressed={props.scene === "cosmos"} onClick={() => props.onScene("cosmos")}>Cosmos</button>
+            <button className="chip-toggle" aria-pressed={props.scene === "still"} onClick={() => props.onScene("still")}>Still picture</button>
           </div>
           <h4 className="director-label">Ending finales</h4>
           <div className="debug-grid">{ENDINGS.map((kind) => <button key={kind} className="chip-toggle" aria-pressed={props.outro === kind} onClick={() => props.onOutro(kind)}>{kind}</button>)}</div>
           <p className="debug-note">All six endings use their real animation and score. Hide this panel for an unobstructed preview; Escape stops it.</p>
         </> : null}
         {tab === "Stage" ? <>
+          <h4 className="director-label">Sample table</h4>
+          <div className="debug-grid">{[1, 4, 8].map((n) => <button key={n} className="chip-toggle" aria-pressed={heroes === n} onClick={() => { setHeroes(n); props.onTable({ heroes: n, phase: "choosing" }); }}>{n} {n === 1 ? "hero" : "heroes"}</button>)}
+            <button className="chip-toggle" onClick={() => props.onTable({ heroes, phase: "story" })}>Play a round</button>
+            <button className="chip-toggle" onClick={() => props.onTable({ heroes: Math.max(4, heroes), phase: "story", split: true })}>Split party</button>
+            <button className="chip-toggle" onClick={() => props.onTable({ heroes, phase: "fight" })}>Fight</button>
+          </div>
           <label className="debug-select">Effect strength <input type="range" min="0.1" max="1" step="0.1" value={strength} onChange={(event) => setStrength(Number(event.target.value))} /></label>
           <h4 className="director-label">On-screen effects</h4>
           <div className="debug-grid">{EFFECT_KINDS.map((kind) => <button key={kind} className="chip-toggle" onClick={() => props.onEffect(kind, strength)}>{kind}</button>)}</div>
+          <h4 className="director-label">What happens to someone</h4>
+          <div className="debug-grid">
+            <button className="chip-toggle" onClick={() => props.onMoment("hit", "The blade cuts deep")}>Hero cut</button>
+            <button className="chip-toggle" onClick={() => props.onMoment("hit", "Flames roll over the hero")}>Hero burned</button>
+            <button className="chip-toggle" onClick={() => props.onMoment("miss", "The swing goes wide")}>Missed</button>
+            <button className="chip-toggle" onClick={() => props.onMoment("heal", "Warmth returns")}>Hero healed</button>
+            <button className="chip-toggle" onClick={() => props.onMoment("down", "The hero falls")}>Hero falls</button>
+            <button className="chip-toggle" onClick={() => props.onMoment("rise", "The hero stands again")}>Hero rises</button>
+          </div>
           <h4 className="director-label">Paired cues</h4>
           <div className="debug-grid">
             <button className="chip-toggle" onClick={() => props.onEffect("shockwave", strength, 1, 0, ["explosion", "debris"])}>Impact</button>

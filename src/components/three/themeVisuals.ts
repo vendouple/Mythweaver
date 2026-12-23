@@ -1,33 +1,18 @@
 import type { MusicTheme } from "@/lib/campaign/musicTheme";
 
 /**
- * The visual identity of each campaign theme — one spec drives the lobby
- * cosmos, the dice, the stage atmosphere tint, and the UI copy, so
- * a "scifi" saga looks scifi from the first lobby frame to the last credits.
- * "none" is the neutral Astral Table used before a theme exists (portal,
- * create wizard, sealed envelopes).
+ * What makes each genre look and sound like itself outside the 3D scenes: its
+ * name, its dice and its words. The scenes themselves are in forge/genres.ts
+ * and the page colors in themes.css. "none" is used before a genre is known.
  */
 export type ThemeKey = MusicTheme | "none";
 
 export type ThemeVisual = {
   key: ThemeKey;
-  /** Primary glow — dust, dice numerals, key light. */
-  accent: string;
+  /** The metal of its dice and the glow of a roll. */
   accentBright: string;
-  /** Counterpart color — rim light, second nebula. */
-  secondary: string;
-  /** Scene fog / depth color. */
-  fog: string;
-  fogDensity: number;
-  ambient: string;
-  /** Star-dust behavior: color, size, and a constant wind (x, y per second). */
-  dust: { color: string; size: number; flow: [number, number] };
-  /** Three nebula glows, back of the scene. */
-  nebulae: [string, string, string];
-  /** Drifting dice-moon materials. */
-  dice: { body: string; roughness: number; metalness: number; opacity: number; edge: string; edgeOpacity: number };
-  /** 0..1 irregular light gutter, such as horror candles. */
-  flicker: number;
+  /** The stone its dice are cut from. */
+  dice: { body: string };
   copy: {
     kicker: string;
     join: string;
@@ -42,16 +27,8 @@ export type ThemeVisual = {
 export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   none: {
     key: "none",
-    accent: "#c9a35c",
     accentBright: "#e6c378",
-    secondary: "#7b6cff",
-    fog: "#05070d",
-    fogDensity: 0.055,
-    ambient: "#2a3350",
-    dust: { color: "#c9a35c", size: 0.045, flow: [0, 0] },
-    nebulae: ["#7b6cff", "#c9a35c", "#4c8cb4"],
-    dice: { body: "#0d1322", roughness: 0.35, metalness: 0.75, opacity: 1, edge: "#c9a35c", edgeOpacity: 0.5 },
-    flicker: 0,
+    dice: { body: "#0d1322" },
     copy: {
       kicker: "The Weaving begins",
       join: "A new hero is woven in",
@@ -63,16 +40,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   fantasy: {
     key: "fantasy",
-    accent: "#e0b25f",
     accentBright: "#ffe2a1",
-    secondary: "#8d7fff",
-    fog: "#060810",
-    fogDensity: 0.05,
-    ambient: "#2e3252",
-    dust: { color: "#ffd98a", size: 0.05, flow: [0, 0.12] },
-    nebulae: ["#8d7fff", "#e0b25f", "#4fd8a8"],
-    dice: { body: "#141126", roughness: 0.3, metalness: 0.8, opacity: 1, edge: "#ffd98a", edgeOpacity: 0.65 },
-    flicker: 0,
+    dice: { body: "#141126" },
     copy: {
       kicker: "The Weaving begins",
       join: "A new hero is woven in",
@@ -84,16 +53,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   scifi: {
     key: "scifi",
-    accent: "#4fd8ff",
     accentBright: "#a8ecff",
-    secondary: "#ff4fa8",
-    fog: "#020610",
-    fogDensity: 0.045,
-    ambient: "#16324a",
-    dust: { color: "#7fe2ff", size: 0.042, flow: [0, 0] },
-    nebulae: ["#2450c8", "#ff4fa8", "#4fd8ff"],
-    dice: { body: "#04101c", roughness: 0.15, metalness: 0.4, opacity: 0.22, edge: "#4fd8ff", edgeOpacity: 0.95 },
-    flicker: 0,
+    dice: { body: "#04101c" },
     copy: {
       kicker: "Reality compiles",
       join: "A new signal joins the constellation",
@@ -105,16 +66,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   horror: {
     key: "horror",
-    accent: "#9fb86a",
     accentBright: "#c9dd8f",
-    secondary: "#b3202a",
-    fog: "#050303",
-    fogDensity: 0.075,
-    ambient: "#1c2418",
-    dust: { color: "#8a9a6a", size: 0.04, flow: [0, 0.22] },
-    nebulae: ["#3d0f14", "#41501f", "#20262c"],
-    dice: { body: "#160f0d", roughness: 0.9, metalness: 0.1, opacity: 1, edge: "#9fb86a", edgeOpacity: 0.4 },
-    flicker: 0.8,
+    dice: { body: "#160f0d" },
     copy: {
       kicker: "Something stirs in the dark",
       join: "Another soul wanders in",
@@ -126,16 +79,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   noir: {
     key: "noir",
-    accent: "#d9c69a",
     accentBright: "#f2e3bb",
-    secondary: "#5f7285",
-    fog: "#04050a",
-    fogDensity: 0.06,
-    ambient: "#242a34",
-    dust: { color: "#aebdd6", size: 0.032, flow: [0.05, -0.05] },
-    nebulae: ["#2a3542", "#d9c69a", "#141a22"],
-    dice: { body: "#0c0d12", roughness: 0.2, metalness: 0.9, opacity: 1, edge: "#d9c69a", edgeOpacity: 0.42 },
-    flicker: 0.2,
+    dice: { body: "#0c0d12" },
     copy: {
       kicker: "The case file opens",
       join: "A new face walks into the precinct",
@@ -147,16 +92,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   modern: {
     key: "modern",
-    accent: "#4fe0c4",
     accentBright: "#9df2e1",
-    secondary: "#ff9a3c",
-    fog: "#030809",
-    fogDensity: 0.05,
-    ambient: "#183434",
-    dust: { color: "#7fe8d4", size: 0.038, flow: [0.08, 0] },
-    nebulae: ["#0f3c3c", "#ff9a3c", "#274a6a"],
-    dice: { body: "#0a1014", roughness: 0.15, metalness: 0.65, opacity: 1, edge: "#4fe0c4", edgeOpacity: 0.55 },
-    flicker: 0,
+    dice: { body: "#0a1014" },
     copy: {
       kicker: "The operation goes live",
       join: "A new operative is being briefed",
@@ -168,16 +105,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   western: {
     key: "western",
-    accent: "#ffb35c",
     accentBright: "#ffd9a0",
-    secondary: "#c4573a",
-    fog: "#0a0503",
-    fogDensity: 0.05,
-    ambient: "#3a2414",
-    dust: { color: "#d9a976", size: 0.05, flow: [0.55, 0.04] },
-    nebulae: ["#c4573a", "#ffb35c", "#4a2a1a"],
-    dice: { body: "#170f0a", roughness: 0.6, metalness: 0.4, opacity: 1, edge: "#d9964a", edgeOpacity: 0.55 },
-    flicker: 0.3,
+    dice: { body: "#170f0a" },
     copy: {
       kicker: "The frontier awakens",
       join: "A stranger rides into town",
@@ -189,16 +118,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   },
   postapoc: {
     key: "postapoc",
-    accent: "#d98a3c",
     accentBright: "#ffc27a",
-    secondary: "#9fd23c",
-    fog: "#0a0806",
-    fogDensity: 0.065,
-    ambient: "#2e2a20",
-    dust: { color: "#b09a7a", size: 0.055, flow: [0.4, 0.08] },
-    nebulae: ["#5a3a1a", "#9fd23c", "#3a3430"],
-    dice: { body: "#141210", roughness: 0.85, metalness: 0.3, opacity: 1, edge: "#d98a3c", edgeOpacity: 0.5 },
-    flicker: 0.45,
+    dice: { body: "#141210" },
     copy: {
       kicker: "The old world stirs",
       join: "A survivor crests the ridge",
@@ -211,16 +132,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   cyberpunk: {
     key: "cyberpunk",
     // Hot magenta on cold cyan — the neon-and-acid-rain palette.
-    accent: "#ff2fb9",
     accentBright: "#ff9ae0",
-    secondary: "#2ff5ff",
-    fog: "#07030f",
-    fogDensity: 0.07,
-    ambient: "#2a1240",
-    dust: { color: "#ff6fd0", size: 0.036, flow: [0.06, -0.5] },
-    nebulae: ["#7a0fbf", "#2ff5ff", "#ff2fb9"],
-    dice: { body: "#0b0416", roughness: 0.12, metalness: 0.55, opacity: 0.3, edge: "#ff2fb9", edgeOpacity: 0.95 },
-    flicker: 0.35,
+    dice: { body: "#0b0416" },
     copy: {
       kicker: "Jacking in",
       join: "A new runner spoofs the door",
@@ -233,16 +146,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   spaceopera: {
     key: "spaceopera",
     // Imperial gold against deep royal blue: grand, ceremonial, vast.
-    accent: "#ffd76a",
     accentBright: "#fff2c4",
-    secondary: "#5a7bff",
-    fog: "#02040e",
-    fogDensity: 0.038,
-    ambient: "#1b2452",
-    dust: { color: "#cfd8ff", size: 0.04, flow: [0.02, 0.05] },
-    nebulae: ["#3a3ac8", "#ffd76a", "#a03ad0"],
-    dice: { body: "#070b1c", roughness: 0.2, metalness: 0.85, opacity: 1, edge: "#ffd76a", edgeOpacity: 0.7 },
-    flicker: 0,
+    dice: { body: "#070b1c" },
     copy: {
       kicker: "The fleet makes way",
       join: "A new star joins the formation",
@@ -255,16 +160,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   gothic: {
     key: "gothic",
     // Blood-wine crimson and cold moonlit silver.
-    accent: "#b8324a",
     accentBright: "#e88a9c",
-    secondary: "#9aa8c4",
-    fog: "#060407",
-    fogDensity: 0.082,
-    ambient: "#241a2c",
-    dust: { color: "#c9a8bc", size: 0.042, flow: [0.03, -0.14] },
-    nebulae: ["#3e0f22", "#5a4a70", "#b8324a"],
-    dice: { body: "#12080f", roughness: 0.55, metalness: 0.35, opacity: 1, edge: "#b8324a", edgeOpacity: 0.6 },
-    flicker: 0.55,
+    dice: { body: "#12080f" },
     copy: {
       kicker: "The house opens its doors",
       join: "Another guest is admitted",
@@ -277,16 +174,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   urbanfantasy: {
     key: "urbanfantasy",
     // Streetlight sodium against faerie violet — two worlds in one frame.
-    accent: "#a86cff",
     accentBright: "#d9bcff",
-    secondary: "#ffb04f",
-    fog: "#060512",
-    fogDensity: 0.058,
-    ambient: "#2a2246",
-    dust: { color: "#c9a6ff", size: 0.044, flow: [0.05, 0.1] },
-    nebulae: ["#5a2ab0", "#ffb04f", "#2a4a8a"],
-    dice: { body: "#100b1e", roughness: 0.3, metalness: 0.6, opacity: 1, edge: "#a86cff", edgeOpacity: 0.7 },
-    flicker: 0.18,
+    dice: { body: "#100b1e" },
     copy: {
       kicker: "The veil thins",
       join: "Another initiate steps through",
@@ -299,16 +188,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   steampunk: {
     key: "steampunk",
     // Polished brass and boiler-fire copper, with verdigris in the shadows.
-    accent: "#d9a04a",
     accentBright: "#ffdca0",
-    secondary: "#4fb8a8",
-    fog: "#0a0705",
-    fogDensity: 0.068,
-    ambient: "#3a2c1c",
-    dust: { color: "#d9bc8a", size: 0.048, flow: [0.16, 0.14] },
-    nebulae: ["#7a4a1a", "#4fb8a8", "#4a3520"],
-    dice: { body: "#1a120a", roughness: 0.4, metalness: 0.95, opacity: 1, edge: "#d9a04a", edgeOpacity: 0.7 },
-    flicker: 0.25,
+    dice: { body: "#1a120a" },
     copy: {
       kicker: "The boilers come to pressure",
       join: "A new hand signs the manifest",
@@ -321,16 +202,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   pirate: {
     key: "pirate",
     // Sun-bleached gold on deep sea teal.
-    accent: "#f2c15c",
     accentBright: "#ffe8a8",
-    secondary: "#2f9aa8",
-    fog: "#03080c",
-    fogDensity: 0.052,
-    ambient: "#1a3a42",
-    dust: { color: "#a8d8dc", size: 0.046, flow: [0.35, 0.06] },
-    nebulae: ["#1a5a68", "#f2c15c", "#0f3040"],
-    dice: { body: "#0d1418", roughness: 0.5, metalness: 0.55, opacity: 1, edge: "#f2c15c", edgeOpacity: 0.65 },
-    flicker: 0.3,
+    dice: { body: "#0d1418" },
     copy: {
       kicker: "The anchor comes up",
       join: "A new hand climbs aboard",
@@ -343,16 +216,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   eastasian: {
     key: "eastasian",
     // Cinnabar and jade — lacquer, ink, and blossom.
-    accent: "#e8563c",
     accentBright: "#ffab8f",
-    secondary: "#4fc99a",
-    fog: "#05070a",
-    fogDensity: 0.055,
-    ambient: "#22323a",
-    dust: { color: "#ffc4c9", size: 0.05, flow: [0.12, 0.06] },
-    nebulae: ["#8a1f2a", "#4fc99a", "#2a3a54"],
-    dice: { body: "#120c0c", roughness: 0.35, metalness: 0.6, opacity: 1, edge: "#e8563c", edgeOpacity: 0.7 },
-    flicker: 0.1,
+    dice: { body: "#120c0c" },
     copy: {
       kicker: "The scroll unrolls",
       join: "A new disciple bows in",
@@ -365,16 +230,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   superhero: {
     key: "superhero",
     // Primary-color comic energy: heroic red-orange and sky blue.
-    accent: "#ff4f3c",
     accentBright: "#ffb0a0",
-    secondary: "#2f9cff",
-    fog: "#04070f",
-    fogDensity: 0.042,
-    ambient: "#1f3a5a",
-    dust: { color: "#ffe07a", size: 0.05, flow: [0.1, 0.3] },
-    nebulae: ["#2f5ad0", "#ffd23c", "#ff4f3c"],
-    dice: { body: "#0a1020", roughness: 0.22, metalness: 0.7, opacity: 1, edge: "#ff4f3c", edgeOpacity: 0.8 },
-    flicker: 0,
+    dice: { body: "#0a1020" },
     copy: {
       kicker: "The signal goes up",
       join: "A new cape answers the call",
@@ -387,16 +244,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   pulp: {
     key: "pulp",
     // Aged newsprint amber and jungle green — serial-adventure sepia.
-    accent: "#e8a33c",
     accentBright: "#ffd48f",
-    secondary: "#5a9a4f",
-    fog: "#080604",
-    fogDensity: 0.058,
-    ambient: "#38301c",
-    dust: { color: "#d9c08a", size: 0.05, flow: [0.28, 0.1] },
-    nebulae: ["#6a4a1a", "#5a9a4f", "#3a2a18"],
-    dice: { body: "#161008", roughness: 0.55, metalness: 0.45, opacity: 1, edge: "#e8a33c", edgeOpacity: 0.6 },
-    flicker: 0.2,
+    dice: { body: "#161008" },
     copy: {
       kicker: "The expedition sets out",
       join: "Another adventurer signs on",
@@ -409,16 +258,8 @@ export const THEME_VISUALS: Record<ThemeKey, ThemeVisual> = {
   cozy: {
     key: "cozy",
     // Hearth amber and soft sage — lamplight, wool, and rain on a window.
-    accent: "#f2b46a",
     accentBright: "#ffe0b8",
-    secondary: "#8fbf8a",
-    fog: "#0a0806",
-    fogDensity: 0.04,
-    ambient: "#3e3428",
-    dust: { color: "#ffd9a8", size: 0.052, flow: [0.03, 0.08] },
-    nebulae: ["#8a6a3a", "#8fbf8a", "#5a4a6a"],
-    dice: { body: "#1a1410", roughness: 0.7, metalness: 0.15, opacity: 1, edge: "#f2b46a", edgeOpacity: 0.5 },
-    flicker: 0.12,
+    dice: { body: "#1a1410" },
     copy: {
       kicker: "The kettle goes on",
       join: "Someone new pulls up a chair",

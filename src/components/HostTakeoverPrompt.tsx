@@ -1,6 +1,6 @@
 "use client";
 
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import StillCountry from "@/components/three/StillCountry";
 
 /**
  * Shown on a Host/TV view when it isn't the one live screen for this saga —
@@ -30,7 +30,7 @@ export default function HostTakeoverPrompt({
 
   return (
     <div className="screen loading-screen">
-      <CosmosCanvas drama={0.35} />
+      <StillCountry />
       <div className="portal-veil" />
       <div className="loading-center">
         <h1 className="join-title small">{copy.title}</h1>

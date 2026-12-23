@@ -346,6 +346,12 @@ export function releaseBatch(campaignId: string, batchId: string): boolean {
   return batches.delete(keyFor(campaignId, batchId));
 }
 
+/** Release a campaign's older batches, keeping the newest few. */
+export function releaseOlder(campaignId: string, keep: number): void {
+  const mine = [...batches.values()].filter((b) => b.campaignId === campaignId).sort((a, b) => b.createdAt - a.createdAt);
+  for (const batch of mine.slice(keep)) releaseBatch(campaignId, batch.id);
+}
+
 /** Release every batch belonging to a campaign. Returns the count removed. */
 export function releaseCampaign(campaignId: string): number {
   let removed = 0;

@@ -15,7 +15,11 @@ Couch co-op tabletop RPG: the **TV is the stage**, phones are **player controlle
 1. **Host** creates a campaign (or resumes one from the Archive).
 2. Players **join with the code** on their phones.
 3. Host starts the table; the Weaver paints the opening scene and hands out controller choices.
-4. Players pick actions; the DM resolves risk with server-side dice, updates state, and drives music/effects on the TV.
+4. Everyone writes at the same time. Each action appears at that hero's seat along the bottom of the TV, and the storyteller answers them together. Players can write their next move while the story plays.
+
+A table holds **8 heroes** (`MAX_HEROES` in `src/lib/campaign/turns.ts`). Someone who already has a seat can always come back.
+
+**Split parties.** Heroes in different places can all send moves at once. The TV cuts to the group that has waited longest, a fight gives way after each full round, and each phone shows its own group's scene.
 
 ## Campaign setup options
 
@@ -23,7 +27,7 @@ When raising a table you can choose:
 
 | Option | Values | What it does |
 |--------|--------|--------------|
-| **Discipline** | Story Engine / D&D (rules-light or full 5e) | Genre + rules flavor |
+| **Discipline** | Story Engine / D&D (rules-light or full D&D) | Genre + rules. Only full D&D uses classes, levels and ability scores |
 | **Difficulty** | easy · medium · hard · insane | Shifts DCs (−2 / 0 / +2 / +4). Easy/medium allow **partial successes**; hard/insane do not. |
 | **Dice (roll mode)** | light · standard · heavy · all | How often the DM calls for checks |
 | **Length** | auto / one evening / few nights / long / endless | Pacing hint for the Weaver |
@@ -36,6 +40,17 @@ When raising a table you can choose:
 - **Enemy/NPC rolls** use the same dice theater on the TV (`isNpc`).
 - Chain rolls in one turn (attack → damage, multi-enemy, contested checks).
 - HP and traits update through campaign state after harm/healing.
+- **Fights take turns.** Everyone throws for initiative, and heroes and enemies share one order. Attacks, abilities, items, defending and helping are settled by the app at once. Unusual moves go to the storyteller, who also tells each round at its end.
+
+## Full D&D
+
+- Players pick one of 12 classes and 9 ancestries when they join. The app fills in ability scores, armor class, skills, saving throws, gear and spells.
+- Levels 1 to 5, with spell slots, conditions, death saves, short and long rests and level-ups. The app does the maths; the storyteller only picks the check and its difficulty.
+- About 45 spells work by themselves. For any other, the storyteller decides what it does, and it still uses a slot.
+- Left out on purpose: subclasses, feats, a grid map, reactions and opportunity attacks. Area spells reach whoever stands together.
+- The rules live in `src/lib/rules`.
+
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 ## Endings & credits
 
@@ -46,7 +61,8 @@ When raising a table you can choose:
 ## Stage direction
 
 - Ambience moods: calm, tense, adrenaline, battle, boss, mystery, dread, triumph, wonder, somber, **outro**.
-- Stage effects: shake, flash, embers, fog, rain, snow, darkness, heartbeat — with optional **repeat** / **delay** for multi-hit beats.
+- Generated pictures are drawn as living scenes with depth: lamps flicker, weather falls inside them and the camera drifts. See [the scenery guide](docs/WORLDFORGE_REPLAN.md).
+- Stage effects and their sounds start from what happened, such as hits, healing and natural 20s. The storyteller can add its own, with optional **repeat** / **delay**. **Fewer flashes** in the sound panel softens them.
 - Host hotkeys: **Space** skip beat, **D** director drawer, **T** tome (ignored while typing in inputs).
 
 ## Voice narration
@@ -66,6 +82,7 @@ When raising a table you can choose:
 - `src/app` — Next.js routes & APIs
 - `src/components` — Portal, host stage, controllers, dice theater
 - `src/lib/campaign` — store, types, DM context
+- `src/lib/rules` — D&D classes, spells, sheets and checks
 - `src/lib/tools` — dice, tool registry (`roll_dice`, `end_campaign`, …)
 - `src/lib/aqua` — DM chat loop & prompts
 - `public/music` — BGM by mood/theme + SFX
@@ -82,7 +99,7 @@ When raising a table you can choose:
 - Background requests track pending/completed artwork separately from the scene label. Image generation is shared with narrator tools, duplicate work is suppressed, and late images cannot replace a newer scene. The TV shows pending/failed painting status; Nudge can retry.
 - Music can change tracks within the same mood using an explicit cue, without changing genre or forcing a different mood. Repeated cues are consumed once and immediate track repeats are avoided when alternatives exist.
 - Spoken acting lines use explicit character speech parts (or `delivery: "spoken"`); physical actions use narration. TV labels and audio share speaker-aligned playback IDs. Voice requests and playback have cancellation, body deadlines and a stall watchdog, with subtitle fallback.
-- Combined attacks resolve established simple rules-light hit/damage/HP in one server tool. Full 5e and unsupported mechanics use the existing individual tools. Enabled by default independently of provider credentials (`COMPOUND_ATTACKS_ENABLED=false` disables). Stable strike IDs prevent duplicate resolution of the same strike within an action/turn.
+- Combined attacks resolve established simple rules-light hit/damage/HP in one server tool. Full D&D uses `book_attack` and `cast_spell` instead, and unsupported mechanics use the individual tools. Enabled by default independently of provider credentials (`COMPOUND_ATTACKS_ENABLED=false` disables). Stable strike IDs prevent duplicate resolution of the same strike within an action/turn.
 - Clear `[DMaster]` console lines show narration steps, scene direction, dice/tools, backdrop/voice preparation, failures, and final timing totals by default. `DEBUG_VERBOSE` still controls the older detailed logs; `DM_PROGRESS_LOGS=false` hides the concise progress lines.
 - Timing logs now split model, tools, stage, and voice preparation; chat request timing includes lock wait and any enemy invocation. Use `node scripts/turn-timing-report.cjs` to inspect saved timings. See [the full-turn audit](docs/TURN_OPTIMIZATION_AUDIT.md) for the historical baseline, comparison command, limitations, and work still planned.
 

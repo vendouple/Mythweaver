@@ -5,13 +5,14 @@ import { api, useCampaignPoll, getTvToken, Campaign } from "@/lib/client/api";
 import { bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
 import { ambienceSetScene, ambienceStop } from "@/lib/client/ambience";
 import { useWeaveProgress } from "@/lib/client/weaveProgress";
+import { sceneAt } from "@/lib/campaign/scene";
 import HostLobby from "@/components/HostLobby";
 import HostStage from "@/components/HostStage";
 import Weaving from "@/components/Weaving";
 import StoryPause, { StoryPauseKind } from "@/components/StoryPause";
 import MusicWidget from "@/components/MusicWidget";
 import HostTakeoverPrompt from "@/components/HostTakeoverPrompt";
-import CosmosCanvas from "@/components/three/CosmosCanvas";
+import StillCountry from "@/components/three/StillCountry";
 
 /** How long the finished world holds on screen once its bar has genuinely
  *  reached 100% AND the die has put the last piece in place. */
@@ -51,6 +52,9 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // takeover instead of silently doubling audio/pacing.
   const tvToken = useMemo(() => getTvToken(), []);
   const { campaign, lost, liveHost } = useCampaignPoll(campaignId, true, undefined, tvToken);
+  // Music and ambience belong to the scene on screen, which the stage reports.
+  const [place, setPlace] = useState<string>();
+  const shown = useMemo(() => campaign && sceneAt(campaign, place), [campaign, place]);
 
   // "checking" until the first successful poll (matches the loading branch
   // below); never resolves off `lost`/reconnecting hiccups, so a network blip
@@ -86,7 +90,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
 
   // One bard for the whole host journey: lobby score → weaving score →
   // mood-matched stage score, crossfading at each transition.
-  const mood = campaign?.ambience?.mood;
+  const mood = shown?.ambience?.mood;
   const musicCueId = campaign?.musicCueId;
   const status = campaign?.status;
   // When the saga has ended, the outro score is tailored to HOW it ended
@@ -128,45 +132,41 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
       ambienceStop();
       return;
     }
-    const focusedLocation = campaign.locations?.find((location) => location.id === campaign.focusedLocationId);
-    const recentStory = campaign.displayEvents
-      .filter((event) => event.type === "narration" || event.type === "dialogue")
+    if (!shown) return;
+    const focusedLocation = shown.locations?.find((location) => location.id === shown.focusedLocationId);
+    const recentStory = shown.displayEvents
+      .filter((event) => (event.type === "narration" || event.type === "dialogue") && (!event.locationId || event.locationId === shown.focusedLocationId))
       .slice(-2)
       .map((event) => event.content)
       .join(" ");
     ambienceSetScene([
-      campaign.currentScene,
-      campaign.backdropScene,
+      shown.currentScene,
+      shown.backdropScene,
       focusedLocation?.name,
       focusedLocation?.description,
-      campaign.ambience?.note,
+      shown.ambience?.note,
       recentStory
     ].filter(Boolean).join(" "), {
-      sounds: campaign.ambience?.sounds,
-      acoustics: campaign.ambience?.acoustics
+      sounds: shown.ambience?.sounds,
+      acoustics: shown.ambience?.acoustics
     });
-  }, [campaign, sessionState, storyStarted]);
+  }, [campaign, shown, sessionState, storyStarted]);
 
   // Turn deadline backstop (#1/#2): the TV is always present, so it nudges the
-  // server when a round/turn stalls — resolving an exploration round with
-  // whoever locked in, or skipping an idle/absent combatant. Fires at most once
-  // per deadline; the server re-checks `auto` so eager clients don't race.
-  const backstopRef = useRef<string | null>(null);
+  // server when a round/turn stalls at any place: resolving a round with whoever
+  // locked in, or skipping an idle combatant. Fires at most once per deadline;
+  // the server re-checks `auto`. Timers wait while a place's story is playing.
+  const backstopRef = useRef(new Set<string>());
   useEffect(() => {
     if (sessionState !== "live") return;
     if (!campaign || campaign.status !== "active" || campaign.dmStatus) return;
-    const ts = campaign.turnState;
-    if (!ts?.deadlineAt) return;
-    if (Date.now() <= new Date(ts.deadlineAt).getTime()) return;
-    if (backstopRef.current === ts.deadlineAt) return;
-    backstopRef.current = ts.deadlineAt;
-    if (ts.mode === "exploration") {
-      // With lock-ins pending the server resolves the round with whoever
-      // committed; with none it rotates a split party's spotlight past the
-      // idle group (and no-ops for an unsplit table).
-      api.party({ campaignId: campaign.id, action: "resolveRound", auto: true, hostToken: tvToken }).catch(() => {});
-    } else if (ts.mode === "combat") {
-      api.party({ campaignId: campaign.id, action: "skipTurn", auto: true, hostToken: tvToken }).catch(() => {});
+    for (const { id, turnState } of campaign.locations || []) {
+      if (!turnState?.deadlineAt || Date.now() <= Date.parse(turnState.deadlineAt)) continue;
+      const key = `${id} ${turnState.deadlineAt}`;
+      if (backstopRef.current.has(key)) continue;
+      backstopRef.current.add(key);
+      const action = turnState.mode === "combat" ? "skipTurn" : "resolveRound";
+      api.party({ campaignId: campaign.id, action, auto: true, locationId: id, hostToken: tvToken }).catch(() => {});
     }
   }, [campaign, sessionState, tvToken]);
 
@@ -255,7 +255,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   if (!campaign) {
     return (
       <div className="screen loading-screen">
-        <CosmosCanvas drama={0.5} />
+        <StillCountry />
         <div className="portal-veil" />
         <div className="loading-center">
           <span className="forge-circle" aria-hidden />
@@ -300,7 +300,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
 
   return (
     <>
-      <HostStage campaign={campaign} onExit={onExit} theme={activeMusicTheme} />
+      <HostStage campaign={campaign} onPlace={setPlace} onExit={onExit} theme={activeMusicTheme} />
       {visiblePause ? (
         <StoryPause kind={visiblePause.kind} detail={visiblePause.detail} playerName={visiblePause.playerName} theme={activeMusicTheme} />
       ) : null}

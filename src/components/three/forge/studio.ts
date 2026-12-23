@@ -7,6 +7,7 @@ import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ssao } from "three/addons/tsl/display/SSAONode.js";
 import { playSfx } from "@/lib/client/sfx";
 import type { ThemeKey } from "../themeVisuals";
+import type { Acts } from "./acts";
 import type { Air } from "./genres";
 import { createDials, createSparks, hazeFactor, hexField, LIGHTNING, skyNode, type Dials } from "./surfaces";
 import type { Hit } from "./throw";
@@ -194,6 +195,8 @@ export async function openView(mount: HTMLElement, o: { fov: number; reduced: bo
 /** Everything the big scenes share on top of that: sky, lights, stone table, sparks and the finished picture. */
 export async function openStudio(mount: HTMLElement, air: Air, o: {
   fov: number; reach: number; flat: number; reduced: boolean; living?: boolean; audible: () => boolean;
+  /** What can happen to the finished picture, in a world where a story is told. */
+  acts?: Acts;
 }, signal: AbortSignal) {
   const opened = await openView(mount, o, signal);
   if (!opened) return;
@@ -249,11 +252,13 @@ export async function openStudio(mount: HTMLElement, air: Air, o: {
     trash.push(pre, ambient);
   }
   const halo = bloom(colour.getTextureNode() as N, 0.42, 0.62, 0.95);
-  const image: N = (colour as N).add(halo);
+  const taken: N = colour.getTextureNode(), bent: N = o.acts?.bend(screenUV);
+  const image: N = (o.acts ? taken.sample(bent) as N : colour as N).add(halo);
+  const vivid = (c: N): N => mix(vec3(luminance(c)), c, d.vivid).max(0);
   const corner: N = (screenUV as N).sub(0.5).length();
   // The page darkens the corners of a living world itself, along with its text.
   pipeline.outputNode = o.living
-    ? (vec4 as N)(mix(vec3(luminance(image.rgb)), image.rgb, d.vivid).max(0), 1)
+    ? (vec4 as N)(o.acts ? o.acts.grade(vivid(image.rgb), screenUV) : vivid(image.rgb), 1)
     : (vec4 as N)(image.rgb.mul((smoothstep as N)(0.95, 0.35, corner).mul(0.35).add(0.65)), 1);
   trash.push(colour, halo, pipeline);
 

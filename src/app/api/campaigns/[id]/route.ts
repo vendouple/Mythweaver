@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCampaign, touchHostSession, recordPlayerHeartbeat, isHostHeartbeatActive, deleteCampaign } from "@/lib/campaign/store";
+import { readLive } from "@/lib/campaign/live";
 import { serverLog, serverError } from "@/lib/aqua/chat";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export async function GET(request: Request, { params }: { params: { id: string }
   const hostToken = url.searchParams.get("hostToken") || "";
   const peek = url.searchParams.get("peek") === "1";
 
-  const campaign = await getCampaign(params.id);
+  const campaign = await readLive(params.id, getCampaign);
 
   // Lightweight pre-join projection: lets the join screen offer a "who's
   // disconnected" reconnect picker without leaking story/message content to

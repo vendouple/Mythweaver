@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { Object3D, Vector3 } = require("three");
 const { D20_NEIGHBOURS, solid, slotAlong, carry, slotFor } = require("../src/components/three/forge/solids.ts");
-const { toss, TABLE } = require("../src/components/three/forge/throw.ts");
+const { toss, reach, TABLE } = require("../src/components/three/forge/throw.ts");
 
 const { handOf, lettering } = require("../src/components/three/forge/hand.ts");
 
@@ -69,6 +69,16 @@ test("the same seed gives the same throw and playback stays inside the arena", a
   a.sample(0, a.seconds + 5, probe);
   assert.ok(probe.position.distanceTo(a.tracks[0][a.tracks[0].length - 1].p) < 1e-9);
   assert.ok(a.tracks[0].every(({ p }) => Math.hypot(p.x, p.z) < TABLE.arena * 1.2 && p.y > 0.7));
+});
+
+test("a handful stays on its tray, and no two dice end inside each other", async () => {
+  const arenas = { 3: 2.6, 4: 2.9, 5: 3.3 };
+  await Promise.all([3, 4, 5].flatMap((count) => Array.from({ length: 6 }, async (_, n) => {
+    const roll = await toss({ values: Array(count).fill(7), arena: arenas[count], seed: `hand-${count}-${n}` });
+    const ends = roll.tracks.map((t) => t[t.length - 1].p);
+    assert.ok(roll.tracks.every((t) => t.every(({ p }) => reach(p) <= arenas[count])), `${count} dice, throw ${n} left the tray`);
+    for (let i = 0; i < count; i++) for (let j = 0; j < i; j++) assert.ok(ends[i].distanceTo(ends[j]) > 1.4, `${count} dice, throw ${n} overlap`);
+  })));
 });
 
 test("choosing a good-looking throw does not favour any number", async () => {

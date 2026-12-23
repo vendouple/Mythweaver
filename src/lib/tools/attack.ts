@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Campaign } from "@/lib/campaign/types";
 import { safePushDisplayEvent } from "@/lib/campaign/store";
-import { clampD20Dc, difficultyDcBias, judgeD20Outcome, rollD20Mode, rollDice } from "./dice";
+import { clampD20Dc, difficultyDcBias, foeDcBias, judgeD20Outcome, rollD20Mode, rollDice } from "./dice";
 
 export type AttackContext = { actionKey: string; enemyPhase: boolean };
 
@@ -41,7 +41,7 @@ export function resolveAttack(campaign: Campaign, args: Record<string, unknown>,
   if (mode !== "normal" && mode !== "advantage" && mode !== "disadvantage") throw new Error("Invalid d20Mode.");
   if (!["none", "half", "full"].includes(String(args.partialDamage))) throw new Error("Declare partialDamage as none, half, or full using the campaign's established rules.");
   // All validation happens before the first random draw or mutation.
-  const dc = clampD20Dc(Math.max(1, args.dc + difficultyDcBias(campaign.difficulty)), campaign.difficulty);
+  const dc = clampD20Dc(Math.max(1, args.dc + (isNpc ? foeDcBias : difficultyDcBias)(campaign.difficulty)), campaign.difficulty);
   const attack = rollD20Mode(mode);
   const judged = judgeD20Outcome({ total: attack.total, natural: attack.total, dc, difficulty: campaign.difficulty });
   const partial = judged.outcome === "partial-success";

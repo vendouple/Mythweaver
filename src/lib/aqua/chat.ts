@@ -5,6 +5,8 @@ import { aquaConfig, aquaFetch, extractToolArgs, singleToolChoice, fastModelTarg
 import { runTool, toolDefinitions, applyNpcGroupFields, applyConditionFields, isNpcPortraitPending, isSceneImagePending, queueMissingPlayerPortraits } from "@/lib/tools/registry";
 import { generateImage } from "@/lib/aqua/images";
 import { normalizeTurnPayload, normalizeActions } from "./turnPayload";
+import { factsBetween, placeFacts, vitalsOf } from "@/lib/campaign/cues";
+import { dealMoves, pacingDirective, resolveAbout, stampMoves } from "@/lib/campaign/seats";
 import { compoundAttacksEnabled, directionSchema, normalizeDirection, reconcileBackdropRequest, type BackdropIntent, type TurnDirection } from "@/lib/campaign/direction";
 import { dmProgress, seconds } from "./progress";
 import { EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
@@ -13,8 +15,14 @@ import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme
 import { applyAutomaticVoices, narratorVoice, voiceCatalog } from "@/lib/tts/casting";
 import { ttsApiConfig } from "@/lib/tts/provider";
 import { planSpeechClips } from "@/lib/tts/plan";
-import { createBatch, releaseCampaign, speechVoiceIds } from "@/lib/tts/runtime";
-import { advanceCombat, buildExplorationResolution, ENEMY_SLOT, syncFocusedMirror, isPartySplit, rotateActiveLocation, startCombat, endCombat, eligiblePlayerIdsInLocation } from "@/lib/campaign/turns";
+import { projectLive } from "@/lib/campaign/live";
+import { createBatch, releaseCampaign, releaseOlder, speechVoiceIds } from "@/lib/tts/runtime";
+import { calm } from "@/lib/campaign/magic";
+import { ancestryOf, classOf } from "@/lib/rules/classes";
+import { settleStats } from "@/lib/rules/sheet";
+import { DND_TOOLS } from "@/lib/tools/dnd";
+import { announceFight, armFoe, beginFight, passTurn, readyToFight } from "@/lib/campaign/fight";
+import { advanceCombat, buildExplorationResolution, ENEMY_SLOT, playingAt, syncFocusedMirror, endCombat, eligiblePlayerIdsInLocation } from "@/lib/campaign/turns";
 
 // Tiered server-log verbosity (DEBUG_VERBOSE):
 //   0 / unset → errors only (quiet; default so the console isn't flooded)
@@ -150,7 +158,7 @@ When NOT to roll (this matters as much as when to roll):
 Combat & difficulty:
 - Scale enemy competence, HP, and damage to difficulty: easy forgiving, medium balanced, hard punishing, insane lethal. The server applies the DC bias; never compensate for it a second time.
 - Player attack to damage an enemy: set dc to that enemy's defense (ordinary defense 10, hard-to-hit defense 15, then campaign difficulty bias and ability fit). Harder difficulty = harder to land hits.
-- Enemy attack on a player: isNpc true; dc = player defense (same ladder). The server applies the same campaign DC bias to NPC rolls; use stronger damage and encounter pressure for harder enemies, not an invented extra roll bonus.
+- Enemy attack on a player: isNpc true; dc = player defense (same ladder). The server already makes enemies surer of their blows on harder campaigns; use stronger damage and encounter pressure for harder enemies, not an invented extra roll bonus.
 - Escape / disengage: roll when a hostile or hazard actually contests escape; an uncontested exit needs no check.
 - Damage on a hit is MANDATORY: after any successful attack (player OR enemy), immediately roll_dice for the damage, then apply the HP change via playerUpdates/npcUpdates. Never narrate a wound without subtracting HP.
 - Bonus/reduced damage is the DM's discretionary call: when the attacker has a clear edge (advantage, vulnerability, perfect setup) you MAY add to the damage; when the target resists or the blow is glancing you MAY reduce it. Scale base damage dice with difficulty (easy lighter; insane heavier, multi-enemy pressure).
@@ -183,7 +191,7 @@ World grounding (do NOT fabricate the world):
 - Use narrative zones for distance: same zone is close/melee, an adjacent zone is one normal move, and non-adjacent zones require movement or adequate range. Hard-deny physically impossible actions; roll only uncertain plausible attempts.
 - Each player and NPC has their OWN zoneId within a location. Two players in the same location but different zones are at different ranges — Player A next to the sniper (same zone) can melee while Player B across the hall (adjacent or farther) cannot. Update zoneId via move_zone or playerUpdates/npcUpdates whenever someone repositions, and judge range from the ACTOR's zone vs the TARGET's zone, not the location as a whole.
 - Abilities and owned equipment override ordinary range limits when their description clearly supports it (a sniper ability can attack distant zones). Do not hard-block a valid ability. If its range is ambiguous, interpret it consistently from its wording and use a roll/cost rather than silently granting or denying it.
-- The party can SPLIT: each group is in its own location, and the SERVER schedules them like initiative — exactly one location holds the spotlight, its group acts, you resolve ONLY that scene, then the server cuts to the next location automatically. Never narrate, move, or decide anything for a group waiting off-stage; their scene is frozen until the spotlight returns. Off-stage players may still get playerActions, but grounded in THEIR own location. A remote group cannot react to the spotlight scene unless communication and travel time genuinely allow it.
+- The party can SPLIT: each group is in its own location and sends its moves on its own. The server hands you ONE location at a time; resolve ONLY that scene, and the server brings you the next one. Never narrate, move, or decide anything for a group elsewhere; their scene waits exactly as it was. Off-stage players may still get playerActions, but grounded in THEIR own location. A remote group cannot react to this scene unless communication and travel time genuinely allow it.
 - NPCs/enemies track locationId just like players. A brand-new NPC defaults to the party's current location automatically — you only need locationId when introducing one somewhere else. When an EXISTING NPC's physical position changes (it follows the party into a new room, flees to another location, or you start combat somewhere it was standing elsewhere), set locationId in npcUpdates to keep it in sync — otherwise it silently stops appearing where the fight/scene actually is.
 
 Cinematic direction:
@@ -214,12 +222,13 @@ Narration style (the TV performs each story beat one at a time):
 - Example: instead of "A palpable tension fills the chamber as his gaze pierces the silence", write "The guard stops counting the coins. 'Who sent you?'" Emotional exchange: "You came back." She moves her bag off the spare chair. A deliberately mechanical character might say "Access denied. Authorization required." Robots can also have warm, fluent personalities; follow the established character.
 - Use markdown sparingly for readable emphasis, never as a substitute for character or performance. Do not add breath sounds, filler words, or stage directions to actual spoken dialogue.
 - Give NPCs real voices in their own story entries with the NPC name as speaker.
-- Dramatize player actions with the character's EXACT name as speaker (third-person cinema of what they declared only).
+- The TV already shows every declared action beside its hero, so never repeat a declaration. Begin with what happens because of it. Use the character's EXACT name as speaker for a passage carried by one hero.
+- Fill playerResults for every hero who acted, and tag the heroes of each passage in "about".
 - Speaker values: "NARRATOR", "SYSTEM", an NPC name, or a player character's exact name.
 
 Turns & combat flow (the table has two modes — honor the one in the context):
 - EXPLORATION (default): all able players lock in simultaneously and you receive their actions together. Resolve them in ONE flowing narration where their choices interact.
-- COMBAT (sequential): call start_combat when a fight begins, passing enemyIds for the hostile NPCs in THIS fight so they're placed at the fight's location (otherwise they may not show up on the TV/roster where the fight is happening). Then you resolve ONE actor per turn — only the active player's action (named in the context), never the others. After the last player, you get the enemies' turn: resolve every foe's action (attack roll → damage → apply HP). Call end_combat when the fight is over. Narrate initiative naturally ("Engu, you're up").
+- COMBAT (one at a time): call start_combat when a fight begins, passing foes with their numbers (HP, defense, attacks, first intent) for the hostile NPCs in THIS fight. The app then throws initiative, settles ordinary attacks and plays the foes' turns by itself. You are asked in only three cases: a hero tries something unusual (resolve only that move), a round is over (tell it from the log you are given and show each foe's next intent), and the fight has ended. When the context says the app runs the fight, never roll or act for a foe. If a fight was started without numbers, you play the enemies' turn yourself when asked: attack roll → damage → apply HP. Call end_combat when the fight is over.
 - Don't switch modes needlessly; stay in exploration for talk/travel/investigation, combat only for actual fights.
 - The moment your narration has a fight ACTUALLY breaking out — an ambush springs, someone opens fire, a monster lunges — you MUST call start_combat that same turn (and set_ambience battle or boss). Narrating an attack while leaving the table in exploration is an error.
 - Combat requires an identified HOSTILE making contact: it attacks, fires, lunges, springs, or grapples. Tension is not combat. Stay in EXPLORATION for a boss/dread mood, an alarm, a ticking countdown, enemies approaching or closing in, being spotted or hunted, a standoff, a threat spoken but not acted on, and for attacking an environmental target or hazard that happens to carry HP (a reactor, a vessel, a door). Enemies who are killed, disabled, destabilized, or otherwise made unable to act (canAct:false) never enter initiative — do not start a fight with them, and do not roll for them.
@@ -264,10 +273,17 @@ This is a D&D campaign with approachable, rules-light handling.
 - Mention classes, ancestry, spells, and iconic D&D ideas when they fit, but keep choices simple and narrative-focused.
 - Do NOT mention short/long rests, spell slots, initiative rolls, or complex checks unless the scene truly needs them.`;
 
-const fullRulesPrompt = `CAMPAIGN RULES MODE: FULL D&D 5E IMMERSION (IMPORTANT)
-This campaign uses full, authentic Dungeons & Dragons rules.
-- Fully embrace classic D&D mechanics: standard stats (Strength, Dexterity, Constitution, Intelligence, Wisdom, Charisma), standard classes, spells, spell slots, short/long rests, player races, and DC checks.
-- Incorporate attributes, class features, and rules checks into story narration and options.`;
+const fullRulesPrompt = `CAMPAIGN RULES MODE: FULL D&D (IMPORTANT)
+Every hero has a real sheet (class, ancestry, level, six scores, skills, saves, armor class, spell slots), and the APP does all of its maths. This replaces the general dice and difficulty rules above wherever they differ.
+- You only choose WHAT is tested and HOW HARD it is. For a hero call roll_dice with playerId, check (a skill, an ability check or a save) and dc: 5 very easy, 10 easy, 15 medium, 20 hard, 25 very hard. Never put a bonus in notation, never add one afterwards, and never lower a DC for ability fit: the sheet already counts. No campaign bias is added. There are no partial successes.
+- Use saves for things that happen TO a hero (traps, poison, fear) and checks for things they try.
+- Ordinary attacks, spells and features in a fight are settled by the app. For a blow outside those use book_attack; for a spell cast in words use cast_spell. Never roll attack or damage dice for a hero, and never set HP that a tool already changed. Other harm (a fall, a trap): roll the damage, then write the final HP.
+- start_combat: defense is armor class (10 clumsy, 13 average, 16 armored, 18 very hard), toHit +3 to +6, plus saves, resists, weak, immune and creature where they fit. For a party of level 1-2 a common foe has 7-15 HP and 1d6+1; a leader 25-45 HP and 1d8+3. Grow with the party's level.
+- Conditions: write them in plain words in conditions (blinded, frightened, poisoned, restrained, prone, stunned, paralyzed) and the app applies them. In a fight leave canAct alone for these; the app takes the turn away. canAct false is only for the dead and those at 0 HP.
+- A hero at 0 HP is dying and throws death saves by themself; healing or a friend's help saves them. Out of a fight, any friend who reaches them keeps them alive. Only write "dead" when the app or the story truly made it so.
+- Rests and levels happen only through take_rest and level_up. Offer a short rest after a hard fight and a long rest where it is safe; make a long rest cost time. Everyone starts at level 1 and 5 is the most.
+- Never list D&D numbers in stats or abilities: the sheet holds them. New armor and weapons count as soon as they are in the inventory under their usual D&D names ("Chain mail", "Longsword +1").
+- Speak of class, magic and ancestry naturally in the story, but leave numbers to the dice and the phones.`;
 
 function campaignRulesPrompt(campaign: { campaignType?: string; rulesMode?: string }) {
   if (campaign.campaignType !== "dnd") return tabletopRulesPrompt;
@@ -322,7 +338,8 @@ const narrateTurnTool: AquaToolDefinition = {
               delivery: { type: "string", enum: ["spoken", "action"], description: "For a single-role character beat: spoken only for actual words spoken aloud (including player-declared acting dialogue); action for physical prose. Prefer separate NARRATOR action beats." },
               voiceDelivery: { type: "string", enum: ["natural", "robotic"], description: "Persistent delivery for a character first cast. Default natural. Robotic only for an intentionally mechanical speaking style established in the fiction; being a robot alone does not require it. None still means no audio." },
               voiceId: { type: "string", description: "For a character first speaking, choose a suitable supplied API voice ID or explicitly none when no voice fits; omission leaves uncast dialogue silent. Do not guess acoustic qualities from a voice name or force a different voice for uniqueness. For NARRATOR choose a catalog voice once; omit for existing/manual assignments." },
-              content: { type: "string", description: "1-3 sentences; inline *italic*/**bold** allowed. Never prepend the speaker name or a Name: label; speaker is already separate metadata. Mark physical actions as italic narrator prose and distinguish them from actual character speech." },
+              content: { type: "string", description: "1-3 sentences; inline *italic*/**bold** allowed. One [[effect-or-cue-name]] mark may stand right before the word it should land on. Never prepend the speaker name or a Name: label; speaker is already separate metadata. Mark physical actions as italic narrator prose and distinguish them from actual character speech." },
+              about: { type: "array", items: { type: "string" }, description: "playerIds of the heroes this passage is about. Their seats light up on the TV while it plays. Omit for pure scenery." },
               itemUsed: { type: "string" },
               abilityUsed: { type: "string" },
               effect: {
@@ -352,6 +369,20 @@ const narrateTurnTool: AquaToolDefinition = {
             properties: {
               playerId: { type: "string" },
               actions: { type: "array", maxItems: 4, items: actionItemSchema }
+            }
+          }
+        },
+        playerResults: {
+          type: "array",
+          description: "One entry per hero who acted this turn: how their own action went. Server dice always decide the outcome when there was a roll.",
+          items: {
+            type: "object",
+            required: ["playerId", "outcome", "note"],
+            properties: {
+              playerId: { type: "string" },
+              outcome: { type: "string", enum: ["success", "partial", "failure", "none"], description: "none when nothing was at stake, such as talking or watching." },
+              note: { type: "string", description: "At most 8 words stamped on their seat, e.g. 'Rope cut, hand bleeding'." },
+              detail: { type: "string", description: "Optional 1-2 sentences only this player's phone shows: what they notice, gain or suffer. Never something the table must know to follow the story." }
             }
           }
         },
@@ -398,6 +429,9 @@ const narrateTurnTool: AquaToolDefinition = {
               color: { type: "string" },
               locationId: { type: "string", description: "Move this NPC/enemy to a different tracked location (id from the locations list). New NPCs default to the party's current location automatically — only set this to introduce one elsewhere, or to move an existing one when it follows/relocates." },
               zoneId: { type: "string", description: "Move this NPC/enemy to a narrative zone within their current location." },
+              intent: { type: "string", description: "In a fight: what this foe means to do on its next turn, in a few plain words the players will read, e.g. 'Aims at Mara'." },
+              intentMove: { type: "string", enum: ["attack", "defend", "other"], description: "attack and defend are played by the app; other is told by you at the end of the round." },
+              intentTarget: { type: "string", description: "Hero id the foe is after." },
               inventory: { type: "array", items: { type: "string" } },
               abilities: { type: "array", items: { type: "string" } },
               stats: { type: "array", items: statSchema }
@@ -437,7 +471,7 @@ function isPartyWiped(campaign: Campaign): boolean {
   });
 }
 
-export async function runDungeonMaster(campaignId: string, playerName: string, action: string, options: { hiddenUserMessage?: boolean; playerId?: string; displayAction?: string; actionId?: string; isAutoEnding?: boolean } = {}) {
+export async function runDungeonMaster(campaignId: string, playerName: string, action: string, options: { hiddenUserMessage?: boolean; playerId?: string; displayAction?: string; actionId?: string; isAutoEnding?: boolean; say?: boolean; /** Everyone whose move this turn answers. */ playerIds?: string[]; /** The app has settled every die and wound; only the telling is left. */ settled?: boolean } = {}) {
   await logCampaignDebug(campaignId, `[runDungeonMaster] Called by: ${playerName}. Action: "${action}". Options: ${JSON.stringify(options)}`);
   serverLog("DM START", `Running DM for campaign: ${campaignId} | Player: ${playerName} | Action: "${action}"`);
   const turnStartedAt = Date.now();
@@ -452,7 +486,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       void logCampaignEvent(campaignId, "INFO", "Narration", "Turn phase", { turnId, phase, durationMs });
     }
   };
+  const acting = options.playerIds || (options.playerId ? [options.playerId] : []);
   const campaign = await getCampaign(campaignId);
+  const vitalsBefore = vitalsOf(campaign);
   // Backdrop the party sees BEFORE this turn's tools run, so afterward we can
   // tell whether the DM repainted it itself or left it stale.
   const preTurnImageUrl = campaign.currentImageUrl;
@@ -473,6 +509,11 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
   const kind = isInitialStart ? "opening" : playerName === "Enemies" ? "enemy" : isJoin || isRejoin || isDepart ? "presence" : "action";
   const featureConfig = { compoundAttacks: compoundAttacksEnabled() };
   campaign.directionTurnId = turnId;
+  // Turns nobody acted in, such as an arrival, must not bring old moves back onto the seats.
+  if (!acting.length && kind !== "enemy" && campaign.seatMoves) {
+    const here = campaign.players.filter((p) => p.locationId === campaign.focusedLocationId).map((p) => p.id);
+    campaign.seatMoves = Object.fromEntries(Object.entries(campaign.seatMoves).filter(([id]) => !here.includes(id)));
+  }
   void logCampaignEvent(campaignId, "INFO", "Narration", "Turn started", { turnId, kind,
     features: { directionModel: "storyteller",
       compoundAttacks: featureConfig.compoundAttacks } });
@@ -492,8 +533,10 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       type: "playerAction",
       speaker: playerName,
       playerId: options.playerId,
-      content: options.displayAction || action
+      content: options.displayAction || action,
+      echo: true
     });
+    if (options.playerId) dealMoves(campaign, [{ playerId: options.playerId, text: options.displayAction || action, say: options.say }]);
   }
   await saveCampaign(campaign);
 
@@ -504,7 +547,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     const messages: AquaMessage[] = [
       { role: "system", content: systemPrompt + "\n\n" + atmosphereDirective() + "\n\n" + campaignRulesPrompt(campaign) },
       { role: "system", content: buildCampaignContext(campaign) },
-      { role: "system", content: turnChecklistPrompt },
+      { role: "system", content: [turnChecklistPrompt, pacingDirective(acting.length)].filter(Boolean).join("\n") },
       { role: "user", name: playerName, content: action }
     ];
     if (campaign.ttsEnabled !== false && ttsApiConfig().apiKey) messages.splice(3, 0, { role: "system", content: "Voice casting: for the narrator and each character first speaking, optionally put voiceId on that story beat. Choose a suitable catalog voice or voiceId none for ANY character whose intended voice cannot be represented. Omission leaves uncast dialogue silent; never force the nearest voice or invent acoustic traits from IDs. Catalog style labels are coarse hints, not proof of accent, texture, age or personality. Voices may be shared if they genuinely fit. Use voiceDelivery natural by default, or robotic only for an established mechanical delivery. A robot may speak naturally or remain text-only. Fit the established character, not assumptions from a name. Keep each speaker consistent; never override a manual assignment. Put dialogue in separate beats using that character name, and use NARRATOR for prose. Always narrate actions and descriptions with the narrator voice. A named character heading does not make their physical actions dialogue. For a mixed beat supply speechParts with narrator/character roles covering all words exactly in order. Actual character speech uses their voice. Only cast introduced speaking characters, never a future character. Delivery instructions supported: " + ttsApiConfig().supportsInstructions + ". If false, voiceDelivery cannot change the audio; choose none for a speaker requiring an unavailable delivery (including mechanical speech) instead of pretending the voice fits. Available API voices: " + JSON.stringify(voiceCatalog()) + ". Narrator: " + narratorVoice(campaign) + ". Existing character assignments: " + JSON.stringify(campaign.ttsCharacterVoices || {}) });
@@ -524,7 +567,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // the post-turn stage-director pass double-checks mood/combat for it.
     let modelSetAmbience = false;
     let modelTouchedCombat = false;
-    const resolvedAttackTargets = new Set<string>();
+    const resolvedAttackTargets = new Set<string>(options.settled
+      ? [...campaign.players, ...campaign.storyCharacters].filter((one) => one.locationId === campaign.focusedLocationId).map((one) => one.id) : []);
 
     // Interactive fetch: fail fast, and surface each retry to the TV so a slow
     // request reads as "retrying (2/3)" instead of a silent multi-minute hang.
@@ -560,7 +604,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       const stepStartedAt = Date.now();
       let response: ChatCompletionResponse;
       try {
-        response = await timed("model", () => complete(messages, "auto", [...toolsForTurn({ musicTheme: themeChosen ? "set" : undefined, fullRules: campaign.campaignType === "dnd" && campaign.rulesMode === "full" }), narrateTurnTool], interactiveFetch, selectedChatTargetId));
+        response = await timed("model", () => complete(messages, "auto", [...toolsForTurn({ musicTheme: themeChosen ? "set" : undefined, fullRules: campaign.campaignType === "dnd" && campaign.rulesMode === "full", settled: options.settled }), narrateTurnTool], interactiveFetch, selectedChatTargetId));
       } catch (err) {
         // Narration provider failed all retries on the selected target. Log
         // durably with classification so the host can see why and switch.
@@ -756,6 +800,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
         }
         if (call.function.name === "resolve_attack" && result && !(result as { error?: string }).error &&
           typeof (result as { targetId?: unknown }).targetId === "string") resolvedAttackTargets.add((result as { targetId: string }).targetId);
+        // Health the D&D tools settled is final too.
+        if (DND_TOOLS.has(call.function.name) && Array.isArray((result as { changed?: unknown })?.changed)) for (const id of (result as { changed: string[] }).changed) resolvedAttackTargets.add(id);
         if (call.function.name === "set_theme" && result && !(result as any).error) themeChosen = true;
         if (call.function.name === "set_ambience" && result && !(result as any).error) modelSetAmbience = true;
         if ((call.function.name === "start_combat" || call.function.name === "end_combat" || call.function.name === "end_campaign") && result && !(result as any).error) modelTouchedCombat = true;
@@ -924,10 +970,12 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
           const pushed = safePushDisplayEvent(latestCampaign, {
             ...classifyStoryBeat(latestCampaign, speaker),
             content: contentText,
+            about: resolveAbout(latestCampaign, item.about, speaker, contentText),
             speechParts: item.speechParts || (item.delivery === "spoken" ? [{ role: "character", speaker, text: contentText.replace(/[*`]/g, "") }] : undefined),
             itemUsed: itemUsed,
             abilityUsed: abilityUsed,
-            effect: normalizeBeatEffect(item.effect)
+            effect: normalizeBeatEffect(item.effect),
+            marks: item.marks
           });
           if (pushed) turnBeats.push({ speaker, content: contentText, event: pushed });
         }
@@ -950,9 +998,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       }
 
       if (latestCampaign.status === "active") {
-        // Clear player actions at start of turn so they don't linger
+        // Old choices end with the scene they belong to. Groups elsewhere keep theirs.
         for (const p of latestCampaign.players) {
-          latestCampaign.playerActions[p.id] = [];
+          if (!p.locationId || p.locationId === latestCampaign.focusedLocationId) latestCampaign.playerActions[p.id] = [];
         }
         if (parsedJson.playerActions) {
           if (Array.isArray(parsedJson.playerActions)) {
@@ -1023,7 +1071,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
           }
           applyConditionFields(player, update);
           if (Array.isArray(update.stats)) {
-            player.stats = mergeStats(player.stats, update.stats);
+            settleStats(player, mergeStats(player.stats, update.stats));
           }
         }
       }
@@ -1062,6 +1110,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
             if (Array.isArray(update.abilities)) char.abilities = update.abilities.map(String);
             applyNpcGroupFields(char, update);
             applyConditionFields(char, update);
+            armFoe(char, { intent: update.intent, intentMove: update.intentMove, intentTarget: update.intentTarget }, latestCampaign);
             if (Array.isArray(update.stats)) {
               char.stats = mergeStats(char.stats, update.stats);
             }
@@ -1089,6 +1138,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
             };
             applyNpcGroupFields(npc, update);
             applyConditionFields(npc, update);
+            armFoe(npc, { intent: update.intent, intentMove: update.intentMove, intentTarget: update.intentTarget }, latestCampaign);
             if (localUrl) {
               if (!latestCampaign.portraits) latestCampaign.portraits = [];
               const exists = latestCampaign.portraits.some((p) => p.url === localUrl);
@@ -1111,6 +1161,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     const direction = normalizeDirection(parsedJson?.direction, latestCampaign);
     if (direction.sceneDescription) latestCampaign.sceneDescription = direction.sceneDescription;
     else if (latestCampaign.currentScene !== preTurnScene) latestCampaign.sceneDescription = undefined;
+    if (direction.setting || latestCampaign.currentScene !== preTurnScene) latestCampaign.setting = direction.setting;
     reconcileBackdropRequest(latestCampaign, turnId);
     if (direction.music) {
       latestCampaign.ambience = { ...latestCampaign.ambience, mood: direction.music.mood,
@@ -1119,6 +1170,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       modelSetAmbience = true;
     }
     applyAutomaticVoices(latestCampaign, parsedJson?.story || []);
+    stampMoves(latestCampaign, parsedJson?.playerResults, latestCampaign.displayEvents.filter((e) => Date.parse(e.createdAt) >= turnStartedAt), acting);
 
     // A resolved strike already changed HP. A final narrator patch may repeat
     // that damage; preserve the tool's authoritative value rather than apply twice.
@@ -1132,6 +1184,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
         entity.conditions = [...new Set([...(entity.conditions || []), "downed"])];
       }
     }
+    // Who was hurt, healed or felled is read off the game itself, so the stage shows it whether or not anyone asked.
+    placeFacts(turnBeats.map((beat) => beat.event), factsBetween(vitalsBefore, vitalsOf(latestCampaign)), latestCampaign);
 
     // Backdrop guarantee: the small RP model paints the opening scene then
     // forgets the backdrop exists (in playtesting it changed ambience 27× but
@@ -1164,6 +1218,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // The music theme is chosen by the DM AI before the lobby opens (see
     // chooseCampaignTheme), so there is nothing to backfill here. The score
     // stays fixed for the whole saga once set.
+
+    for (const place of latestCampaign.locations || []) announceFight(latestCampaign, place);
 
     latestCampaign.dmStatus = undefined; // Clear DM status
     latestCampaign.dmPhase = undefined;
@@ -1267,7 +1323,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
         code: failureCode,
         message: scrubLogText(error instanceof Error ? error.message : String(error), 400),
         step: failureStep,
-        payload: options.isAutoEnding ? undefined : { playerName, action }
+        payload: options.isAutoEnding ? undefined : { playerName, action, playerIds: acting, locationId: campaign.focusedLocationId }
       };
       await saveCampaign(currentCampaign);
     } catch (dbErr) {
@@ -1276,7 +1332,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // A failed turn leaves no spoken beats behind — drop any clips the
     // speech API may have queued for this campaign so stale audio never plays.
     try {
-      releaseCampaign(campaignId);
+      // Another group's scene may still be playing with its own clips.
+      if (!playingAt(await getCampaign(campaignId))) releaseCampaign(campaignId);
     } catch {
       /* best-effort — never mask the real turn failure */
     }
@@ -1304,10 +1361,15 @@ async function startTtsForTurn(
     const available = await speechVoiceIds();
     if (!available.length) return;
     const clips = planSpeechClips(campaign, turnBeats.map(beat => beat.event));
-    releaseCampaign(campaign.id);
+    // The TV may still be playing the scene before this one, so only older clips go.
+    releaseOlder(campaign.id, playingAt(campaign) ? 1 : 0);
     if (!clips.length) { campaign.ttsBatchId = undefined; dmProgress(campaign.id, "VOICE", "No voiced lines this turn; keeping dialogue as subtitles."); return; }
     const summary = createBatch(campaign.id, clips);
     campaign.ttsBatchId = summary.batchId;
+    for (const beat of turnBeats) {
+      const saved = campaign.displayEvents.find((e) => e.id === beat.event.id);
+      if (saved) saved.ttsBatchId = summary.batchId;
+    }
     const voices = [...new Set(clips.flatMap(c => c.segments?.map(p => p.voiceId) || [c.voiceId]))];
     dmProgress(campaign.id, "VOICE", "Queued " + clips.length + " speech clips across " + voices.length + " API voices.");
     void logCampaignEvent(campaign.id, "INFO", "TTS", "Turn TTS batch queued", { batchId: summary.batchId, clipCount: clips.length, voices });
@@ -1487,32 +1549,13 @@ async function sweepAndMergeHousekeeping(campaignId: string, snapshot: Campaign)
 }
 
 /**
- * After a location's beat finishes (an exploration round resolved, or a full
- * combat round played out), hand the spotlight to the next occupied location
- * and cut the TV there. No-op when the party isn't split or the saga ended.
- * Callers must hold the campaign lock.
+ * A place's story has moved on: its group goes to the back of the queue, behind
+ * everyone who has waited longer. Callers must hold the campaign lock.
  */
-export async function rotateSpotlight(campaignId: string, fromLocationId: string): Promise<Campaign> {
+export async function closeBeat(campaignId: string, locationId: string): Promise<Campaign> {
   const campaign = await getCampaign(campaignId);
-  ensureLocations(campaign);
-  if (campaign.status !== "active" || !isPartySplit(campaign)) return campaign;
-  // Rotate FROM the scene that just resolved, regardless of where a mid-turn
-  // set_focus wandered off to.
-  campaign.activeLocationId = fromLocationId;
-  const next = rotateActiveLocation(campaign);
-  if (next && next.id !== fromLocationId) {
-    applyFocus(campaign, next);
-    const names = campaign.players
-      .filter((p) => p.locationId === next.id && !p.away)
-      .map((p) => p.characterName || p.name);
-    safePushDisplayEvent(campaign, {
-      type: "system",
-      speaker: "SYSTEM",
-      content: `The story cuts to ${next.name}${names.length ? ` — ${names.join(", ")}, it's your group's turn` : ""}.`
-    });
-    serverLog("Spotlight", `Rotated active location ${fromLocationId} → ${next.id} (${next.name})`);
-    await logCampaignDebug(campaignId, `[Spotlight] Beat finished at ${fromLocationId}; spotlight moves to ${next.id} (${next.name}).`);
-  }
+  const loc = campaign.locations?.find((l) => l.id === locationId);
+  if (loc) loc.lastBeatAt = new Date().toISOString();
   syncFocusedMirror(campaign);
   await saveCampaign(campaign);
   return campaign;
@@ -1541,17 +1584,15 @@ export async function resolveExplorationRound(campaignId: string, locationId?: s
   }
   for (const d of displays) {
     campaign.messages.push({ id: createId("msg"), role: "user", name: d.name, content: d.action, createdAt: new Date().toISOString() });
-    safePushDisplayEvent(campaign, { type: "playerAction", speaker: d.name, playerId: d.playerId, content: d.display });
+    safePushDisplayEvent(campaign, { type: "playerAction", speaker: d.name, playerId: d.playerId, content: d.display, echo: true });
   }
+  dealMoves(campaign, displays.map((d) => ({ playerId: d.playerId, text: d.display, say: d.say })));
   loc.pendingActions = {};
   if (loc.turnState?.mode === "exploration") loc.turnState.deadlineAt = undefined;
   syncFocusedMirror(campaign);
   await saveCampaign(campaign);
-  await runDungeonMaster(campaignId, "The Party", action, { hiddenUserMessage: true });
-  // This scene's action played out — a split party's spotlight moves on.
-  // (If the DM just STARTED combat here, the fight's rounds run when the
-  // rotation returns; the ambush itself was this beat.)
-  return await rotateSpotlight(campaignId, loc.id);
+  await runDungeonMaster(campaignId, "The Party", action, { hiddenUserMessage: true, playerIds: displays.map((d) => d.playerId) });
+  return await closeBeat(campaignId, loc.id);
 }
 
 /**
@@ -1568,10 +1609,17 @@ export async function advanceCombatAndRunEnemies(campaignId: string, locationId?
   if (!loc) return campaign;
   if (loc.turnState?.mode !== "combat") {
     // The fight ended during the actor's own turn (end_combat / end_campaign)
-    // — that closes this location's beat, so a split party's spotlight moves.
-    return await rotateSpotlight(campaignId, locId);
+    // — that closes this location's beat, so other groups go first.
+    return await closeBeat(campaignId, locId);
   }
   reconcilePresence(campaign); // drop disconnected players from initiative
+  if (loc.turnState.classic) {
+    // The round worker plays the foes and has the round told; here the turn only moves on.
+    passTurn(campaign, loc);
+    syncFocusedMirror(campaign);
+    await saveCampaign(campaign);
+    return campaign;
+  }
   let active = advanceCombat(campaign, loc);
   dmProgress(campaignId, "INITIATIVE", active === ENEMY_SLOT ? "Player phase finished; enemies act next." : active ? "Advancing to the next eligible player." : "Combat has ended.");
   campaign.focusedLocationId = loc.id;
@@ -1602,19 +1650,10 @@ export async function advanceCombatAndRunEnemies(campaignId: string, locationId?
   if (combatOver || ranEnemyPhase) {
     // The fight ended, or a FULL round just completed (every player acted and
     // the enemy phase resolved) — either way this location's beat is done, so
-    // a split party's spotlight rotates. Mid-round player→player handoffs stay.
-    return await rotateSpotlight(campaignId, locId);
+    // other groups go first. Mid-round player→player handoffs keep their place.
+    return await closeBeat(campaignId, locId);
   }
   return campaign;
-}
-
-// Matches the controllers' PRESENTING_STALE_MS: past this age a "presenting"
-// flag is a crashed/closed TV, not a live playback, and must not block anyone.
-const PRESENTING_STALE_MS = 60_000;
-
-/** True while the TV reports it's still typing/holding this turn's beats. */
-function isPresenting(campaign: Campaign): boolean {
-  return !!(campaign.presenting?.active && Date.now() - campaign.presenting.updatedAt < PRESENTING_STALE_MS);
 }
 
 /**
@@ -1629,12 +1668,12 @@ export async function waitForDmIdle(campaignId: string, timeoutMs = 180_000): Pr
   const start = Date.now();
   for (;;) {
     try {
-      const campaign = await getCampaign(campaignId);
+      const campaign = projectLive(await getCampaign(campaignId));
       if (campaign.status !== "active") return;
       const pendingSomewhere = (campaign.locations || []).some(
         (l) => Object.keys(l.pendingActions || {}).length > 0
       );
-      if (!campaign.dmStatus && !isPresenting(campaign) && !pendingSomewhere) return;
+      if (!campaign.dmStatus && !playingAt(campaign) && !pendingSomewhere) return;
     } catch {
       return; // campaign unreadable — let the caller's own error path surface it
     }
@@ -1865,12 +1904,13 @@ async function reconcileStageDirection(
   const combat = String(args.combat || "keep").toLowerCase();
   if (!opts.modelTouchedCombat) {
     if (combat === "start" && mode === "exploration" && combatants.length) {
-      startCombat(campaign, loc);
+      beginFight(campaign, loc, combatants.filter(readyToFight).map((c) => c.id));
       safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content: "⚔ Battle is joined — initiative order begins." });
       serverLog("StageDirector", `Combat auto-started at ${loc.name} for campaign ${campaign.id}`);
       await logCampaignDebug(campaign.id, `[StageDirector] start_combat enforced at ${loc.id} — the beats describe a fight but the DM model never switched modes.`);
     } else if (combat === "end" && mode === "combat") {
       endCombat(loc);
+      calm(campaign, loc);
       serverLog("StageDirector", `Combat auto-ended at ${loc.name} for campaign ${campaign.id}`);
       await logCampaignDebug(campaign.id, `[StageDirector] end_combat enforced at ${loc.id} — the beats show the fight is over.`);
     }
@@ -2075,8 +2115,10 @@ async function complete(
  * done so the model isn't tempted to re-run them: once the score is chosen,
  * set_theme vanishes (a mid-saga music swap just confuses the table).
  */
-function toolsForTurn(opts: { musicTheme?: string; fullRules?: boolean }): typeof toolDefinitions {
+function toolsForTurn(opts: { musicTheme?: string; fullRules?: boolean; settled?: boolean }): typeof toolDefinitions {
   return toolDefinitions.filter((tool) => {
+    if (opts.settled && ["roll_dice", "resolve_attack", "book_attack", "cast_spell"].includes(tool.function.name)) return false;
+    if (DND_TOOLS.has(tool.function.name)) return !!opts.fullRules;
     if (tool.function.name === "resolve_attack") return !opts.fullRules && compoundAttacksEnabled();
     if (tool.function.name === "set_theme") return !opts.musicTheme;
     return true;
@@ -2095,7 +2137,10 @@ function atmosphereDirective(): string {
 - The TV shows the backdrop painting with only a light mood atmosphere by default. Only when the scene truly has visible weather or air (rain, a thunderstorm = rain + lightning, snow, fog, ash, embers, drifting motes, sun shafts) pass set_ambience visuals; each call replaces the list, so restate it on every set_ambience while it still applies and omit it once the party leaves.
 - Call set_ambience when the emotional register shifts. Moods: calm, tense, adrenaline (chases, escapes, heists, races against time — excitement without combat), battle (ordinary combat), boss (climactic showdowns against a major villain or endgame threat), mystery, dread, triumph, wonder, somber. Use sparingly — once per real shift, not every turn.
 - EVERY turn, compare this scene's register against the "Current ambience/music playing" line in the context: if they no longer match (a fight broke out, dread gave way to triumph, the chase began), call set_ambience THIS TURN — the music only changes when you do. Do not let one mood drone through an entire act.
-- Use effects selectively: shockwave for an impact, heal for restoration, glitch for disrupted technology, spotlight for a discovery. Quiet roleplay often needs no effect. Place foley (page-turn, quill-write, bell, footsteps) on the beat that earns it; use the discovery stinger only for a real find. Some cues come in pairs, so pick the one that fits: alarm in a building or facility, alarm-ship aboard a ship; arrow when someone fires, arrow-flyby for a near miss; ricochet off stone, ricochet-metal off steel; gunshot for a handgun, shotgun for a shotgun; safe-dial for a modern safe, safe-dial-old for an old iron one. Vault doors come in three weights for both opening and closing: vault-open-light and vault-close-light for a small vault or strongroom door, vault-open and vault-close for a bank vault, safe room or bunker, vault-open-heavy and vault-close-heavy for a massive facility or high-security warehouse door. Use sliding-door-heavy when a huge armored door rolls open on rails, like a hangar or secure warehouse, and sliding-door-heavy-close when it shuts.
+- Damage, healing and heroes going down show themselves on the TV from the game's own numbers. Never ask for an effect for those.
+- To land an effect or sound on an exact word, put its name in double square brackets right before that word inside story content: "The door [[door-slam]]slams behind you." Players never see the mark. Any visual or cue name works.
+- Visuals: shake and shockwave (impacts, explosions; the wave runs through the picture), flash, lightning, darkness (the lamps in the picture go out one by one), heartbeat (near death), spotlight (discovery), glitch (failing technology), whispers (something unseen speaks), timestop (the world freezes), and fire, frost, poison, holy, shadow for magic of that kind. Each already has fitting sounds, so add cues only when you want others.
+- At most ONE effect or mark per passage and THREE per answer; more are dropped. Quiet roleplay often needs none. Place foley (page-turn, quill-write, bell, footsteps) on the beat that earns it; use the discovery stinger only for a real find. Some cues come in pairs, so pick the one that fits: alarm in a building or facility, alarm-ship aboard a ship; arrow when someone fires, arrow-flyby for a near miss; ricochet off stone, ricochet-metal off steel; gunshot for a handgun, shotgun for a shotgun; safe-dial for a modern safe, safe-dial-old for an old iron one. Vault doors come in three weights for both opening and closing: vault-open-light and vault-close-light for a small vault or strongroom door, vault-open and vault-close for a bank vault, safe room or bunker, vault-open-heavy and vault-close-heavy for a massive facility or high-security warehouse door. Use sliding-door-heavy when a huge armored door rolls open on rails, like a hangar or secure warehouse, and sliding-door-heavy-close when it shuts.
 - Cinematic effects have two timings: call trigger_effect to fire one or more sound cues IMMEDIATELY, optionally paired with a synchronized visual enhancement; OR attach an \`effect\` to a specific story beat in narrate_turn so its visual lands the instant that line performs on the TV. Layer cues for richer moments and use repeat/delayMs for heartbeats, knocks, alarms, footsteps, gunfire, or multi-hit impacts. Missing cue files safely remain silent.`;
 }
 
@@ -2833,14 +2878,17 @@ export async function runProfileGeneration(campaignId: string, playerId: string)
     ? "starting abilities, talents, class features, or spells"
     : "simple story-first specialties, edges, training, or useful traits";
   const statsInstruction = isFullRules
-    ? "- Include standard D&D stats: Strength, Dexterity, Constitution, Intelligence, Wisdom, Charisma (value: 8 to 18, maxValue: 20)."
+    ? "- Return only HP exactly as given. The app keeps every other D&D number on the hero's sheet."
     : isDndCampaign
       ? "- Do NOT include standard D&D attribute stats or modifiers in rules-light mode. Include HP and up to 2-3 simple fantasy-themed traits if useful."
       : "- Do NOT include D&D stats, attribute modifiers, classes, spell slots, or fantasy-only mechanics. Include HP and 2-3 simple custom traits matching this campaign's genre.";
 
+  const hpNow = player.stats?.find((s) => s.name.toUpperCase() === "HP")?.maxValue ?? 20;
+  const who = player.sheet ? `\nThis hero IS a level ${player.sheet.level} ${ancestryOf(player.sheet.ancestry).name} ${classOf(player.sheet.className).name}. Backstory, looks and portrait must show it. They already carry: ${player.inventory.join(", ")}. Return ONLY one or two personal keepsakes in inventory (no weapons, armor or potions; the app keeps the rest), and leave abilities empty: the app lists class features and spells.` : "";
+
   const systemInstruction = `You are a character generation assistant for a ${modeBrief} campaign.
 Your only job is to forge a detailed character profile (backstory, stats, inventory, abilities, notes, color, status) and generate a matching character portrait.
-${genreGuard}
+${genreGuard}${who}
 
 1. Call generate_image to create a close-up portrait of the character.
 2. Return a JSON object with a single key 'playerUpdates' containing the completed player profile details:
@@ -2855,7 +2903,7 @@ ${genreGuard}
    - notes: private character sheet notes (e.g., character description, traits, quirks ${isFullRules ? ", class description" : ""})
    - color: a thematic CSS color name (e.g. green, orange, cyan, gold)
    - stats: starting stats. 
-     - HP: value 20, maxValue 20, color "red".
+     - HP: value ${hpNow}, maxValue ${hpNow}, color "red".
      ${statsInstruction}
 
 Return ONLY valid JSON matching this schema. Do not include markdown code fences (like \`\`\`json). Do not write prose outside JSON. Run generate_image first, then return the JSON.`;
@@ -2966,8 +3014,12 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
   if (typeof update.personality === "string") targetPlayer.personality = update.personality;
   // Inventory/abilities may arrive as objects ({name, description}) or strings.
   // Stringify objects to "Name: description" instead of "[object Object]".
-  if (Array.isArray(update.inventory)) targetPlayer.inventory = update.inventory.map(stringifyItem);
-  if (Array.isArray(update.abilities)) targetPlayer.abilities = update.abilities.map(stringifyItem);
+  if (targetPlayer.sheet) {
+    // Class gear is the app's; the storyteller only adds what is personal.
+    const kept = targetPlayer.inventory, personal = (Array.isArray(update.inventory) ? update.inventory.map(stringifyItem) : []).filter((item) => !kept.includes(item)).slice(0, 2);
+    targetPlayer.inventory = [...kept, ...personal];
+  } else if (Array.isArray(update.inventory)) targetPlayer.inventory = update.inventory.map(stringifyItem);
+  if (!targetPlayer.sheet && Array.isArray(update.abilities)) targetPlayer.abilities = update.abilities.map(stringifyItem);
   if (typeof update.notes === "string") targetPlayer.notes = update.notes;
   // The model frequently omits status; default to "Ready" so the join verifier
   // and lobby UI don't keep showing "Generating profile..." forever.
@@ -2994,7 +3046,7 @@ Return ONLY valid JSON matching this schema. Do not include markdown code fences
   if (typeof update.portraitPrompt === "string") targetPlayer.portraitPrompt = update.portraitPrompt;
   else if (queuedPortraitPrompt) targetPlayer.portraitPrompt = queuedPortraitPrompt;
   if (Array.isArray(update.stats)) {
-    targetPlayer.stats = mergeStats(targetPlayer.stats, update.stats);
+    if (!targetPlayer.sheet) targetPlayer.stats = mergeStats(targetPlayer.stats, update.stats);
   }
 
   // Clear DM status

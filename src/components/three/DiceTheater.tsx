@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { isJustANumber } from "@/lib/campaign/seats";
 import { playSfx } from "@/lib/client/sfx";
 import { handOf } from "./forge/hand";
 import { themeVisual } from "./themeVisuals";
@@ -20,6 +21,10 @@ export type DiceRollData = {
   color?: string;
   /** True when this roll is for an NPC/enemy. */
   isNpc?: boolean;
+  /** One of many rolls in a fight: shown a little shorter. */
+  brisk?: boolean;
+  /** Several checks thrown together. The fields above describe the throw as a whole. */
+  group?: DiceRollData[];
 };
 
 type Phase = "tumble" | "settle" | "reveal";
@@ -42,6 +47,11 @@ const OUTCOME_LABELS: Record<DiceOutcome, string> = {
 const tray = () => import("./forge/tray");
 /** Fetches the dice and their physics early, so the first roll starts without a wait. */
 export const preloadDice = () => void tray().then((m) => m.warm()).catch(() => undefined);
+
+/** Which of a roll's dice counts, when two were thrown for one. */
+const keptOf = (roll: DiceRollData) =>
+  (roll.d20Mode === "advantage" || roll.d20Mode === "disadvantage") && roll.rolls.length >= 2 &&
+  (roll.d20Mode === "advantage" ? roll.rolls[1] > roll.rolls[0] : roll.rolls[1] < roll.rolls[0]) ? 1 : 0;
 
 export default function DiceTheater({
   roll,
@@ -66,10 +76,11 @@ export default function DiceTheater({
   const sides = roll.d20Mode ? 20 : Number(/d\s*(\d+)/i.exec(roll.notation)?.[1]) || 6;
   const isD20 = sides === 20;
   const isDual = (roll.d20Mode === "advantage" || roll.d20Mode === "disadvantage") && roll.rolls.length >= 2;
-  const chosenIndex = isDual && (roll.d20Mode === "advantage" ? roll.rolls[1] > roll.rolls[0] : roll.rolls[1] < roll.rolls[0]) ? 1 : 0;
+  const chosenIndex = keptOf(roll);
   const headline = roll.total;
-  const lone = isD20 && (isDual || roll.rolls.length === 1) ? roll.rolls[chosenIndex] : 0;
-  const critical: "high" | "low" | null =
+  // A 20 for initiative is a good start, not a perfect blow.
+  const lone = isD20 && !isJustANumber(roll.reason) && (isDual || roll.rolls.length === 1) ? roll.rolls[chosenIndex] : 0;
+  const critical: "high" | "low" | null = roll.group ? null :
     roll.outcome === "critical-success" || lone === 20
       ? "high"
       : roll.outcome === "critical-failure" || lone === 1
@@ -90,7 +101,7 @@ export default function DiceTheater({
     if (!mount) return;
     const ctrl = new AbortController();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const hold = compact ? 2 : 2.9;
+    const hold = compact ? 2 : roll.group ? (roll.brisk ? 2.6 : 3.4) : roll.brisk && !critical ? 1.5 : 2.9;
     const say = (name: Parameters<typeof playSfx>[0], gain = 1) => { if (!mutedRef.current) playSfx(name, gain, ctrl.signal); };
     let raf = 0, timer = 0, stage: { dispose(): void } | undefined, started = false, done = false;
     const finish = () => {
@@ -112,11 +123,19 @@ export default function DiceTheater({
     };
     const patience = window.setTimeout(plain, PATIENCE);
 
-    const { sides: body, dice } = handOf(sides, isDual ? roll.rolls.slice(0, 2) : roll.rolls);
+    const thrown = roll.group ? roll.group.flatMap((one) => one.rolls) : isDual ? roll.rolls.slice(0, 2) : roll.rolls;
+    const { sides: body, dice } = handOf(sides, thrown);
+    // Dice that do not count, by their place in the whole throw.
+    let place = 0;
+    const idle = (roll.group || [roll]).flatMap((one) => {
+      const start = place;
+      place += one.rolls.length;
+      return one.d20Mode && one.d20Mode !== "normal" && one.rolls.length >= 2 ? [start + 1 - keptOf(one)] : [];
+    });
     tray()
       .then(({ createTray }) => createTray(mount, {
         theme: visual.key, sides: body, dice, critical, reduced, small: compact,
-        idle: isDual ? [1 - chosenIndex] : [],
+        idle,
         stone: roll.isNpc ? "#2a1013" : visual.dice.body,
         metal: roll.isNpc ? "#e0a48c" : visual.accentBright,
         glow: accent,
@@ -198,7 +217,18 @@ export default function DiceTheater({
           <span className="dice-reason-text">{roll.reason}</span>
           {modeLabel ? <span className={`dice-mode mode-${roll.d20Mode}`}>{modeLabel}</span> : null}
         </div>
-        <div className="dice-result" style={{ color: accent }}>
+        {roll.group ? (
+          <ul className="dice-group">
+            {roll.group.map((one) => (
+              <li key={one.id} className={one.outcome ? `verdict-${one.outcome}` : ""}>
+                <span className="dice-group-who" style={{ color: one.color || accent }}>{one.speaker || "Fate"}</span>
+                <span className="dice-group-why">{one.reason}</span>
+                <span className="dice-group-total">{one.total}</span>
+                <span className="dice-group-verdict">{one.outcome ? OUTCOME_LABELS[one.outcome] : ""}</span>
+              </li>
+            ))}
+          </ul>
+        ) : <div className="dice-result" style={{ color: accent }}>
           <span className="dice-result-number">{headline}</span>
           {critical === "high" ? <span className="dice-crit-label">Critical!</span> : null}
           {critical === "low" ? <span className="dice-crit-label">Catastrophe</span> : null}
@@ -223,7 +253,7 @@ export default function DiceTheater({
             </span>
           ) : null}
           <span className="dice-notation">{roll.notation}</span>
-        </div>
+        </div>}
       </div>
     </div>
   );

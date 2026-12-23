@@ -1,4 +1,7 @@
+import { adoptSheet, fullRules, readEffects, readSheet } from "@/lib/rules/sheet";
 import { mkdir, readFile, readdir, writeFile, appendFile, rm } from "fs/promises";
+import { normalizeFacts, normalizeMarks } from "./cues";
+import { SETTINGS } from "./setting";
 import path from "path";
 import {
   Ambience,
@@ -30,6 +33,9 @@ import { createId, createJoinCode } from "@/lib/utils/ids";
 import { MUSIC_THEMES, MusicTheme } from "./musicTheme";
 import { normalizeCharacterVoices } from "@/lib/tts/casting";
 import { prepareSpeechEvent, validatedSpeechParts } from "./speechParts";
+import { normalizeSeatMoves } from "./seats";
+import { normalizeAttacks } from "./kit";
+import { forgetTable, playbackOf } from "./live";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "./stageCatalog";
 import { decodeInlineImage, externalizeInlineImages, saveImageBuffer, writeFileAtomic } from "./assets";
 
@@ -367,6 +373,14 @@ export async function createCampaign(
 }
 
 export async function getCampaign(id: string): Promise<Campaign> {
+  const campaign = await loadCampaign(id);
+  // The TV reports playback without waiting for the campaign lock, so memory is fresher than the save.
+  const playback = playbackOf(id);
+  if (playback) campaign.presenting = playback;
+  return campaign;
+}
+
+async function loadCampaign(id: string): Promise<Campaign> {
   const draft = activeDrafts.get(id);
   if (draft) {
     return cloneCampaignWithPrivateState(draft);
@@ -495,7 +509,8 @@ export function safePushDisplayEvent(campaign: Campaign, event: Omit<DisplayEven
   const contentTrimmed = String(event.content || "").trim();
 
   // Enforce deduplication for narration and dialogue events
-  if (event.type === "narration" || event.type === "dialogue") {
+  // Two blows in a fight may read alike and still both happen.
+  if (!event.quick && (event.type === "narration" || event.type === "dialogue")) {
     if (!contentTrimmed) return;
     const isDuplicate = campaign.displayEvents.slice(-15).some((e) => {
       return (e.type === "narration" || e.type === "dialogue") &&
@@ -513,11 +528,18 @@ export function safePushDisplayEvent(campaign: Campaign, event: Omit<DisplayEven
     speaker: event.speaker,
     playerId: event.playerId,
     content: event.content !== undefined ? contentTrimmed : undefined,
+    about: event.about?.length ? event.about : undefined,
+    locationId: event.locationId || campaign.focusedLocationId,
+    ttsBatchId: event.ttsBatchId,
+    echo: event.echo || undefined,
+    ...(event.quick ? { quick: true } : {}),
     speechParts: validatedSpeechParts(event.speechParts, contentTrimmed),
     dice: event.dice,
     itemUsed: event.itemUsed,
     abilityUsed: event.abilityUsed,
     effect: event.effect ? normalizeBeatEffect(event.effect) : undefined,
+    marks: normalizeMarks(event.marks),
+    facts: normalizeFacts(event.facts),
     createdAt: event.createdAt || new Date().toISOString()
   });
 
@@ -537,6 +559,8 @@ export function defaultSuggestedActions(): SuggestedAction[] {
 function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown[]; playerActions?: unknown; partyActions?: unknown[]; displayEvents?: unknown[] }): Campaign {
   const now = new Date().toISOString();
   const players = Array.isArray(raw.players) ? raw.players.map((player) => normalizePlayer(player as Partial<Player>, now)) : [];
+  // Full D&D heroes always have a sheet; those saved before there were any get one that fits what they were.
+  if (fullRules({ campaignType: normalizeCampaignType(raw), rulesMode: raw.rulesMode })) players.forEach(adoptSheet);
   const currentScene = String(raw.currentScene || "The adventure has not begun.");
   const status: Campaign["status"] =
 
@@ -581,6 +605,7 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     portraits: Array.isArray(raw.portraits) ? raw.portraits : [],
     currentImageUrl: raw.currentImageUrl,
     sceneDescription: typeof raw.sceneDescription === "string" ? raw.sceneDescription : undefined,
+    setting: SETTINGS.find((s) => s === raw.setting),
     directionTurnId: typeof raw.directionTurnId === "string" ? raw.directionTurnId : undefined,
     musicCueId: typeof raw.musicCueId === "string" ? raw.musicCueId : undefined,
     backdropRequest: raw.backdropRequest && typeof raw.backdropRequest.id === "string" && typeof raw.backdropRequest.scene === "string" &&
@@ -594,6 +619,7 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     dmStatus: raw.dmStatus ? String(raw.dmStatus) : undefined,
     dmPhase: raw.dmPhase && typeof raw.dmPhase === "string" ? raw.dmPhase : undefined,
     presenting: normalizePresenting((raw as any).presenting),
+    seatMoves: normalizeSeatMoves(raw.seatMoves, players),
     storySummary: typeof raw.storySummary === "string" ? raw.storySummary.slice(0, 20_000) : undefined,
     housekeeping: (() => {
       const h = raw.housekeeping as Partial<NonNullable<Campaign["housekeeping"]>> | undefined;
@@ -628,7 +654,9 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
         payload: payload && typeof payload.action === "string" && payload.action.trim()
           ? {
               playerName: String(payload.playerName || "The Party"),
-              action: String(payload.action)
+              action: String(payload.action),
+              playerIds: Array.isArray(payload.playerIds) ? payload.playerIds.map(String) : undefined,
+              locationId: typeof payload.locationId === "string" ? payload.locationId : undefined
             }
           : undefined
       };
@@ -956,7 +984,23 @@ function normalizeStoryCharacter(char: any): StoryCharacter {
     maxCount: Number.isFinite(Number(char.maxCount)) ? Math.max(0, Math.round(Number(char.maxCount))) : undefined,
     conditions: Array.isArray(char.conditions) ? char.conditions.map(String) : undefined,
     canAct: typeof char.canAct === "boolean" ? char.canAct : undefined,
-    locationId: char.locationId ? String(char.locationId) : undefined
+    locationId: char.locationId ? String(char.locationId) : undefined,
+    ...fightFields(char),
+    ...(Number.isFinite(char.saves) ? { saves: char.saves } : {}),
+    ...Object.fromEntries((["resists", "weak", "immune"] as const).filter((k) => Array.isArray(char[k])).map((k) => [k, char[k]!.map(String)])),
+    ...(typeof char.creature === "string" ? { creature: char.creature } : {}),
+    ...(readEffects(char.effects) ? { effects: readEffects(char.effects) } : {}),
+    ...(char.plan && typeof char.plan.text === "string" ? { plan: { text: char.plan.text, move: ["defend", "other"].includes(char.plan.move) ? char.plan.move : "attack", ...(typeof char.plan.targetId === "string" ? { targetId: char.plan.targetId } : {}) } } : {})
+  };
+}
+
+/** Where somebody stands and what they fight with. Left out when unknown, so older saves read the same. */
+function fightFields(one: { zoneId?: unknown; defense?: unknown; attacks?: unknown }) {
+  const attacks = normalizeAttacks(one.attacks), defense = Number(one.defense);
+  return {
+    ...(typeof one.zoneId === "string" && one.zoneId ? { zoneId: one.zoneId } : {}),
+    ...(one.defense !== undefined && Number.isFinite(defense) ? { defense } : {}),
+    ...(attacks ? { attacks } : {})
   };
 }
 
@@ -1062,7 +1106,10 @@ function normalizePlayer(player: Partial<Player>, now: string): Player {
     away: typeof player.away === "boolean" ? player.away : undefined,
     awaySince: Number.isFinite(Number(player.awaySince)) ? Number(player.awaySince) : undefined,
     wovenOut: typeof player.wovenOut === "boolean" ? player.wovenOut : undefined,
-    locationId: player.locationId ? String(player.locationId) : undefined
+    locationId: player.locationId ? String(player.locationId) : undefined,
+    ...fightFields(player),
+    ...(readSheet(player.sheet) ? { sheet: readSheet(player.sheet) } : {}),
+    ...(readEffects(player.effects) ? { effects: readEffects(player.effects) } : {})
   };
 }
 
@@ -1080,11 +1127,18 @@ function normalizeDisplayEvents(events: unknown[] | undefined, fallbackScene: st
       speaker: item.speaker,
       playerId: item.playerId,
       content: item.content,
+      about: Array.isArray(item.about) && item.about.length ? item.about.map(String) : undefined,
+      locationId: typeof item.locationId === "string" ? item.locationId : undefined,
+      ttsBatchId: typeof item.ttsBatchId === "string" ? item.ttsBatchId : undefined,
+      echo: item.echo === true || undefined,
+      ...(item.quick === true ? { quick: true } : {}),
       speechParts: validatedSpeechParts(item.speechParts, String(item.content || "")),
       dice: item.dice,
       itemUsed: item.itemUsed,
       abilityUsed: item.abilityUsed,
       effect: item.effect ? normalizeBeatEffect(item.effect) : undefined,
+      marks: normalizeMarks(item.marks),
+      facts: normalizeFacts(item.facts),
       createdAt: String(item.createdAt || now)
     };
   }).slice(-80);
@@ -1126,9 +1180,18 @@ function normalizeTurnState(raw: any): TurnState | undefined {
     order: Array.isArray(raw.order) ? raw.order.map(String) : undefined,
     activeId: typeof raw.activeId === "string" ? raw.activeId : undefined,
     round: Number.isFinite(Number(raw.round)) ? Math.max(0, Math.round(Number(raw.round))) : undefined,
-    deadlineAt: typeof raw.deadlineAt === "string" ? raw.deadlineAt : undefined
+    deadlineAt: typeof raw.deadlineAt === "string" ? raw.deadlineAt : undefined,
+    ...(mode === "combat" && raw.classic === true ? {
+      classic: true,
+      foes: strings(raw.foes), log: strings(raw.log), braced: strings(raw.braced), aided: strings(raw.aided),
+      rolls: Object.fromEntries(Object.entries(raw.rolls || {}).filter(([, n]) => Number.isFinite(n))) as Record<string, number>,
+      announced: raw.announced === true || undefined,
+      ...(raw.spent && typeof raw.spent === "object" ? { spent: raw.spent } : {}),
+      telling: raw.telling === "round" || raw.telling === "end" ? raw.telling : undefined
+    } : {})
   };
 }
+const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.map(String) : []);
 
 /**
  * Presence gate is stale-checked at read time rather than here: a raw shape
@@ -1140,7 +1203,7 @@ function normalizePresenting(raw: any): Campaign["presenting"] {
   if (!raw || typeof raw !== "object") return undefined;
   const updatedAt = Number(raw.updatedAt);
   if (!Number.isFinite(updatedAt)) return undefined;
-  return { active: !!raw.active, updatedAt };
+  return { active: !!raw.active, updatedAt, locationIds: Array.isArray(raw.locationIds) ? raw.locationIds.map(String) : undefined };
 }
 
 export const DEFAULT_LOCATION_ID = "loc_default";
@@ -1199,6 +1262,9 @@ function normalizeLocations(raw: any): Location[] | undefined {
       ambience: normalizeAmbience(l.ambience),
       turnState: normalizeTurnState(l.turnState),
       pendingActions: normalizePendingActions(l.pendingActions),
+      partyActions: Array.isArray(l.partyActions) ? normalizeOptionalSuggestedActions(l.partyActions) : undefined,
+      setting: SETTINGS.find((s) => s === l.setting),
+      lastBeatAt: typeof l.lastBeatAt === "string" ? l.lastBeatAt : undefined,
       createdAt: String(l.createdAt || new Date().toISOString())
     });
   }
@@ -1267,7 +1333,11 @@ export function getFocusedLocation(campaign: Campaign): Location {
 export function applyFocus(campaign: Campaign, loc: Location) {
   ensureLocations(campaign);
   if (campaign.focusedLocationId !== loc.id) {
+    // Keep what the place being left looks like, so the TV can still show it.
+    persistFocusedLocation(campaign);
+    campaign.partyActions = loc.partyActions || [];
     campaign.sceneDescription = loc.description || undefined;
+    campaign.setting = loc.setting;
     campaign.backdropReview = undefined;
     if (campaign.backdropRequest?.status === "pending") campaign.backdropRequest.status = "superseded";
   }
@@ -1301,6 +1371,8 @@ export function persistFocusedLocation(campaign: Campaign) {
   }
   if (typeof campaign.backdropScene === "string") loc.backdropScene = campaign.backdropScene;
   if (campaign.ambience) loc.ambience = campaign.ambience;
+  loc.partyActions = campaign.partyActions;
+  loc.setting = campaign.setting;
 }
 
 /** The location a given player is in (falls back to the focused one). */
@@ -1322,7 +1394,9 @@ function normalizePendingActions(raw: any): Record<string, PendingAction> | unde
       action: v.action,
       display: typeof v.display === "string" ? v.display : undefined,
       actionId: typeof v.actionId === "string" ? v.actionId : undefined,
+      say: v.say === true || undefined,
       partyActionId: typeof v.partyActionId === "string" ? v.partyActionId : undefined,
+      ...(v.fight && typeof v.fight === "object" && typeof v.fight.kind === "string" ? { fight: v.fight } : {}),
       lockedAt: typeof v.lockedAt === "string" ? v.lockedAt : new Date().toISOString()
     };
   }
@@ -1575,6 +1649,7 @@ export async function downloadAndSaveImage(
 }
 
 export async function deleteCampaign(id: string) {
+  forgetTable(id);
   const dir = campaignDir(id);
   await rm(dir, { recursive: true, force: true });
 }

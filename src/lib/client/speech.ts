@@ -19,7 +19,7 @@ function clipUrl(campaignId: string, batchId: string, clipId: string, hostToken:
  * failed clip resolves to `failed`, allowing HostStage to keep its normal text
  * pacing instead of ever freezing the table on a TTS problem.
  */
-export function useTtsSpeech(campaignId: string, batchId: string | undefined, hostToken: string, enabled: boolean, volume: number) {
+export function useTtsSpeech(campaignId: string, newestBatch: string | undefined, hostToken: string, enabled: boolean, volume: number) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
   const serialRef = useRef(0);
@@ -51,8 +51,10 @@ export function useTtsSpeech(campaignId: string, batchId: string | undefined, ho
     if (audioRef.current) audioRef.current.volume = Math.max(0, Math.min(1, volume));
   }, [volume]);
 
-  const speak = useCallback(async (clipId: string): Promise<boolean> => {
+  const speak = useCallback(async (clipId: string, ownBatch?: string): Promise<boolean> => {
     stop();
+    // A passage may belong to an earlier batch than the newest one.
+    const batchId = ownBatch || newestBatch;
     if (!enabled || !batchId || !clipId) return false;
     const serial = serialRef.current;
     const controller = new AbortController();
@@ -106,7 +108,13 @@ export function useTtsSpeech(campaignId: string, batchId: string | undefined, ho
         requestRef.current = null;
       }
     }
-  }, [batchId, campaignId, enabled, hostToken, stop]);
+  }, [newestBatch, campaignId, enabled, hostToken, stop]);
 
-  return { status, speak, stop };
+  /** How far the voice has come, 0 to 1. Undefined while nobody speaks. */
+  const heard = useCallback(() => {
+    const audio = audioRef.current;
+    return audio && !audio.paused && audio.duration > 0 && Number.isFinite(audio.duration) ? audio.currentTime / audio.duration : undefined;
+  }, []);
+
+  return { status, speak, stop, heard };
 }

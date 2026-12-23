@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import type { AmbienceMood, AmbienceVisual, StageEffectKind } from "@/lib/campaign/types";
+import type { AmbienceMood, AmbienceVisual, SceneSetting, StageEffectKind } from "@/lib/campaign/types";
 import type { Air } from "./genres";
 import { approach, clamp01, mix, smooth } from "./util";
 
@@ -9,7 +9,19 @@ import { approach, clamp01, mix, smooth } from "./util";
  * means for the sky, the land and the camera, and moves there gently.
  */
 export type Weather = Exclude<AmbienceVisual, "none">;
-export type Wish = { mood: AmbienceMood; intensity: number; visuals?: readonly AmbienceVisual[] };
+export type Wish = {
+  mood: AmbienceMood; intensity: number; visuals?: readonly AmbienceVisual[];
+  /** Address of the painting that the weather plays over. Its colours light the weather. */
+  painting?: string;
+  /** What is above the scene. Unset is the open sky. */
+  setting?: SceneSetting;
+};
+/** How much of each weather reaches a place that has no open sky. */
+const SHELTER: Partial<Record<SceneSetting, Partial<Record<Weather, number>>>> = {
+  indoors: { rain: 0, snow: 0, lightning: 0.45, ash: 0.5, fog: 0.6, world: 0.3 },
+  underground: { rain: 0, snow: 0, lightning: 0, lightrays: 0.4, ash: 0.6, world: 0.2 },
+  underwater: { rain: 0, snow: 0, lightning: 0.2, embers: 0.15, ash: 0.4, world: 0, fog: 0.7 },
+};
 export const WEATHERS: Weather[] = ["motes", "embers", "ash", "rain", "snow", "fog", "lightning", "lightrays", "world"];
 
 /** The mood a world is made in. Every other mood is told as a change from this one. */
@@ -198,7 +210,9 @@ export function createClimate(air: Air) {
       goal = lookOf(air, next);
     },
     burst(kind: StageEffectKind, strength: number) {
+      if (!WEATHERS.includes(kind as Weather)) return false;
       bursts.push({ kind, strength: clamp01(strength), at: clock });
+      return true;
     },
     clear() { bursts = []; },
     /** Moves on by `dt`. Without time passing everything is where it is going to be. */
@@ -210,7 +224,8 @@ export function createClimate(air: Air) {
       blend(mood, goal, jump ? 1 : approach(dt, 0.42));
       for (const name of WEATHERS) {
         const standing = wish.visuals?.includes(name) ? 1 : 0;
-        now[name] = Math.max(jump ? standing : now[name] + (standing - now[name]) * approach(dt, 0.5), felt(name));
+        const here = SHELTER[wish.setting ?? "outdoors"]?.[name] ?? 1;
+        now[name] = Math.max(jump ? standing * here : now[name] + (standing * here - now[name]) * approach(dt, 0.5), felt(name) * here);
       }
       const near = (value: number, to: number, up: number, down: number) => (jump ? to : value + (to - value) * approach(dt, to > value ? up : down));
       wet = near(wet, now.rain, 0.22, 0.05);
