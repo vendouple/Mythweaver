@@ -608,7 +608,7 @@ export default function HostStage({
   // inside; the page's own simpler version is only for screens that cannot.
   const perform = useCallback((strike: Strike) => {
     const { visual: kind, strength, who } = strike, x = who ? seatOf(who) : 0.5;
-    for (const layer of strike.layers) later(layer.after ?? 0, () => playSfx(layer.cue, strength * 0.6 + 0.4 * (layer.gain ?? 1), undefined, { x: layer.x ?? x }));
+    for (const layer of strike.layers) later(layer.after ?? 0, () => playSfx(layer.cue, (0.4 + 0.6 * strength) * (layer.gain ?? 1), undefined, { x: layer.x ?? x }));
     if (who && kind) setStruck((was) => ({ id: who, kind: kind === "heal" || kind === "holy" ? "heal" : "hit", key: (was?.key ?? 0) + 1 }));
     if (!kind) return;
     const hush = HUSH[kind];

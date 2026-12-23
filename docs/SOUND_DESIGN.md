@@ -1430,6 +1430,9 @@ with the exact basename below to enable it. MP3, OGG, M4A, and WAV are supported
 Dice rolls keep their bespoke synthesized tumble/impact/crit chimes in the
 Dice Theater.
 
+The recordings differ a lot in loudness. `src/lib/client/sfxLevels.ts` evens them out
+and skips silence at the start. Check it when you replace a file.
+
 Keep SFX short (≤ 1.5 s except rumble/darkness), mixed quiet, and free of
 reverb tails that overlap the music.
 
