@@ -1,6 +1,5 @@
 "use client";
 
-import { EFFECT_LABELS } from "@/lib/rules/spells";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   AmbienceAcoustic,
@@ -29,6 +28,8 @@ import DirectorDebugFeed from "./DirectorDebugFeed";
 import { NarrationSettings } from "./NarrationSettings";
 import PartySeats from "./PartySeats";
 import FightOrder from "./FightOrder";
+import FoePlates from "./FoePlates";
+import Icon from "./Icon";
 import { holdHealth } from "@/lib/campaign/battlefield";
 import SideNotifications from "./SideNotifications";
 import { isSideNotification } from "@/lib/campaign/notifications";
@@ -1182,33 +1183,27 @@ export default function HostStage({
 
       {/* Top chrome */}
       <header className="stage-mast">
-        <div className="stage-title-block">
-          <span className="stage-title">{campaign.title}</span>
-          {questLine ? <span className="stage-quest">⟡ {questLine}</span> : null}
-        </div>
+        <span className="stage-title">{campaign.title}</span>
         {(campaign.locations && campaign.locations.length > 1) ? (
-          <span className="stage-location-chip">
-            ⌖ {campaign.locations.find((l) => l.id === focusedId)?.name || campaign.currentScene}
-            {elsewhereCount > 0 ? ` · ${elsewhereCount} elsewhere` : ""}
+          <span className="stage-place">
+            <Icon name="pin" />
+            <span>{campaign.locations.find((l) => l.id === focusedId)?.name || campaign.currentScene}</span>
+            {elsewhereCount > 0 ? <em>{elsewhereCount} elsewhere</em> : null}
           </span>
         ) : null}
-        {campaign.turnState?.mode === "combat" ? (
-          <span className="stage-combat-badge">
-            ⚔ Combat{campaign.turnState.round ? ` · Round ${campaign.turnState.round}` : ""}
-            {campaign.turnState.activeId === "enemies" ? " · Enemies act" : ""}
-          </span>
-        ) : null}
-        {campaign.ambience?.note ? <span className="stage-ambience-note">{campaign.ambience.note}</span> : null}
+        {questLine && !foes ? <span className="stage-quest"><Icon name="quest" /><span>{questLine}</span></span> : null}
         {campaign.backdropRequest?.scene === campaign.currentScene && campaign.backdropRequest.status === "pending" ? (
-          <span className="stage-ambience-note" role="status">Painting this scene…</span>
+          <span className="stage-note" role="status">Painting this scene…</span>
         ) : campaign.backdropRequest?.scene === campaign.currentScene && campaign.backdropRequest.status === "failed" ? (
-          <span className="stage-ambience-note" role="status">Scene painting paused · use Nudge to retry</span>
-        ) : null}
-        {/* Standing summons: late heroes can join mid-tale from this code. */}
-        <span className="stage-join-chip" title="New heroes can join any time — the Weaver will stitch them in">
-          ⟡ Join · <strong>{campaign.joinCode}</strong>
-        </span>
+          <span className="stage-note" role="status">Scene painting paused · use Nudge to retry</span>
+        ) : campaign.ambience?.note && !foes ? <span className="stage-note">{campaign.ambience.note}</span> : null}
       </header>
+      {campaign.turnState?.mode === "combat" && !foes ? (
+        <p className="stage-combat">
+          <Icon name="sword" />Combat{campaign.turnState.round ? `, round ${campaign.turnState.round}` : ""}
+          {campaign.turnState.activeId === "enemies" ? ". Enemies act" : ""}
+        </p>
+      ) : null}
 
       <FightOrder campaign={campaign} loc={campaign.locations?.find((l) => l.id === focusedId)}
         moving={activeDice?.speaker || (activeDice?.isNpc ? activeDice.group?.[0].speaker : undefined) || (currentBeat?.quick ? currentBeat.content : undefined)} />
@@ -1222,44 +1217,7 @@ export default function HostStage({
 
       <PartySeats campaign={campaign} here={railPlayers} elsewhere={elsewherePlayers} busy={busy} lingering={lingering} revealed={revealed} speaking={currentBeat?.about || NOBODY} struck={struck} />
 
-      {/* NPC rail (right) */}
-      <aside className="stage-rail right">
-        {npcsOnStage.map((npc: StoryCharacter) => {
-          const color = accentColor(npc.color, "#9aa4c0");
-          const speaking = currentBeat?.speaker?.toLowerCase() === npc.name.toLowerCase();
-          const hp = (npc.stats || []).find((stat) => stat.name.toUpperCase() === "HP");
-          const isGroup = npc.isGroup || (npc.count !== undefined && npc.count !== 1);
-          const remaining = npc.count;
-          return (
-            <div key={npc.id} data-npc={npc.id} className={`rail-card npc ${campaign.turnState?.activeId === npc.id ? "active-turn" : ""} ${npc.canAct === false ? "downed" : ""} ${speaking ? "speaking" : ""} ${struck?.id === npc.id ? `is-struck-${struck.kind}-${struck.key % 2}` : ""}`} style={{ borderColor: color }}>
-              <div className="rail-portrait">
-                {npc.portraitUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={npc.portraitUrl} alt={npc.name} />
-                ) : (
-                  <span className="forge-circle small" aria-hidden />
-                )}
-              </div>
-              <div className="rail-info">
-                <span className="rail-name" style={{ color }}>
-                  {npc.name}{isGroup && remaining !== undefined ? ` ×${remaining}` : ""}
-                </span>
-                {hp ? (
-                  <span className="rail-hp">
-                    <span className="rail-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (hp.value / Math.max(hp.maxValue, 1)) * 100))}%` }} />
-                    <span className="rail-hp-text">{hp.value}/{hp.maxValue}</span>
-                  </span>
-                ) : null}
-                {isGroup && remaining !== undefined && !(foes && remaining === npc.maxCount) ? (
-                  <span className="rail-status">{remaining} left{npc.maxCount ? ` / ${npc.maxCount}` : ""}</span>
-                ) : null}
-                {npc.effects?.length ? <span className="rail-status">{npc.effects.map((e) => EFFECT_LABELS[e.name]).join(", ")}</span> : null}
-                {foes && npc.plan ? <span className="rail-intent">{npc.plan.text}</span> : npc.status ? <span className="rail-status">{npc.status}</span> : null}
-              </div>
-            </div>
-          );
-        })}
-      </aside>
+      <FoePlates cast={npcsOnStage} foes={foes?.split(",") || NOBODY} activeId={campaign.turnState?.activeId} speaker={currentBeat?.speaker} struck={struck} />
 
       {/* The Chronicle — one beat at a time */}
       <section className="chronicle">
@@ -1274,8 +1232,8 @@ export default function HostStage({
                 <span className="beat-speaker" style={{ color: speakerColor(currentBeat) }}>
                   {currentBeat.speaker}
                 </span>
-                {currentBeat.itemUsed ? <span className="beat-tag item">✦ {currentBeat.itemUsed}</span> : null}
-                {currentBeat.abilityUsed ? <span className="beat-tag ability">✧ {currentBeat.abilityUsed}</span> : null}
+                {currentBeat.itemUsed ? <span className="beat-tag item"><Icon name="bag" />{currentBeat.itemUsed}</span> : null}
+                {currentBeat.abilityUsed ? <span className="beat-tag ability"><Icon name="spark" />{currentBeat.abilityUsed}</span> : null}
               </div>
             ) : null}
             <p className={`beat-text ${currentBeat.type === "system" ? "system" : ""}`}>
@@ -1295,7 +1253,7 @@ export default function HostStage({
           <p className="chronicle-idle">{campaign.overview}</p>
         )}
         {queueRef.current.length > 0 && currentBeat ? (
-          <span className="chronicle-more" aria-hidden>⌄ {queueRef.current.length} more</span>
+          <span className="chronicle-more" aria-hidden><Icon name="down" />{queueRef.current.length} more</span>
         ) : null}
       </section>
 
@@ -1328,9 +1286,11 @@ export default function HostStage({
 
       {/* Utility chrome */}
       <div className="stage-tools" onClick={(event) => event.stopPropagation()}>
-        <button className="tool-chip" onClick={() => setTomeOpen((open) => !open)}>Tome</button>
-        {!debugMode ? <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => setDrawerOpen((open) => !open)}>Director</button> : null}
-        {debugMode ? <button className={`tool-chip ${debugOpen ? "attention" : ""}`} onClick={() => setDebugOpen((open) => !open)}>Gallery</button> : null}
+        {/* Standing summons: late heroes can join mid-tale from this code. */}
+        <span className="stage-join" title="New heroes can join any time — the Weaver will stitch them in">Join with <strong>{campaign.joinCode}</strong></span>
+        <button className="tool-chip" aria-expanded={tomeOpen} onClick={() => { setDrawerOpen(false); setTomeOpen((open) => !open); }}><Icon name="book" />Tome</button>
+        {!debugMode ? <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => { setTomeOpen(false); setDrawerOpen((open) => !open); }}><Icon name="host" />Director</button> : null}
+        {debugMode ? <button className="tool-chip" aria-expanded={debugOpen} onClick={() => setDebugOpen((open) => !open)}><Icon name="grid" />Gallery</button> : null}
       </div>
 
       {/* Debug-only Three.js scene overlays (still country / Weaving loom) */}
@@ -1344,7 +1304,7 @@ export default function HostStage({
             <Weaving key={previewKey} title={campaign.title} progress={loomProgress} complete={loomProgress >= 1} theme={visual.key} />
           )}
           <button className="ghost-button debug-scene-close" onClick={stopPreview}>
-            ✕ Close {debugScene === "still" ? "still picture" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
+            <Icon name="close" />Close {debugScene === "still" ? "still picture" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
           </button>
         </div>
       ) : null}
@@ -1374,15 +1334,15 @@ export default function HostStage({
       {tomeOpen ? (
         <aside className="tome panel" onClick={(event) => event.stopPropagation()}>
           <div className="tome-head">
-            <h3 className="panel-subtitle">The Tome</h3>
-            <button className="ghost-button" onClick={() => setTomeOpen(false)}>✕</button>
+            <h2 className="panel-title">The Tome</h2>
+            <button className="icon-button" aria-label="Close the tome" onClick={() => setTomeOpen(false)}><Icon name="close" /></button>
           </div>
           <div className="tome-scroll">
             {campaign.displayEvents.filter(event => !isSideNotification(event)).slice(-40).map((event) => (
               <div key={event.id} className={`tome-entry type-${event.type}`}>
                 <span className="tome-speaker" style={{ color: speakerColor(event) }}>
                   {event.type === "dice" && event.dice
-                    ? `⚄ ${event.speaker || "Dice"} — ${event.dice.total}`
+                    ? `${event.speaker || "Dice"} rolled ${event.dice.total}`
                     : event.speaker || "—"}
                 </span>
                 <span className="tome-content">{event.content ? renderInline(event.content) : null}</span>
@@ -1396,11 +1356,11 @@ export default function HostStage({
       {drawerOpen ? (
         <aside id="director-drawer" aria-label="Director’s drawer" className="director panel" onClick={(event) => event.stopPropagation()}>
           <div className="tome-head">
-            <h3 className="panel-subtitle">Director&apos;s Drawer</h3>
-            <button className="ghost-button" aria-label="Close director’s drawer" onClick={() => setDrawerOpen(false)}>✕</button>
+            <h2 className="panel-title">Director&apos;s drawer</h2>
+            <button className="icon-button" aria-label="Close director’s drawer" onClick={() => setDrawerOpen(false)}><Icon name="close" /></button>
           </div>
 
-          <label className="director-label">Whisper to the Weaver</label>
+          <h3 className="director-label">Whisper to the Weaver</h3>
           <textarea
             className="field textarea slim"
             rows={3}
@@ -1410,16 +1370,16 @@ export default function HostStage({
             onChange={(event) => setSway(event.target.value)}
           />
           <button className="oracle-button" disabled={swayBusy || !sway.trim()} onClick={sendSway}>
-            {swayBusy ? "Whispering…" : "✦ Whisper"}
+            <Icon name="spark" />{swayBusy ? "Whispering…" : "Whisper"}
           </button>
 
           <CampaignThemeSettings campaign={campaign} onChange={theme => api.party({ campaignId: campaign.id, action: "setMusicTheme", theme, hostToken: tvToken })} />
-          <label className="director-label">Live debugging</label>
+          <h3 className="director-label">Live debugging</h3>
           <button className={`chip-toggle ${activityEnabled ? "selected" : ""}`} role="switch" aria-checked={activityEnabled} onClick={toggleActivity}>
             Live model activity {activityEnabled ? "on" : "off"}
           </button>
           <p className="panel-hint small">Streams request status, tool calls, outcomes, and timing above the loading indicator. Private model reasoning is not included. Saved on this screen for this campaign.</p>
-          <label className="director-label">Paint a new backdrop</label>
+          <h3 className="director-label">Paint a new backdrop</h3>
           <textarea
             className="field textarea slim"
             rows={2}
@@ -1429,11 +1389,11 @@ export default function HostStage({
             onChange={(event) => setPaintPrompt(event.target.value)}
           />
           <button className="oracle-button" disabled={paintBusy || !paintPrompt.trim()} onClick={paintScene}>
-            {paintBusy ? "Painting…" : "🎨 Paint"}
+            <Icon name="brush" />{paintBusy ? "Painting…" : "Paint"}
           </button>
 
           <button className="ghost-button nudge" disabled={nudgeBusy} onClick={nudgeBackdrop}>
-            {nudgeBusy ? "Nudging the Weaver…" : "✨ Nudge — repaint to match the scene"}
+            <Icon name="refresh" />{nudgeBusy ? "Nudging the Weaver…" : "Nudge: repaint to match the scene"}
           </button>
 
           {campaign.dmStatus ? (
@@ -1443,7 +1403,7 @@ export default function HostStage({
               onClick={resetStuckTurn}
               title="Use only if the table is stuck on a turn that never finished (e.g. after a server hiccup)."
             >
-              {resetBusy ? "Resetting…" : "⚠ Reset stuck turn"}
+              <Icon name="alert" />{resetBusy ? "Resetting…" : "Reset stuck turn"}
             </button>
           ) : null}
 
@@ -1453,12 +1413,12 @@ export default function HostStage({
             onClick={fastForwardAll}
             title="Skip all remaining beats this turn and unlock the party's phones immediately (Shift+Space)"
           >
-            ⏭ Fast-forward this turn
+            <Icon name="skip" />Fast-forward this turn
           </button>
 
           {campaign.images.length ? (
             <>
-              <label className="director-label">Recall a painted scene</label>
+              <h3 className="director-label">Recall a painted scene</h3>
               <div className="gallery">
                 {campaign.images.slice(-8).map((image) => (
                   <button
@@ -1475,7 +1435,7 @@ export default function HostStage({
             </>
           ) : null}
 
-          <label className="director-label">Table colors</label>
+          <h3 className="director-label">Table colors</h3>
           <div className="accent-row">
             {ACCENT_THEMES.map((themeOption) => (
               <button
@@ -1489,7 +1449,7 @@ export default function HostStage({
             ))}
           </div>
 
-          <label className="director-label">Table settings</label>
+          <h3 className="director-label">Table settings</h3>
           <div className="director-toggles">
             {([
               ["showQuestOnTV", "Quest on the TV", campaign.showQuestOnTV],
@@ -1505,7 +1465,7 @@ export default function HostStage({
 
           {drawerOpen ? <NarrationSettings campaign={campaign} onChange={settings => api.party({ campaignId: campaign.id, action: "updateSettings", ...settings, hostToken: tvToken })} /> : null}
 
-          <label className="director-label">Narration model</label>
+          <h3 className="director-label">Narration model</h3>
           <p className="panel-hint small">
             Current: {currentTarget
               ? `${currentTarget.label} · ${currentTarget.alias} (${currentTarget.model})`
@@ -1513,17 +1473,17 @@ export default function HostStage({
                 ? "Loading…"
                 : `${selectedTargetId || "default"} — not configured on the server, running on the default target`}
             {targetsLoaded && !targetConfigured && currentTarget ? (
-              <><br />⚠ Pinned to <strong>{selectedTargetId}</strong>, which is no longer configured — narration is running on the default target.</>
+              <><br />Pinned to <strong>{selectedTargetId}</strong>, which is no longer configured — narration is running on the default target.</>
             ) : null}
             <br />
             {partyLeader
-              ? <>The party leader — <strong>{partyLeader.characterName || partyLeader.name}</strong> ♛ — switches the model from their phone after a failure.</>
+              ? <>The party leader — <strong>{partyLeader.characterName || partyLeader.name}</strong> — switches the model from their phone after a failure.</>
               : <>The party leader switches the model from their phone after a failure.</>}
           </p>
 
           {narrationFailure ? (
             <>
-              <label className="director-label">Narration failed</label>
+              <h3 className="director-label">Narration failed</h3>
               <p className="panel-hint small">
                 Stalled on <strong>{narrationFailure.targetId}</strong>
                 {narrationFailure.step ? ` at step ${narrationFailure.step}` : ""}
@@ -1539,7 +1499,7 @@ export default function HostStage({
             </>
           ) : null}
 
-          <label className="director-label">Memory housekeeping</label>
+          <h3 className="director-label">Memory housekeeping</h3>
           <p className="panel-hint small">
             {!housekeeping ? "Loading…" : !housekeeping.configured ? (
               <>No fast model configured — housekeeping is off.</>

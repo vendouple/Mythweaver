@@ -23,6 +23,9 @@ import { useThemeSkin } from "@/lib/client/skin";
 import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
 import StillCountry from "@/components/three/StillCountry";
 import { themeVisual } from "@/components/three/themeVisuals";
+import Icon, { type IconName } from "./Icon";
+import Token from "./Token";
+import Vital from "./Vital";
 
 type Tab = "act" | "sheet" | "party" | "quest" | "director";
 
@@ -502,15 +505,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         <div className="portal-veil" />
         {!hostActive ? <div className="net-banner host-down">Waiting for the screen to reconnect…</div> : null}
         <div className="wait-center">
-          <div className="wait-portrait" style={{ borderColor: color }}>
-            {me.portraitUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={me.portraitUrl} alt={me.characterName || me.name} />
-            ) : (
-              <span className="forge-circle" aria-hidden />
-            )}
-          </div>
-          <h1 className="wait-name" style={{ color }}>{me.characterName || me.name}</h1>
+          <Token name={me.characterName || me.name} src={me.portraitUrl} color={color}>{forging ? <span className="forge-circle small" /> : undefined}</Token>
+          <h1 className="wait-name">{me.characterName || me.name}</h1>
           <p className="wait-status">
             {forging ? "The Weaver forges your likeness and legend…" : me.status || "Seated. The tale waits."}
           </p>
@@ -518,7 +514,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
           <div className="wait-party">
             {campaign.players.filter((player) => player.id !== me.id).map((player) => (
-              <span key={player.id} className="wait-party-chip" style={{ borderColor: accentColor(player.color) }}>
+              <span key={player.id} className="wait-party-chip">
+                <Token name={player.characterName || player.name} src={player.portraitUrl} color={accentColor(player.color)} />
                 {player.characterName || player.name}
               </span>
             ))}
@@ -526,7 +523,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
           {isLeader ? (
             <button className="summon-button" disabled={starting || forging} onClick={begin}>
-              {starting ? "The seal breaks…" : "⟡ Begin the Adventure"}
+              {starting ? "The seal breaks…" : "Begin the adventure"}
             </button>
           ) : (
             <p className="wait-hint">The party leader&apos;s phone holds the seal to begin.</p>
@@ -557,24 +554,12 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
           // eslint-disable-next-line @next/next/no-img-element
           <img className="talisman-scene" src={campaign.currentImageUrl} alt="" />
         )}
-        <div className="talisman-portrait" style={{ borderColor: color }}>
-          {me.portraitUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={me.portraitUrl} alt={me.characterName || me.name} />
-          ) : (
-            <span className="forge-circle small" aria-hidden />
-          )}
-        </div>
+        <Token name={me.characterName || me.name} src={me.portraitUrl} color={color} />
         <div className="talisman-core">
-          <span className="talisman-name" style={{ color }}>{me.characterName || me.name}</span>
-          {hp ? (
-            <span className="rail-hp big">
-              <span className="rail-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (hp.value / Math.max(hp.maxValue, 1)) * 100))}%` }} />
-              <span className="rail-hp-text">{hp.value}/{hp.maxValue} HP</span>
-            </span>
-          ) : null}
+          <span className="talisman-name">{me.characterName || me.name}</span>
           {me.status ? <span className="talisman-status">{me.status}</span> : null}
         </div>
+        {hp ? <Vital hp={hp} /> : null}
       </header>
 
       <div className="controller-story">
@@ -595,7 +580,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
           <section className="act-panel">
             {split && myLocName ? (
               <div className="turn-banner">
-                ⌖ You&apos;re at {myLocName}{screenElsewhere ? ". The screen is with another group, but you can go ahead." : ""}
+                <Icon name="pin" /><span>You&apos;re at {myLocName}{screenElsewhere ? ". The screen is with another group, but you can go ahead." : ""}</span>
               </div>
             ) : null}
             {!locked && !lockedIn && myMove?.told && (myMove.outcome || myMove.note || myMove.detail) ? (
@@ -605,7 +590,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </div>
             ) : null}
             {isCombat ? <FightOrder campaign={campaign} loc={myLoc} me={me.id} /> : null}
-            {isCombat ? (
+            {isCombat && (canAct || !myCombatTurn) ? (
               <div className={`turn-banner ${myCombatTurn ? "yours" : ""}`}>
                 {activeId === "enemies" || foeTurn
                   ? foeTurn ? `${foeTurn.name} is moving…` : "The enemies are acting…"
@@ -614,13 +599,13 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                     : nextUp(campaign, myLoc) === me.id
                     ? `You're next, after ${activeName || "this turn"}. Get your move ready.`
                     : `Waiting — it's ${activeName || "another hero"}'s turn.`}
-                {myTurnState?.round ? <span className="turn-round"> · Round {myTurnState.round}</span> : null}
+                {myTurnState?.round && !myTurnState.classic ? <small>Round {myTurnState.round}</small> : null}
               </div>
             ) : null}
             {countdown && countdown.seconds > 0 && !locked && canAct &&
              ((isCombat && myCombatTurn) || (!isCombat && !!myTurnState?.deadlineAt)) ? (
               <div className={`timeout-bar ${countdown.frac <= 0.25 ? "urgent" : ""}`}>
-                <span className="timeout-bar-fill" style={{ width: `${countdown.frac * 100}%` }} />
+                <span className="timeout-bar-fill" style={{ transform: `scaleX(${countdown.frac})` }} />
                 <span className="timeout-bar-label">
                   {isCombat
                     ? `Your turn ends in ${countdown.seconds}s`
@@ -652,7 +637,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             ) : (
               <>
                 {lockedIn && !isCombat ? (
-                  <div className="turn-banner locked">Locked in ✓ — waiting for the party. Tap again to change.</div>
+                  <div className="turn-banner locked"><Icon name="check" /><span>Locked in. Waiting for the party. Tap again to change.</span></div>
                 ) : null}
                 {myActions.length ? (
                   <div className="action-stack">
@@ -663,8 +648,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                         disabled={sending}
                         onClick={() => act(action.prompt, action.title)}
                       >
-                        <span className="action-glyph" aria-hidden>❯</span>
-                        {action.title}
+                        <span>{action.title}</span>
+                        <Icon name="next" />
                       </button>
                     ))}
                   </div>
@@ -673,7 +658,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 )}
                 {partyActions.length ? (
                   <div className="action-stack party">
-                    <span className="action-stack-label">Together{isCombat ? "" : " (all must agree)"}</span>
+                    <h3 className="action-stack-label">Together{isCombat ? "" : " (all must agree)"}</h3>
                     {partyActions.map((action, index) => (
                       <button
                         key={`${action.title}-${index}`}
@@ -681,8 +666,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                         disabled={sending}
                         onClick={() => act(action.prompt, action.title, `party:${index}`)}
                       >
-                        <span className="action-glyph" aria-hidden>❖</span>
-                        {action.title}
+                        <span>{action.title}</span>
+                        <Icon name="party" />
                       </button>
                     ))}
                   </div>
@@ -722,14 +707,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
         {tab === "sheet" ? (
           <section className="sheet-panel">
-            <CharacterVoiceSettings campaign={campaign} characterId={me.id} onChange={async (voiceId, delivery) => {
-              await api.party({ campaignId: campaign.id, action: "setCharacterVoice", playerId: seat.playerId, characterId: me.id, voiceId, delivery });
-              await refresh();
-            }} />
             {me.sheet ? <DndSheet campaign={campaign} me={me} onRest={canMove && !isCombat ? (kind) => { setTab("act"); void act(kind === "short" ? "I suggest we take a short rest here, about an hour." : "I suggest we make camp and take a long rest for the night.", `Suggests a ${kind} rest`); } : undefined} /> : null}
             {otherStats.length ? (
               <>
-                <span className="director-label">Traits</span>
+                <h3 className="director-label">Traits</h3>
                 <div className="stat-grid">
                   {otherStats.map((stat) => (
                     <div key={stat.name} className="stat-cell">
@@ -738,13 +719,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                         <span className="stat-value">{stat.value}/{stat.maxValue}</span>
                       </div>
                       <span className="stat-bar">
-                        <span
-                          className="stat-bar-fill"
-                          style={{
-                            width: `${Math.max(0, Math.min(100, (stat.value / Math.max(stat.maxValue, 1)) * 100))}%`,
-                            background: accentColor(stat.color, "var(--gold)")
-                          }}
-                        />
+                        <span className="stat-bar-fill" style={{ transform: `scaleX(${Math.max(0, Math.min(1, stat.value / Math.max(stat.maxValue, 1)))})`, background: accentColor(stat.color, "var(--gold)") }} />
                       </span>
                     </div>
                   ))}
@@ -752,16 +727,16 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </>
             ) : null}
 
-            {me.sheet && !me.abilities.length ? null : <><span className="director-label">Abilities</span>
+            {me.sheet && !me.abilities.length ? null : <><h3 className="director-label">Abilities</h3>
             <div className="kit-stack">
               {me.abilities.length ? me.abilities.map((ability, index) => {
                 const { name, detail } = splitEntry(ability);
                 return (
                   <button key={`${ability}-${index}`} className="kit-card ability" disabled={!canAct} onClick={() => prefill(`I use ${name}: `)}>
                     <span className="kit-head">
-                      <span className="kit-glyph" aria-hidden>✧</span>
+                      <Icon name="spark" />
                       <span className="kit-name">{name}</span>
-                      <span className="kit-use" aria-hidden>use ❯</span>
+                      <span className="kit-use" aria-hidden>Use</span>
                     </span>
                     {detail ? <span className="kit-detail">{detail}</span> : null}
                   </button>
@@ -769,16 +744,16 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               }) : <span className="panel-hint">Raw talent only, so far.</span>}
             </div></>}
 
-            <span className="director-label">Inventory</span>
+            <h3 className="director-label">Inventory</h3>
             <div className="kit-stack">
               {me.inventory.length ? me.inventory.map((item, index) => {
                 const { name, detail } = splitEntry(item);
                 return (
                   <button key={`${item}-${index}`} className="kit-card" disabled={!canAct} onClick={() => prefill(`I use my ${name}: `)}>
                     <span className="kit-head">
-                      <span className="kit-glyph" aria-hidden>✦</span>
+                      <Icon name="bag" />
                       <span className="kit-name">{name}</span>
-                      <span className="kit-use" aria-hidden>use ❯</span>
+                      <span className="kit-use" aria-hidden>Use</span>
                     </span>
                     {detail ? <span className="kit-detail">{detail}</span> : null}
                   </button>
@@ -805,7 +780,11 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </details>
             ) : null}
 
-            <span className="director-label">Table colors</span>
+            <CharacterVoiceSettings campaign={campaign} characterId={me.id} onChange={async (voiceId, delivery) => {
+              await api.party({ campaignId: campaign.id, action: "setCharacterVoice", playerId: seat.playerId, characterId: me.id, voiceId, delivery });
+              await refresh();
+            }} />
+            <h3 className="director-label">Table colors</h3>
             <div className="accent-row">
               {ACCENT_THEMES.map((themeOption) => (
                 <button
@@ -829,24 +808,14 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               const pColor = accentColor(player.color);
               const pHp = player.stats.find((stat) => stat.name.toUpperCase() === "HP");
               return (
-                <div key={player.id} className="party-row" style={{ borderColor: `${pColor}55` }}>
-                  <div className="party-face">
-                    {player.portraitUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={player.portraitUrl} alt={player.characterName || player.name} />
-                    ) : <span className="forge-circle small" aria-hidden />}
-                  </div>
+                <div key={player.id} className="party-row">
+                  <Token name={player.characterName || player.name} src={player.portraitUrl} color={pColor} />
                   <div className="party-info">
-                    <span className="party-name" style={{ color: pColor }}>
+                    <span className="party-name">
                       {player.characterName || player.name}
-                      {campaign.partyLeaderId === player.id ? " ♛" : ""}
+                      {campaign.partyLeaderId === player.id ? <em><Icon name="crown" />Party leader</em> : null}
                     </span>
-                    {pHp ? (
-                      <span className="rail-hp mini">
-                        <span className="rail-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (pHp.value / Math.max(pHp.maxValue, 1)) * 100))}%` }} />
-                        <span className="rail-hp-text">{pHp.value}/{pHp.maxValue}</span>
-                      </span>
-                    ) : null}
+                    {pHp ? <Vital hp={pHp} /> : null}
                     {player.status ? <span className="party-detail">{player.status}</span> : null}
                     {campaign.showPartyInventories && player.inventory.length ? (
                       <span className="party-detail">Carries: {player.inventory.slice(0, 4).join(", ")}</span>
@@ -858,30 +827,20 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 </div>
               );
             })}
-            {npcsMet.length ? <span className="director-label">Faces you&apos;ve met</span> : null}
+            {npcsMet.length ? <h3 className="director-label">Faces you&apos;ve met</h3> : null}
             {npcsMet.map((npc) => (
-              <div key={npc.id} className="party-row npc" style={{ borderColor: `${accentColor(npc.color, "#9aa4c0")}44` }}>
-                <div className="party-face">
-                  {npc.portraitUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={npc.portraitUrl} alt={npc.name} />
-                  ) : <span className="party-face-glyph" aria-hidden>?</span>}
-                </div>
+              <div key={npc.id} className="party-row npc">
+                <Token name={npc.name} src={npc.portraitUrl} color={accentColor(npc.color, "#9aa4c0")} />
                 <div className="party-info">
                   {(() => {
                     const nHp = (npc.stats || []).find((stat) => stat.name.toUpperCase() === "HP");
                     const isGroup = npc.isGroup || (npc.count !== undefined && npc.count !== 1);
                     return (
                       <>
-                        <span className="party-name" style={{ color: accentColor(npc.color, "#9aa4c0") }}>
+                        <span className="party-name">
                           {npc.name}{isGroup && npc.count !== undefined ? ` ×${npc.count}` : ""}
                         </span>
-                        {nHp ? (
-                          <span className="rail-hp mini">
-                            <span className="rail-hp-fill" style={{ width: `${Math.max(0, Math.min(100, (nHp.value / Math.max(nHp.maxValue, 1)) * 100))}%` }} />
-                            <span className="rail-hp-text">{nHp.value}/{nHp.maxValue}</span>
-                          </span>
-                        ) : null}
+                        {nHp ? <Vital hp={nHp} /> : null}
                         {isGroup && npc.count !== undefined ? (
                           <span className="party-detail">{npc.count} left{npc.maxCount ? `/${npc.maxCount}` : ""}{npc.status ? ` · ${npc.status}` : ""}</span>
                         ) : npc.status ? <span className="party-detail">{npc.status}</span> : null}
@@ -897,7 +856,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         {tab === "quest" ? (
           <section className="quest-panel">
             {campaign.showQuestOnController && campaign.questLog ? (
-              <div className="quest-text">{renderMarkdown(campaign.questLog)}</div>
+              <div className="quest-text">{renderMarkdown(campaign.questLog.replace(/^(?![-*#\d\s])(.+)\r?\n(?=[^\s\-*#\d])/gm, "$1\n\n"))}</div>
             ) : (
               <p className="panel-hint center">The quest is kept close to the Weaver&apos;s chest.</p>
             )}
@@ -906,7 +865,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
         {tab === "director" && isLeader ? (
           <section className="director-panel">
-            <span className="director-label">Whisper to the Weaver</span>
+            <h3 className="director-label">Whisper to the Weaver</h3>
             <textarea
               className="field textarea slim"
               rows={3}
@@ -916,10 +875,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               onChange={(event) => setSway(event.target.value)}
             />
             <button className="oracle-button" disabled={swayBusy || !sway.trim()} onClick={sendSway}>
-              {swayBusy ? "Whispering…" : "✦ Whisper"}
+              <Icon name="spark" />{swayBusy ? "Whispering…" : "Whisper"}
             </button>
 
-            <span className="director-label">Stage direction</span>
+            <h3 className="director-label">Stage direction</h3>
             <button className="ghost-button" disabled={nudgeBusy} onClick={nudgeBackdrop}>
               {nudgeBusy ? "Nudging…" : "Nudge backdrop to match the scene"}
             </button>
@@ -947,7 +906,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
             {narrationFailure ? (
               <>
-                <span className="director-label">Narration failed</span>
+                <h3 className="director-label">Narration failed</h3>
                 <p className="panel-hint small">
                   The tale stalled on <strong>{narrationFailure.targetId}</strong>
                   {narrationFailure.step ? ` at step ${narrationFailure.step}` : ""}
@@ -960,7 +919,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 </p>
                 {narrationFailure.canRetry ? (
                   <button className="oracle-button" disabled={retryTurnBusy || weaving} onClick={retryFailedTurn}>
-                    {retryTurnBusy ? "Retrying…" : "↻ Retry the failed turn"}
+                    {retryTurnBusy ? "Retrying…" : "Retry the failed turn"}
                   </button>
                 ) : (
                   <p className="panel-hint small">
@@ -972,11 +931,11 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
             {chatTargets.length > 1 ? (
               <>
-                <span className="director-label">Narration model</span>
+                <h3 className="director-label">Narration model</h3>
                 <p className="panel-hint small">
                   Switch after a provider failure. The next turn uses the selected target.
                   {!targetConfigured ? (
-                    <><br />⚠ This campaign is pinned to <strong>{selectedTargetId}</strong>, which is no longer configured on the server — narration is running on the default target.</>
+                    <><br />This campaign is pinned to <strong>{selectedTargetId}</strong>, which is no longer configured on the server — narration is running on the default target.</>
                   ) : null}
                 </p>
                 <select
@@ -991,12 +950,12 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                   ))}
                 </select>
                 <button className="ghost-button" disabled={switchBusy} onClick={switchModel}>
-                  {switchBusy ? "Switching…" : "✷ Apply narration target"}
+                  {switchBusy ? "Switching…" : "Apply narration target"}
                 </button>
               </>
             ) : null}
 
-            <span className="director-label">Memory housekeeping</span>
+            <h3 className="director-label">Memory housekeeping</h3>
             <p className="panel-hint small">
               {!housekeeping ? "Loading…" : !housekeeping.configured ? (
                 <>No fast model configured — housekeeping is off.</>
@@ -1025,10 +984,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               disabled={housekeepingBusy || !housekeeping?.configured || !housekeeping?.pending || !!housekeeping?.sweeping}
               onClick={retryHousekeeping}
             >
-              {housekeepingBusy ? "Starting…" : housekeeping?.sweeping ? "Sweeping…" : "⟳ Retry housekeeping now"}
+              {housekeepingBusy ? "Starting…" : housekeeping?.sweeping ? "Sweeping…" : "Retry housekeeping now"}
             </button>
 
-            <span className="director-label">Transfer host role</span>
+            <h3 className="director-label">Transfer host role</h3>
             <p className="panel-hint small">Hand the party-leader role to another active player. You lose host authority immediately.</p>
             <select
               className="field"
@@ -1045,7 +1004,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 ))}
             </select>
             <button className="ghost-button" disabled={transferBusy || !transferTargetId} onClick={transferHost}>
-              {transferBusy ? "Transferring…" : "♛ Transfer host"}
+              {transferBusy ? "Transferring…" : "Transfer host"}
             </button>
 
             {directorMsg ? <div className="form-error">{directorMsg}</div> : null}
@@ -1055,14 +1014,14 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
       <nav className="controller-tabs" aria-label="Player controls">
         {([
-          ["act", "Act", "❯"],
-          ["sheet", "Sheet", "✦"],
-          ["party", "Party", "❖"],
-          ["quest", "Quest", "⟡"],
-          ...(isLeader ? ([["director", "Host", "✷"]] as Array<[Tab, string, string]>) : [])
-        ] as Array<[Tab, string, string]>).map(([key, label, glyph]) => (
+          ["act", "Act", "sword"],
+          ["sheet", "Sheet", "sheet"],
+          ["party", "Party", "party"],
+          ["quest", "Quest", "quest"],
+          ...(isLeader ? ([["director", "Host", "host"]] as Array<[Tab, string, IconName]>) : [])
+        ] as Array<[Tab, string, IconName]>).map(([key, label, icon]) => (
           <button key={key} aria-current={tab === key ? "page" : undefined} className={`tab-button ${tab === key ? "current" : ""}`} onClick={() => { playSfx("tap", 0.6); setTab(key); }}>
-            <span aria-hidden>{glyph}</span>
+            <Icon name={icon} />
             {label}
           </button>
         ))}

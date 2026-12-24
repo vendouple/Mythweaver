@@ -7,6 +7,9 @@ import { heroName } from "@/lib/campaign/seats";
 import type { Campaign, FightMove, Location, Player } from "@/lib/campaign/types";
 import { featuresOf, slotsLeft, swings, usesLeft } from "@/lib/rules/sheet";
 import { spellOf } from "@/lib/rules/spells";
+import Icon from "./Icon";
+import Token from "./Token";
+import Vital from "./Vital";
 
 /** The question can open below the fold; bring it into view. */
 const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
@@ -54,8 +57,9 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
           const hp = hpOf(foe), gap = distance(loc, me, foe);
           return (
             <button key={foe.id} type="button" role="radio" aria-checked={foe.id === target?.id} className="fight-foe" onClick={() => pick(foe.id)}>
+              <Token name={foe.name} src={foe.portraitUrl} foe />
               <span className="fight-foe-name">{foe.name}{foe.isGroup && foe.count ? ` ×${foe.count}` : ""}</span>
-              {hp ? <span className="fight-foe-hp" aria-label={`${hp.value} of ${hp.maxValue} health`}><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, hp.value / Math.max(1, hp.maxValue)))})` }} /></span> : null}
+              {hp ? <Vital hp={hp} foe /> : null}
               <span className="fight-foe-plan">{foe.plan?.text || (gap > 1 ? "Far away" : gap ? "A few steps away" : "Close by")}</span>
             </button>
           );
@@ -67,7 +71,8 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
           {attacks.map((attack) => {
             const problem = fightMoveProblem(campaign, loc, me.id, { kind: "attack", targetId: target.id, with: attack.name });
             return (
-              <button key={attack.name} type="button" className="action-card" disabled={!open || !!problem} onClick={() => send({ kind: "attack", targetId: target.id, with: attack.name })}>
+              <button key={attack.name} type="button" className="action-card is-attack" disabled={!open || !!problem} onClick={() => send({ kind: "attack", targetId: target.id, with: attack.name })}>
+                <Icon name="sword" />
                 <span>{attack.name}</span>
                 <small>{problem ? "Too far away" : `${sheet && swings(sheet) > 1 ? `${swings(sheet)} strikes, ` : ""}${attack.damage}${attack.toHit ? `, ${attack.toHit > 0 ? "+" : ""}${attack.toHit} to hit` : ""}`}</small>
               </button>
@@ -77,9 +82,10 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
       ) : null}
 
       {spent?.quick || spent?.extra ? <p className="panel-hint" role="status">{spent.extra ? "Two actions this turn: this is the first." : "Still your turn. Make your main move."}</p> : null}
-      {features.length ? <div className="fight-spells" role="group" aria-label="Features">{features.map((f) => magic("feature", { ...f, text: `${f.text}. ${usesLeft(sheet!, f)} left` }))}</div> : null}
+      {features.length ? <div className="fight-spells" role="group" aria-label="Features"><h3 className="action-stack-label">Features</h3>{features.map((f) => magic("feature", { ...f, text: `${f.text}. ${usesLeft(sheet!, f)} left` }))}</div> : null}
       {known.length ? (
         <div className="fight-spells" role="group" aria-label="Spells">
+          <h3 className="action-stack-label">Spells</h3>
           {left.filter(Boolean).length > 1 ? (
             <div className="fight-power" role="group" aria-label="Spell strength"><span>Spell strength</span>
               {left.map((n, i) => (n ? <button key={i} type="button" aria-pressed={power === i + 1} aria-label={`Level ${i + 1}, ${n} left`} onClick={() => setPower(i + 1)}>{i + 1}</button> : null))}
@@ -90,11 +96,11 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
       ) : null}
 
       <div className="fight-others">
-        <button type="button" disabled={!open} onClick={() => send({ kind: "defend" })}>Defend</button>
-        {friends.length > 1 ? <button type="button" disabled={!open} aria-expanded={asking?.kind === "help"} onClick={() => ask(asking?.kind === "help" ? null : { kind: "help" })}>Help</button> : null}
-        {target && far > 0 ? <button type="button" disabled={!open} onClick={() => send({ kind: "move", targetId: target.id })}>Move closer</button> : null}
+        <button type="button" disabled={!open} onClick={() => send({ kind: "defend" })}><Icon name="shield" />Defend</button>
+        {friends.length > 1 ? <button type="button" disabled={!open} aria-expanded={asking?.kind === "help"} onClick={() => ask(asking?.kind === "help" ? null : { kind: "help" })}><Icon name="help" />Help</button> : null}
+        {target && far > 0 ? <button type="button" disabled={!open} onClick={() => send({ kind: "move", targetId: target.id })}><Icon name="next" />Move closer</button> : null}
         {[...new Set(remedies)].map((entry) => (
-          <button key={entry} type="button" disabled={!open} aria-expanded={asking?.kind === "item" && asking.with === entry} onClick={() => ask({ kind: "item", with: entry })}>{splitEntry(entry).name}</button>
+          <button key={entry} type="button" disabled={!open} aria-expanded={asking?.kind === "item" && asking.with === entry} onClick={() => ask({ kind: "item", with: entry })}><Icon name="flask" />{splitEntry(entry).name}</button>
         ))}
       </div>
       {asking ? (
@@ -109,7 +115,7 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
 
       {me.abilities.length && target ? (
         <div className="fight-abilities">
-          <span className="action-stack-label">Abilities (the storyteller decides)</span>
+          <h3 className="action-stack-label">Abilities (the storyteller decides)</h3>
           <div className="fight-others">
             {me.abilities.map((entry) => {
               const { name } = splitEntry(entry);

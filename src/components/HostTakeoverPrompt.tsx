@@ -32,8 +32,8 @@ export default function HostTakeoverPrompt({
     <div className="screen loading-screen">
       <StillCountry />
       <div className="portal-veil" />
-      <div className="loading-center">
-        <h1 className="join-title small">{copy.title}</h1>
+      <div className="loading-center is-plate">
+        <h1 className="panel-title">{copy.title}</h1>
         <p className="panel-hint">{copy.body}</p>
         <button className="primary-button" onClick={onTakeover}>
           {copy.action}

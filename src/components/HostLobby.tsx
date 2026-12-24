@@ -7,6 +7,8 @@ import { playSfx } from "@/lib/client/sfx";
 import FateScene from "@/components/three/FateScene";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
+import Icon from "./Icon";
+import Token from "./Token";
 
 type Gathering = Pick<Campaign, "id" | "title" | "players" | "joinCode" | "startingStory" | "campaignType" | "isRandomized" | "partyLeaderId">;
 
@@ -53,7 +55,6 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
       <div className="portal-veil" />
 
       <header className="lobby-mast">
-        <span className="lobby-kicker">{campaign.campaignType === "dnd" ? "A Dungeons & Dragons tale" : "A story-engine tale"}</span>
         <h1 className="lobby-title">{campaign.isRandomized ? "A Sealed Legend" : campaign.title}</h1>
         {!campaign.isRandomized && campaign.startingStory ? (
           <p className="lobby-premise">{campaign.startingStory.slice(0, 260)}{campaign.startingStory.length > 260 ? "…" : ""}</p>
@@ -64,10 +65,10 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
 
       <main className="lobby-main">
         <section className="lobby-summons panel">
-          <span className="summons-label">Take your seat</span>
+          <h2 className="panel-title">Take your seat</h2>
           <div className="join-code" aria-label={`Join code ${campaign.joinCode}`}>
             {campaign.joinCode.split("").map((char, index) => (
-              <span key={index} className="join-code-glyph" style={{ animationDelay: `${index * 0.12}s` }}>{char}</span>
+              <span key={index} className="join-code-glyph">{char}</span>
             ))}
           </div>
           {joinUrl ? (
@@ -84,27 +85,25 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
             {campaign.players.map((player) => {
               const forging = (player.status || "").toLowerCase().includes("generating");
               const failed = (player.status || "").toLowerCase().startsWith("error");
-              const color = accentColor(player.color);
               return (
-                <div key={player.id} className={`hero-card ${forging ? "forging" : "arrived"}`} style={{ borderColor: color }}>
-                  <div className="hero-portrait" style={{ boxShadow: `0 0 22px ${color}44 inset` }}>
-                    <span className="hero-seal" aria-hidden style={{ color }}>
-                      {(player.characterName || player.name).trim().charAt(0).toUpperCase()}
+                <div key={player.id} className={`hero-card ${forging ? "forging" : ""}`} style={{ ["--seat" as string]: accentColor(player.color) }}>
+                  <Token name={player.characterName || player.name} />
+                  <div className="hero-who">
+                    <span className="hero-name">{player.characterName || player.name}</span>
+                    <span className="hero-player">{player.name}{campaign.partyLeaderId === player.id ? <em><Icon name="crown" />Party leader</em> : null}</span>
+                    <span className={`hero-status ${failed ? "failed" : ""}`}>
+                      {forging ? "Preparing character…" : failed ? "The forge sputtered — rejoin to retry" : player.status || "Ready"}
                     </span>
-                    {campaign.partyLeaderId === player.id ? <span className="hero-crown" title="Party leader">♛</span> : null}
                   </div>
-                  <span className="hero-name" style={{ color }}>{player.characterName || player.name}</span>
-                  <span className="hero-player">{player.name}</span>
-                  <span className={`hero-status ${failed ? "failed" : ""}`}>
-                    {forging ? "Preparing character…" : failed ? "The forge sputtered — rejoin to retry" : player.status || "Ready"}
-                  </span>
                 </div>
               );
             })}
             <div className="hero-card empty">
-              <div className="hero-portrait"><span className="empty-seat" aria-hidden>✦</span></div>
-              <span className="hero-name muted">An empty seat</span>
-              <span className="hero-status">waits for a hero</span>
+              <Token name="" />
+              <div className="hero-who">
+                <span className="hero-name">An empty seat</span>
+                <span className="hero-status">waits for a hero</span>
+              </div>
             </div>
           </div>
         </section>

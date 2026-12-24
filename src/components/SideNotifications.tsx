@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DisplayEvent } from "@/lib/campaign/types";
 import { isSideNotification, notificationTitle } from "@/lib/campaign/notifications";
+import Icon from "./Icon";
 
 export default function SideNotifications({ events }: { events: DisplayEvent[] }) {
   const seen = useRef<Set<string> | null>(null);
@@ -21,7 +22,7 @@ export default function SideNotifications({ events }: { events: DisplayEvent[] }
   return <aside className="side-notifications" aria-label="Table notifications" aria-live="polite" aria-atomic="false" onClick={event => event.stopPropagation()}>
     {notices.map(({ event }) => <div className="side-notification" key={event.id}>
       <div><strong>{notificationTitle(event)}</strong><p>{event.content}</p></div>
-      <button type="button" aria-label="Dismiss notification" onClick={() => setNotices(previous => previous.filter(n => n.event.id !== event.id))}>×</button>
+      <button type="button" className="icon-button" aria-label="Dismiss notification" onClick={() => setNotices(previous => previous.filter(n => n.event.id !== event.id))}><Icon name="close" /></button>
     </div>)}
   </aside>;
 }

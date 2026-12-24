@@ -41,8 +41,8 @@ export default function Weaving({
       <FateScene mode="weave" progress={progress} theme={visual.key} seed={joinCode} onBuilt={onBuilt} />
       <div className="portal-veil weaving-veil" />
       <div className="weave-caption">
-        <span>{visual.copy.kicker}</span>
         <h1>{title}</h1>
+        <span>{visual.copy.kicker}</span>
         <div role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label={`Weaving ${title}`}>
           <i style={{ width: `${percent}%` }} />
         </div>
@@ -61,7 +61,7 @@ export default function Weaving({
             <div className="weaving-summons-code">
               <span className="join-code compact" aria-label={`Join code ${joinCode}`}>
                 {joinCode.split("").map((char, index) => (
-                  <span key={index} className="join-code-glyph small" style={{ animationDelay: `${index * 0.12}s` }}>{char}</span>
+                  <span key={index} className="join-code-glyph small">{char}</span>
                 ))}
               </span>
             </div>

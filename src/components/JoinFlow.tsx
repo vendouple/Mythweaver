@@ -6,6 +6,7 @@ import type { ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 import { ANCESTRIES, CLASSES } from "@/lib/rules/classes";
 import { fullRules } from "@/lib/rules/sheet";
+import Icon from "./Icon";
 
 /** Retry cadence while the opening weave still holds the doors shut. */
 const QUEUE_RETRY_MS = 6000;
@@ -191,11 +192,13 @@ export default function JoinFlow({
     <div className="join screen">
       <div className="portal-veil" />
 
-      <div className="join-frame panel">
+      <div className="join-frame dock panel">
         {step === "code" ? (
           <>
-            <button className="ghost-button" onClick={onBack}>← Back</button>
-            <h1 className="join-title">Join a Table</h1>
+            <header className="dock-head">
+              <button className="icon-button" aria-label="Back to the title screen" onClick={onBack}><Icon name="back" /></button>
+              <h1 className="panel-title">Join a table</h1>
+            </header>
             {oldSeat ? (
               <button className="choice-card resume-seat" onClick={() => onSeated(oldSeat)}>
                 <span className="choice-title">Return to your seat</span>
@@ -222,8 +225,10 @@ export default function JoinFlow({
           </>
         ) : step === "picker" ? (
           <>
-            <button className="ghost-button" onClick={() => setStep("code")}>← Different table</button>
-            <h1 className="join-title small">{tableTitle}</h1>
+            <header className="dock-head">
+              <button className="icon-button" aria-label="Different table" onClick={() => setStep("code")}><Icon name="back" /></button>
+              <h1 className="panel-title">{tableTitle}</h1>
+            </header>
             <p className="panel-hint">A few seats are waiting to be reclaimed — is one of them yours?</p>
 
             {reconnectable.map((seat) => (
@@ -251,15 +256,15 @@ export default function JoinFlow({
             ) : null}
 
             <button className="ghost-button" disabled={busy !== null} onClick={() => setStep("character")}>
-              + Start a new character instead
+              Start a new character instead
             </button>
           </>
         ) : (
           <>
-            <button className="ghost-button" onClick={() => setStep(reconnectable.length > 0 ? "picker" : "code")}>
-              {reconnectable.length > 0 ? "← Back" : "← Different table"}
-            </button>
-            <h1 className="join-title small">{tableTitle}</h1>
+            <header className="dock-head">
+              <button className="icon-button" aria-label={reconnectable.length > 0 ? "Back" : "Different table"} onClick={() => setStep(reconnectable.length > 0 ? "picker" : "code")}><Icon name="back" /></button>
+              <h1 className="panel-title">{tableTitle}</h1>
+            </header>
             <p className="panel-hint">Who takes this seat?</p>
 
             <label htmlFor="player-name" className="director-label">Your name</label>
@@ -301,7 +306,7 @@ export default function JoinFlow({
               onChange={(event) => setPersonality(event.target.value)}
             />
             <button className="oracle-button" disabled={busy !== null} onClick={forgeCharacter}>
-              {busy === "forge" ? "The Oracle forges…" : "✦ Let the Oracle forge me"}
+              <Icon name="spark" />{busy === "forge" ? "The Oracle forges…" : "Let the Oracle forge me"}
             </button>
 
             {error ? <div role="alert" className="form-error">{error}</div> : null}
@@ -321,7 +326,7 @@ export default function JoinFlow({
               </div>
             ) : (
               <button className="summon-button" disabled={busy !== null} onClick={() => takeSeat()}>
-                {busy === "join" ? "Taking your seat…" : "⟡ Take the Seat"}
+                {busy === "join" ? "Taking your seat…" : "Take the seat"}
               </button>
             )}
           </>

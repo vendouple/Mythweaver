@@ -2,6 +2,9 @@ import type { Metadata, Viewport } from "next";
 import { Cinzel, Cormorant_Garamond, Manrope } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
+import "./menus.css";
+import "./stage.css";
+import "./phone.css";
 import "./themes.css";
 
 const display = Cinzel({ subsets: ["latin"], weight: ["500", "700", "900"], variable: "--font-display" });

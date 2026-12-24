@@ -6,8 +6,12 @@ import { heroName, seatView, type SeatState } from "@/lib/campaign/seats";
 import type { Campaign, Player, SeatOutcome } from "@/lib/campaign/types";
 import { effectsOn } from "@/lib/rules/checks";
 import { EFFECT_LABELS } from "@/lib/rules/spells";
+import Icon, { type IconName } from "./Icon";
+import Token from "./Token";
+import Vital from "./Vital";
 
 const STAMPS: Record<SeatOutcome, string> = { success: "Success", partial: "Partly", failure: "Failed" };
+const MARKS: Record<SeatOutcome, IconName> = { success: "check", partial: "half", failure: "close" };
 const WAITING: Partial<Record<SeatState, string>> = { thinking: "Deciding", acting: "Your move", away: "Away", down: "Down" };
 
 /**
@@ -34,7 +38,6 @@ export default function PartySeats({
   const seat = (player: Player, away: boolean) => {
     const color = accentColor(player.color);
     const hp = player.stats.find((stat) => stat.name.toUpperCase() === "HP");
-    const share = hp ? Math.max(0, Math.min(1, hp.value / Math.max(hp.maxValue, 1))) : 1;
     const view = seatView(campaign, player, away ? { busy: false, revealed } : { busy, lingering, revealed });
     const elsewhereState = campaign.telling === player.locationId ? "up next" : view.state === "ready" ? "ready" : view.state === "thinking" ? "deciding" : "";
     const place = away ? campaign.locations?.find((l) => l.id === player.locationId)?.name : undefined;
@@ -43,36 +46,26 @@ export default function PartySeats({
     const effects = !player.sheet ? "" : effectsOn(player).filter((e) => e.name !== "unconscious").slice(0, 2).map((e) => EFFECT_LABELS[e.name]).join(", ");
     return (
       <li key={player.id} data-player={player.id} style={{ ["--seat" as string]: color }}
-        className={`seat is-${view.state} ${speaking.includes(player.id) ? "is-speaking" : ""} ${away ? "is-elsewhere" : ""} ${hp && share <= 0.3 && share > 0 ? "is-hurt" : ""} ${struck?.id === player.id ? `is-struck-${struck.kind}-${struck.key % 2}` : ""}`}>
+        className={`seat is-${view.state} ${speaking.includes(player.id) ? "is-speaking" : ""} ${away ? "is-elsewhere" : ""} ${struck?.id === player.id ? `is-struck-${struck.kind}-${struck.key % 2}` : ""}`}>
         {view.text && !away ? (
           <div key={view.text} className={`seat-move ${view.say ? "is-said" : ""} ${view.outcome ? `went-${view.outcome}` : ""}`}>
             {/* Announced once here; the story itself never repeats it. */}
             <p className="seat-text">{view.text}</p>
             {view.outcome || view.note ? (
               <p className="seat-result">
-                {view.outcome ? <strong>{STAMPS[view.outcome]}</strong> : null}
+                {view.outcome ? <strong><Icon name={MARKS[view.outcome]} />{STAMPS[view.outcome]}</strong> : null}
                 {view.note ? <span>{view.note}</span> : null}
               </p>
             ) : null}
           </div>
         ) : waiting && !away ? (
-          <p className="seat-waiting">{waiting}{view.state === "thinking" ? <i aria-hidden /> : null}</p>
+          <p className={`seat-waiting ${view.state === "acting" ? "is-turn" : ""}`}>{waiting}{view.state === "thinking" ? <i aria-hidden /> : null}</p>
         ) : null}
         <div className="seat-plate">
-          <span className="seat-face">
-            {player.portraitUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={player.portraitUrl} alt="" />
-            ) : <b aria-hidden>{heroName(player).slice(0, 1)}</b>}
-          </span>
+          <Token name={heroName(player)} src={player.portraitUrl} />
           <span className="seat-who">
             <span className="seat-name">{heroName(player)}</span>
-            {away ? <span className="seat-place">{elsewhereState ? <><i>{elsewhereState}</i> · </> : null}{place || "Elsewhere"}</span> : hp ? (
-              <span className="seat-hp" aria-label={`${hp.value} of ${hp.maxValue} health`}>
-                <span style={{ transform: `scaleX(${share})` }} />
-                <em>{hp.value}/{hp.maxValue}</em>
-              </span>
-            ) : null}
+            {away ? <span className="seat-place">{elsewhereState ? <><i>{elsewhereState}</i> · </> : null}{place || "Elsewhere"}</span> : hp ? <Vital hp={hp} /> : null}
             {!away && effects ? <span className="seat-place">{effects}</span> : null}
           </span>
         </div>

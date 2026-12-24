@@ -1,5 +1,6 @@
 "use client";
 
+import Icon from "../Icon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CampaignEnding, DisplayEvent, Player } from "@/lib/campaign/types";
 import { accentColor } from "@/lib/client/api";
@@ -225,7 +226,7 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, se
         </section>
       </div>
       <nav className="loom-controls" aria-label="Ending playback" onClick={e => e.stopPropagation()}>
-        {position > 0 && <button onClick={() => seek.current?.(position - 1)}>‹ Back</button>}
+        {position > 0 && <button onClick={() => seek.current?.(position - 1)}><Icon name="back" /> Back</button>}
         {hold && onExit && <button className="loom-leave" onClick={onExit}>Leave the table</button>}
         {hold ? <button onClick={() => seek.current?.(0)}>Replay</button> :
           <button onClick={() => seek.current?.(Infinity)}>Skip</button>}

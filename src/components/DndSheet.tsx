@@ -24,7 +24,7 @@ export default function DndSheet({ campaign, me, onRest }: { campaign: Campaign;
       </dl>
       {effects.length || focus ? <p className="dnd-effects">{effects.map((e) => <span key={e.name}>{EFFECT_LABELS[e.name]}</span>)}{focus ? <span>Holding a spell: {EFFECT_LABELS[focus].toLowerCase()}</span> : null}</p> : null}
 
-      <span className="director-label">Ability scores</span>
+      <h3 className="director-label">Ability scores</h3>
       <table className="dnd-scores" aria-label="Ability scores">
         <thead><tr><th scope="col">Ability</th><th scope="col">Score</th><th scope="col">Bonus</th><th scope="col">Save</th></tr></thead>
         <tbody>
@@ -34,16 +34,16 @@ export default function DndSheet({ campaign, me, onRest }: { campaign: Campaign;
         </tbody>
       </table>
 
-      <span className="director-label">Skills</span>
+      <h3 className="director-label">Skills</h3>
       <ul className="dnd-list">{(Object.keys(SKILLS) as Skill[]).filter((s) => sheet.skills.includes(s)).map((s) => <li key={s}><b>{capital(s)}</b><span>{signed(checkBonus(sheet, s))}</span></li>)}</ul>
 
-      <span className="director-label">Attacks</span>
+      <h3 className="director-label">Attacks</h3>
       <ul className="dnd-list">{attacks.map((a) => <li key={a.name}><b>{a.name}</b><span>{signed(a.toHit || 0)}, {a.damage} {a.type}</span></li>)}</ul>
 
       {slots.length ? (
         <>
-          <span className="director-label">Spells</span>
-          <p className="dnd-slots">{slots.map((most, i) => (most ? <span key={i} aria-label={`Level ${i + 1} slots: ${left[i]} of ${most} left`}>Level {i + 1} <i aria-hidden>{"●".repeat(left[i])}{"○".repeat(most - left[i])}</i></span> : null))}</p>
+          <h3 className="director-label">Spells</h3>
+          <p className="dnd-slots">{slots.map((most, i) => (most ? <span key={i} aria-label={`Level ${i + 1} slots: ${left[i]} of ${most} left`}>Level {i + 1} {Array.from({ length: most }, (_, n) => <i key={n} aria-hidden className={n < left[i] ? "" : "is-spent"} />)}</span> : null))}</p>
           <ul className="dnd-list">{sheet.spells.map((id) => spellOf(id)!).map((s) => <li key={s.id}><b>{s.name}</b><span>{s.text}. {s.level ? `Level ${s.level}` : "Free"}</span></li>)}</ul>
           <p className="panel-hint">You can try any other spell your class knows by writing it. The storyteller decides what it does, and it uses a slot too.</p>
         </>
@@ -51,14 +51,14 @@ export default function DndSheet({ campaign, me, onRest }: { campaign: Campaign;
 
       {featuresOf(sheet).length ? (
         <>
-          <span className="director-label">Features</span>
+          <h3 className="director-label">Features</h3>
           <ul className="dnd-list">{featuresOf(sheet).map((f) => <li key={f.id}><b>{f.name}</b><span>{f.text}. {usesLeft(sheet, f)} of {usesOf(sheet, f)} left</span></li>)}</ul>
         </>
       ) : null}
 
       {onRest && tired ? (
         <>
-          <span className="director-label">Suggest a rest</span>
+          <h3 className="director-label">Suggest a rest</h3>
           <div className="fight-others">
             <button type="button" onClick={() => onRest("short")}>Short rest, an hour</button>
             <button type="button" onClick={() => onRest("long")}>Long rest, a night</button>

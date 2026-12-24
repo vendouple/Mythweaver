@@ -18,6 +18,7 @@ import {
   ambienceSetVolume,
   subscribeAmbience
 } from "@/lib/client/ambience";
+import Icon from "./Icon";
 
 /**
  * The bard's little control tag: a speaker chip pinned to the corner of every
@@ -97,18 +98,16 @@ export default function MusicWidget() {
   };
 
   // A little glyph that reflects the audible state at a glance.
-  const icon = blocked ? "🔈" : muted ? "🔇" : musicVol > 0 ? "🔊" : "🔈";
-  const chipLabel = blocked ? "Tap for sound" : "Music";
+  const icon = blocked || muted || musicVol === 0 ? "mute" : "sound";
+  const chipLabel = blocked ? "Tap for sound" : "Sound";
 
   return (
     <div className={`music-widget ${open ? "open" : ""}`}>
       {open ? (
-        <div className="music-panel" role="group" aria-label="Sound controls">
+        <div className="music-panel panel" role="group" aria-label="Sound controls">
           <div className="music-panel-head">
-            <span className="music-panel-title">Sound</span>
-            <button className="music-x" onClick={() => setOpen(false)} aria-label="Close sound controls">
-              ✕
-            </button>
+            <h2 className="panel-title">Sound</h2>
+            <button className="icon-button" onClick={() => setOpen(false)} aria-label="Close sound controls"><Icon name="close" /></button>
           </div>
 
           {blocked ? (
@@ -120,13 +119,13 @@ export default function MusicWidget() {
                 ambienceResume();
               }}
             >
-              ♪ Tap to enable sound
+              Tap to enable sound
             </button>
           ) : null}
 
           <div className="music-row">
             <button className="music-mute" onClick={toggleMute} aria-pressed={muted}>
-              {muted ? "🔇 Muted" : "🔊 Music"}
+              <Icon name={muted ? "mute" : "sound"} />{muted ? "Turn sound back on" : "Mute everything"}
             </button>
           </div>
 
@@ -144,7 +143,7 @@ export default function MusicWidget() {
           </label>
 
           <label className="music-slider">
-            <span>SFX</span>
+            <span>Effects</span>
             <input
               type="range"
               min={0}
@@ -196,12 +195,11 @@ export default function MusicWidget() {
       <button
         className={`music-chip ${blocked ? "attention" : ""}`}
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
         aria-label={chipLabel}
         title={chipLabel}
       >
-        <span className="music-chip-icon" aria-hidden>
-          {icon}
-        </span>
+        <Icon name={icon} />
       </button>
     </div>
   );

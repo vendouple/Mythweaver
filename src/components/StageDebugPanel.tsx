@@ -48,7 +48,7 @@ export default function StageDebugPanel(props: {
   return (
     <aside className="debug-menu panel" aria-label="Stage preview lab" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
       <div className="debug-head">
-        <div><span className="eyebrow">Local sandbox</span><h3 className="panel-subtitle">Stage Preview Lab</h3></div>
+        <h2 className="panel-title">Stage preview lab</h2>
         <button className="ghost-button" onClick={props.onHide}>Hide</button>
       </div>
       <p className="debug-note">Sample scenes only. No model calls or campaign changes.</p>

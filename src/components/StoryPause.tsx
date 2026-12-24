@@ -30,8 +30,8 @@ export default function StoryPause({
     <div className="story-pause" role="status" data-music-theme={visual.key}>
       <div className="story-pause-center">
         <span className="forge-circle" aria-hidden />
-        <span className="story-pause-kicker">{kicker}</span>
         {playerName ? <span className="story-pause-name">{playerName}</span> : null}
+        <span className="story-pause-kicker">{kicker}</span>
         <p className="story-pause-detail">{detail || visual.copy.joinGathering}</p>
         <span className="story-pause-hint">The tale is paused while the threads are rewoven</span>
       </div>

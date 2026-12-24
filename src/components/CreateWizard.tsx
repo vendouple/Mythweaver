@@ -6,6 +6,7 @@ import { api, Campaign } from "@/lib/client/api";
 import type { ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 import { createId } from "@/lib/utils/ids";
+import Icon from "./Icon";
 
 type PlannedNpc = {
   id: string;
@@ -29,6 +30,35 @@ const LENGTHS: Array<{ value: string; label: string; sub: string }> = [
   { value: "long", label: "A Long Road", sub: "A proper campaign" },
   { value: "infinite", label: "Endless", sub: "It ends when you stop" }
 ];
+
+const DIFFICULTIES = [
+  { value: "easy", label: "Easy", sub: "Forgiving DCs, partials" },
+  { value: "medium", label: "Medium", sub: "Balanced" },
+  { value: "hard", label: "Hard", sub: "Tougher, no partials" },
+  { value: "insane", label: "Insane", sub: "Brutal, lethal" }
+] as const;
+const ROLLS = [
+  { value: "light", label: "Light", sub: "Climactic only" },
+  { value: "standard", label: "Standard", sub: "Meaningful risk" },
+  { value: "heavy", label: "Heavy", sub: "Most contested acts" },
+  { value: "all", label: "All", sub: "Nearly every uncertainty" }
+] as const;
+
+/** One decision: its name, then every answer side by side. */
+function Setting<T extends string>({ name, options, value, onPick }: { name: string; options: ReadonlyArray<{ value: T; label: string; sub: string }>; value: T; onPick: (value: T) => void }) {
+  return (
+    <section className="setting" role="group" aria-label={name}>
+      <h3 className="panel-subtitle">{name}</h3>
+      <div className="option-row">
+        {options.map((option) => (
+          <button key={option.value} className={`chip-toggle ${value === option.value ? "selected" : ""}`} aria-pressed={value === option.value} onClick={() => onPick(option.value)}>
+            {option.label} <em>{option.sub}</em>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 const STEP_NAMES = ["Rules", "Premise", "Cast", "Review"];
 
@@ -163,22 +193,19 @@ export default function CreateWizard({
     <div className="wizard screen">
       <div className="portal-veil" />
 
-      <div className="wizard-frame panel">
-        <header className="wizard-head">
-          <button className="ghost-button" aria-label="Back" disabled={busy !== null} onClick={back}>←</button>
-          <div className="wizard-steps">
-            {STEP_NAMES.map((name, index) => (
-              <span key={name} aria-current={index === step ? "step" : undefined} className={`wizard-step ${index === step ? "current" : index < step ? "done" : ""}`}>
-                {name}
-              </span>
-            ))}
-          </div>
-        </header>
+      <div className="wizard-frame dock panel">
+        <ol className="wizard-steps" aria-label="Setup steps">
+          {STEP_NAMES.map((name, index) => (
+            <li key={name} aria-current={index === step ? "step" : undefined} className={`wizard-step ${index === step ? "current" : index < step ? "done" : ""}`}>
+              <i aria-hidden>{index < step ? <Icon name="check" /> : index + 1}</i>{name}
+            </li>
+          ))}
+        </ol>
 
         {error ? <div className="form-error" role="alert">{error}</div> : null}
 
         {step === 0 ? (
-          <section className="wizard-body">
+          <section className="wizard-body dock-body">
             <h2 className="panel-title">Choose your rules</h2>
             <div className="choice-grid">
               <button className={`choice-card ${campaignType === "tabletop" ? "selected" : ""}`} aria-pressed={campaignType === "tabletop"} onClick={() => setCampaignType("tabletop")}>
@@ -192,77 +219,24 @@ export default function CreateWizard({
             </div>
 
             {campaignType === "dnd" ? (
-              <div className="choice-row">
-                <button className={`chip-toggle ${rulesMode === "casual" ? "selected" : ""}`} aria-pressed={rulesMode === "casual"} onClick={() => setRulesMode("casual")}>
-                  Rules-light <em>HP and heart, no bookkeeping</em>
-                </button>
-                <button className={`chip-toggle ${rulesMode === "full" ? "selected" : ""}`} aria-pressed={rulesMode === "full"} onClick={() => setRulesMode("full")}>
-                  Full D&D <em>Classes, levels, spells, real dice maths</em>
-                </button>
-              </div>
+              <Setting name="Rules" value={rulesMode} onPick={setRulesMode} options={[
+                { value: "casual", label: "Rules-light", sub: "HP and heart, no bookkeeping" },
+                { value: "full", label: "Full D&D", sub: "Classes, levels, spells, real dice maths" }
+              ]} />
             ) : null}
             {campaignType === "dnd" && rulesMode === "full" ? <p className="rules-credit">{CREDIT}</p> : null}
-
-            <h3 className="panel-subtitle">Campaign length</h3>
-            <div className="choice-row wrap">
-              {LENGTHS.map((length) => (
-                <button
-                  key={length.value}
-                  className={`chip-toggle ${campaignLength === length.value ? "selected" : ""}`}
-                  aria-pressed={campaignLength === length.value}
-                  onClick={() => setCampaignLength(length.value)}
-                >
-                  {length.label} <em>{length.sub}</em>
-                </button>
-              ))}
-            </div>
-
-            <h3 className="panel-subtitle">Difficulty</h3>
-            <div className="choice-row wrap">
-              {([
-                { value: "easy", label: "Easy", sub: "Forgiving DCs, partials" },
-                { value: "medium", label: "Medium", sub: "Balanced" },
-                { value: "hard", label: "Hard", sub: "Tougher, no partials" },
-                { value: "insane", label: "Insane", sub: "Brutal, lethal" }
-              ] as const).map((d) => (
-                <button
-                  key={d.value}
-                  className={`chip-toggle ${difficulty === d.value ? "selected" : ""}`}
-                  aria-pressed={difficulty === d.value}
-                  onClick={() => setDifficulty(d.value)}
-                >
-                  {d.label} <em>{d.sub}</em>
-                </button>
-              ))}
-            </div>
-
-            <h3 className="panel-subtitle">Dice rolls</h3>
-            <div className="choice-row wrap">
-              {([
-                { value: "light", label: "Light", sub: "Climactic only" },
-                { value: "standard", label: "Standard", sub: "Meaningful risk" },
-                { value: "heavy", label: "Heavy", sub: "Most contested acts" },
-                { value: "all", label: "All", sub: "Nearly every uncertainty" }
-              ] as const).map((m) => (
-                <button
-                  key={m.value}
-                  className={`chip-toggle ${rollMode === m.value ? "selected" : ""}`}
-                  aria-pressed={rollMode === m.value}
-                  onClick={() => setRollMode(m.value)}
-                >
-                  {m.label} <em>{m.sub}</em>
-                </button>
-              ))}
-            </div>
+            <Setting name="Campaign length" options={LENGTHS} value={campaignLength} onPick={setCampaignLength} />
+            <Setting name="Difficulty" options={DIFFICULTIES} value={difficulty} onPick={setDifficulty} />
+            <Setting name="Dice rolls" options={ROLLS} value={rollMode} onPick={setRollMode} />
           </section>
         ) : null}
 
         {step === 1 ? (
-          <section className="wizard-body">
+          <section className="wizard-body dock-body">
             <h2 className="panel-title">The premise</h2>
             <label className={`surprise-toggle ${surprise ? "selected" : ""}`}>
               <input type="checkbox" checked={surprise} onChange={(event) => setSurprise(event.target.checked)} />
-              <span className="surprise-rune" aria-hidden>☄</span>
+              <span className="surprise-rune" aria-hidden><Icon name="mail" /></span>
               <span>
                 <strong>Sealed Envelope</strong>
                 <em>Nobody — not even you — knows the tale until the table lights up. The Weaver invents everything.</em>
@@ -288,7 +262,7 @@ export default function CreateWizard({
                 />
                 <div className="choice-row">
                   <button className="oracle-button" disabled={busy !== null} onClick={generatePremise}>
-                    {busy === "premise" ? "The Oracle writes…" : story.trim() ? "✦ Let the Oracle deepen it" : "✦ Let the Oracle write it"}
+                    <Icon name="spark" />{busy === "premise" ? "The Oracle writes…" : story.trim() ? "Let the Oracle deepen it" : "Let the Oracle write it"}
                   </button>
                 </div>
               </>
@@ -297,7 +271,7 @@ export default function CreateWizard({
         ) : null}
 
         {step === 2 ? (
-          <section className="wizard-body">
+          <section className="wizard-body dock-body">
             <h2 className="panel-title">Behind the curtain</h2>
             {!castVisibility ? (
               <>
@@ -327,7 +301,7 @@ export default function CreateWizard({
             ) : castVisibility === "sealed" ? (
               <>
                 <div className="sealed-cast-state">
-                  <span className="surprise-rune" aria-hidden>✦</span>
+                  <span className="surprise-rune" aria-hidden><Icon name="mail" /></span>
                   <div>
                     <strong>The cast is sealed.</strong>
                     <p>{castPlan.length} figures are waiting behind the curtain. They have no portraits and will enter only when the story calls for them.</p>
@@ -384,7 +358,7 @@ export default function CreateWizard({
         ) : null}
 
         {step === 3 ? (
-          <section className="wizard-body">
+          <section className="wizard-body dock-body">
             <h2 className="panel-title">Review your campaign</h2>
             <div className="summons-review">
               <div className="summons-line"><span>Rules</span><strong>{campaignType === "dnd" ? `Dungeons & Dragons — ${rulesMode === "full" ? "full 5e" : "rules-light"}` : "Story Engine"}</strong></div>
@@ -401,17 +375,17 @@ export default function CreateWizard({
               )}
               <div className="summons-line"><span>Cast</span><strong>{castVisibility === "revealed" ? `${castPlan.length} planned figures reviewed` : "Sealed — revealed through play"}</strong></div>
             </div>
-            <button className="summon-button" disabled={busy !== null || !castPlan.length} onClick={summon}>
-              {busy === "summon" ? "Raising the table…" : "⟡ Raise the Table"}
-            </button>
           </section>
         ) : null}
 
-        {step < 3 && (step !== 2 || castVisibility !== null) ? (
-          <footer className="wizard-foot">
+        <footer className="wizard-foot">
+          <button className="ghost-button" disabled={busy !== null} onClick={back}><Icon name="back" />{step === 0 ? "Title screen" : STEP_NAMES[step - 1]}</button>
+          {step === 3 ? (
+            <button className="primary-button" disabled={busy !== null || !castPlan.length} onClick={summon}>{busy === "summon" ? "Raising the table…" : "Raise the table"}</button>
+          ) : step !== 2 || castVisibility !== null ? (
             <button className="primary-button" disabled={!canAdvance || busy !== null} onClick={next}>Continue</button>
-          </footer>
-        ) : null}
+          ) : null}
+        </footer>
       </div>
     </div>
   );

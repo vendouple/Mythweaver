@@ -6,23 +6,17 @@ import { bgmResume, bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/aud
 import { useThemeSkin } from "@/lib/client/skin";
 import { THEME_GENRES, type ThemeKey } from "@/components/three/themeVisuals";
 import type { Landing } from "@/components/three/forge/studio";
+import Icon from "./Icon";
 
 /** The three faces that belong to every world at once. */
 const WILD_FACES: Record<number, string> = { 18: "The open sea", 19: "The fire below", 20: "Natural 20. Every world" };
 const SOUND_KEY = "mythweaver.portalSound";
 
-const paths = {
-  sound: "M3 9h4l5-5v16l-5-5H3z M16 8q4 4 0 8M19 5q7 7 0 14",
-  mute: "M3 9h4l5-5v16l-5-5H3z M16 9l6 6m0-6-6 6",
-  settings: "M10 2h4l.6 2.6 2 .9 2.4-1.2 2.1 3.3-1.9 2 .3 2.4 2.4 1.5-1.2 3.7-2.7-.1-1.7 1.6-.2 2.7-4 .6-1.1-2.4-2.4-.7-2.2 1.5-2.8-2.9 1.4-2.3-.8-2.2-2.5-1 .5-4 2.7-.3 1.6-1.8-.3-2.6L10 2z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0",
-  sword: "M4 20 19 5m-8 14-6-6m2.5 2.5L6 18l-1 3-2-2 3-1m3-4 9-11 4-1-1 4L10 15",
-  book: "M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1",
-  join: "M2 12h13m-5-5 5 5-5 5M6 8V3h15v18H6v-5"
+const heroes = (saga: CampaignSummary) => `${saga.playerCount} ${saga.playerCount === 1 ? "hero" : "heroes"}`;
+const played = (at: string) => {
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 14 ? `${days} days ago` : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 };
-
-function Icon({ name }: { name: keyof typeof paths }) {
-  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={paths[name]} /></svg>;
-}
 
 export default function Portal({
   world,
@@ -161,6 +155,7 @@ export default function Portal({
   };
 
   const sagas = campaigns || [];
+  const latest = sagas.find((saga) => saga.status === "active");
   const landed = landing && (WILD_FACES[landing.value] ?? (landing.theme !== "none" ? THEME_GENRES[landing.theme] : ""));
 
   return (
@@ -179,8 +174,8 @@ export default function Portal({
       {settingsOpen ? (
         <aside id="portal-settings" className="portal-settings panel" aria-label="Mythweaver settings" onKeyDown={(event) => { if (event.key === "Escape") closeSettings(); }}>
           <div className="portal-settings-head">
-            <span className="director-label">Voice narration</span>
-            <button className="music-x" onClick={closeSettings} aria-label="Close settings">×</button>
+            <h2 className="panel-title">Voice narration</h2>
+            <button className="icon-button" onClick={closeSettings} aria-label="Close settings"><Icon name="close" /></button>
           </div>
           <select aria-label="Narrator voice" className="field slim" value={voiceId} disabled={!voices.length} onChange={(event) => setVoiceId(event.target.value)}>
             <option value="">{voices.length ? "Default voice" : "No voices available"}</option>
@@ -194,13 +189,6 @@ export default function Portal({
       {!sagasOpen ? (
         <main className="portal-home">
           <section className="portal-menu" aria-labelledby="portal-heading">
-            <svg className="portal-crest" viewBox="0 0 320 64" aria-hidden>
-              <g stroke="currentColor" fill="none" strokeWidth="1.3">
-                <path d="M0 32h119l9-5 9 5-9 5-9-5m201 0H201l-9-5-9 5 9 5 9-5" />
-                <path d="m160 4 24 14v28l-24 14-24-14V18zM136 18l24 5 24-5m-24 5V4m0 19-14 21h28l-14-21m-24-5 10 26-10 2m48-28-10 26 10 2m-38-2 14 16 14-16" />
-                <path d="m96 32 5-3 5 3-5 3zm128 0-5-3-5 3 5 3z" fill="currentColor"/>
-              </g>
-            </svg>
             <h1 id="portal-heading">Mythweaver</h1>
             <p className="portal-intro">An AI Game Master for your table</p>
             <div className="portal-choices">
@@ -216,6 +204,12 @@ export default function Portal({
               </button>
             </div>
           </section>
+          {latest ? (
+            <button className="portal-resume" onClick={() => onResume(latest.id)}>
+              <Icon name="next" />
+              <span><b>Continue {latest.title}</b><small>{heroes(latest)}, last played {played(latest.updatedAt)}</small></span>
+            </button>
+          ) : null}
           <button className="portal-roll" aria-label="Roll the world" title="Roll the world"
             style={{ touchAction: "none" }}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab.current = { x: e.clientX, t: e.timeStamp }; }}
@@ -235,32 +229,33 @@ export default function Portal({
           </p>
         </main>
       ) : (
-        <main className="portal-archive">
-          <div className="archive-head">
+        <main className="portal-archive dock panel">
+          <header className="dock-head">
+            <button className="icon-button" aria-label="Back to the title screen" onClick={() => setSagasOpen(false)}><Icon name="back" /></button>
             <h2 className="panel-title">Campaign archive</h2>
-            <button className="ghost-button" onClick={() => setSagasOpen(false)}>Back to table</button>
-          </div>
-          <div className="archive-list">
+          </header>
+          <div className="archive-list dock-body">
             {archiveError && <div role="alert" className="form-error">{archiveError} {campaigns === null && <button className="ghost-button" onClick={() => setAttempt((value) => value + 1)}>Retry</button>}</div>}
-            {!archiveError && campaigns === null && <p role="status">Loading campaigns…</p>}
-            {campaigns?.length === 0 && <div><p>Your first campaign will appear here.</p><button className="primary-button" onClick={forgeWithVoice}>Start a campaign</button></div>}
+            {!archiveError && campaigns === null && <p role="status" className="panel-hint">Loading campaigns…</p>}
+            {campaigns?.length === 0 && <div className="archive-empty"><p>Your first campaign will appear here.</p><button className="primary-button" onClick={forgeWithVoice}>Start a campaign</button></div>}
             {sagas.map((saga) => (
-              <div key={saga.id} className="archive-row">
+              <div key={saga.id} className={`archive-row status-${saga.status}`}>
                 <button className="archive-open" onClick={() => onResume(saga.id)}>
                   <span className="archive-title">{saga.title}</span>
                   <span className="archive-meta">
-                    <span className={`archive-status status-${saga.status}`}>
+                    <span className="archive-status">
                       {saga.status === "active"
                         ? "In progress"
                         : saga.status === "completed"
                           ? saga.endingKind
-                            ? `Ended — ${saga.endingKind}`
+                            ? `Ended in ${saga.endingKind}`
                             : "Ended"
                           : "Gathering"}
                     </span>
-                    <span>{saga.playerCount} {saga.playerCount === 1 ? "hero" : "heroes"}</span>
+                    <span>{heroes(saga)}</span>
                     <span>{saga.campaignType === "dnd" ? "D&D" : "Story RPG"}</span>
-                    <span className="archive-code">Code {saga.joinCode}</span>
+                    <span>Played {played(saga.updatedAt)}</span>
+                    <span>Code <b>{saga.joinCode}</b></span>
                   </span>
                 </button>
                 {confirmDelete === saga.id ? (
@@ -269,7 +264,7 @@ export default function Portal({
                     <button className="ghost-button" onClick={() => setConfirmDelete(null)}>Keep</button>
                   </span>
                 ) : (
-                  <button disabled={deleting} className="archive-delete" title="Delete campaign" aria-label={`Delete ${saga.title}`} onClick={() => setConfirmDelete(saga.id)}>✕</button>
+                  <button disabled={deleting} className="icon-button archive-delete" title="Delete campaign" aria-label={`Delete ${saga.title}`} onClick={() => setConfirmDelete(saga.id)}><Icon name="trash" /></button>
                 )}
               </div>
             ))}
