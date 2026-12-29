@@ -9,7 +9,7 @@ type TurnPayload = Record<string, any> & {
 export function normalizeTurnPayload(raw: unknown): TurnPayload | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const data = { ...raw } as Record<string, any>;
-  for (const key of ["story", "playerActions", "partyActions", "playerResults", "playerUpdates", "npcUpdates"]) {
+  for (const key of ["story", "direction", "playerActions", "partyActions", "playerResults", "playerUpdates", "npcUpdates"]) {
     if (typeof data[key] !== "string") continue;
     try {
       data[key] = JSON.parse(data[key]);

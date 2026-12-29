@@ -62,16 +62,18 @@ Everything is in `src/components/three/forge/`.
 
 ## Trying it
 
-| Address | Shows |
-| --- | --- |
-| `/` | The menu. `/?webgl=1` forces WebGL 2 on any of these pages |
-| `/weavetest?theme=fantasy&p=.5` | Creation, held at half way. `code=` shows another campaign's country |
-| `/weavetest?gather=1&theme=pirate` | The lobby with two heroes |
-| `/weavetest?dice=2d6&rolls=3,5` | A roll. Also `mode=advantage`, `npc=1`, `compact=1`, `theme=` |
-| `/outrotest?theme=gothic&kind=defeat&clean=1` | An ending. Right and left step through, End skips to the last scene |
-| `/envtest?theme=pirate&mood=boss&weather=rain` | The new scenery behind a game. `sheet=moods` or `sheet=genres` shows them all side by side, and `painted=1` plays weather over a painting |
+Open **Debug** at `/?debug=1`. Choose a world theme and seed, then use **Hide** for a clear stage or **Stop preview** to return to the sample table. WebGL 2 and reduced motion apply inside the preview.
 
-Add `rm=1` to a `/weavetest` address for reduced motion. In development the console also has `__fateStep(seconds, { progress })`, `__loomTick(seconds)` for endings, `__diceAt(seconds)`, and `__stageStep(seconds)` for `/envtest`, which hold a scene at one moment.
+| Panel | What to try |
+| --- | --- |
+| Scenes | Run the intro or hold its progress at 50%. Compare the bare lobby with the party lobby. Simulate a slow storyteller finishing partway through the loading bar. |
+| World | Choose pirate, boss and rain. Compare all moods or themes, then play weather over a painted backdrop. |
+| Stage | Try a split party, a fight, effects or individual story beats. Open the Tome to inspect entries. |
+| Dice | Try `2d6` with results `3, 5` or a d20 with advantage. Toggle NPC, compact layout or looping. |
+| Audio | Audition scores, cues and environmental loops. |
+| Finale | Play a sample ending or read a saved finale. Use the arrow keys to step, Home to replay and End to finish. |
+
+Development builds also expose `__fateStep(seconds, { progress })`, `__loomTick(seconds)`, `__diceAt(seconds)` and `__stageStep(seconds)` when the matching preview is mounted.
 
 ## Behind a game
 

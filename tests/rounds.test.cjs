@@ -149,7 +149,7 @@ test("a place's timer starts only once the TV has told its story", () => {
 test("a round nobody is waiting on has no timer, and the next one starts afresh", async (t) => {
   const { id, send, seen } = await table(t);
   send("a", "mill");
-  await new Promise((r) => setTimeout(r, 100));
+  await until(async () => (await store.getCampaign(id)).locations[0].pendingActions?.a);
   const c = await store.getCampaign(id);
   c.locations[0].pendingActions = {};
   c.locations[0].turnState.deadlineAt = new Date(Date.now() - 5000).toISOString();
@@ -157,7 +157,7 @@ test("a round nobody is waiting on has no timer, and the next one starts afresh"
   assert.equal((await seen()).locations[0].turnState.deadlineAt, undefined);
   send("a", "mill");
   assert.ok(Date.parse((await seen()).locations[0].turnState.deadlineAt) > Date.now() + 14_000);
-  await new Promise((r) => setTimeout(r, 100));
+  await until(async () => (await store.getCampaign(id)).locations[0].pendingActions?.a);
   assert.ok(Date.parse((await store.getCampaign(id)).locations[0].turnState.deadlineAt) > Date.now() + 14_000);
 });
 

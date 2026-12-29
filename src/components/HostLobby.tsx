@@ -13,7 +13,7 @@ import Token from "./Token";
 type Gathering = Pick<Campaign, "id" | "title" | "players" | "joinCode" | "startingStory" | "campaignType" | "isRandomized" | "partyLeaderId">;
 
 // Match each player's seal and star in the closing credits.
-export default function HostLobby({ campaign, theme }: { campaign: Gathering; theme?: ThemeKey | string | null }) {
+export default function HostLobby({ campaign, theme, hostToken, reconnecting }: { campaign: Gathering; theme?: ThemeKey | string | null; hostToken?: string; reconnecting?: boolean }) {
   const visual = themeVisual(theme);
   useThemeSkin(visual.key);
   const [joinUrl, setJoinUrl] = useState("");
@@ -36,13 +36,15 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
     [campaign.players, campaign.partyLeaderId]
   );
   const ready = campaign.players.length > 0;
+  const preparing = campaign.players.some(p => !p.away && p.status === "Generating profile...");
+  const present = campaign.players.some(p => !p.away);
 
   const beginFromTable = async () => {
-    if (!leader) return;
+    if (!leader || !hostToken) return;
     setStarting(true);
     setStartError(null);
     try {
-      await api.party({ campaignId: campaign.id, action: "start", playerId: leader.id });
+      await api.party({ campaignId: campaign.id, action: "start", hostToken });
     } catch (err) {
       setStartError(err instanceof Error ? err.message : "The summons failed. Try again.");
       setStarting(false);
@@ -92,7 +94,7 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
                     <span className="hero-name">{player.characterName || player.name}</span>
                     <span className="hero-player">{player.name}{campaign.partyLeaderId === player.id ? <em><Icon name="crown" />Party leader</em> : null}</span>
                     <span className={`hero-status ${failed ? "failed" : ""}`}>
-                      {forging ? "Preparing character…" : failed ? "The forge sputtered — rejoin to retry" : player.status || "Ready"}
+                      {player.away ? "Away · seat saved" : forging ? "Preparing character…" : failed ? "Using original sheet" : player.status || "Ready"}
                     </span>
                   </div>
                 </div>
@@ -115,9 +117,9 @@ export default function HostLobby({ campaign, theme }: { campaign: Gathering; th
             <span className="lobby-foot-hint">
               <strong style={{ color: accentColor(leader.color) }}>{leader.characterName || leader.name}</strong> holds the leader&apos;s seal — their phone can begin the tale.
             </span>
-            <button className="ghost-button" disabled={starting} onClick={beginFromTable}>
-              {starting ? "Beginning…" : "Begin from the table instead"}
-            </button>
+            {hostToken && <button className="ghost-button" disabled={starting || preparing || !present || reconnecting} onClick={beginFromTable}>
+              {starting ? "Beginning…" : preparing ? "Preparing the party…" : !present ? "Waiting for players…" : "Begin from the table instead"}
+            </button>}
             {startError ? <span className="form-error inline">{startError}</span> : null}
           </>
         ) : (

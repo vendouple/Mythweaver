@@ -5,6 +5,7 @@ import { api, useCampaignPoll, getTvToken, Campaign } from "@/lib/client/api";
 import { bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
 import { ambienceSetScene, ambienceStop } from "@/lib/client/ambience";
 import { useWeaveProgress } from "@/lib/client/weaveProgress";
+import { hasStory } from "@/lib/campaign/turns";
 import { sceneAt } from "@/lib/campaign/scene";
 import HostLobby from "@/components/HostLobby";
 import HostStage from "@/components/HostStage";
@@ -33,12 +34,7 @@ function derivePause(campaign: Campaign, storyStarted: boolean): PauseInfo | nul
   const status = campaign.dmStatus || "";
   if (/reintegrating/i.test(status)) return { kind: "reconnect", detail: status };
   if (/lost thread/i.test(status)) return { kind: "depart", detail: status };
-  if (/integrating new player|forging character sheet/i.test(status)) {
-    const forging = campaign.players.find((p) => (p.status || "").toLowerCase().includes("generating profile"));
-    return { kind: "join", detail: status, playerName: forging?.characterName || forging?.name };
-  }
-  const forging = campaign.players.find((p) => (p.status || "").toLowerCase().includes("generating profile"));
-  if (forging) return { kind: "join", playerName: forging.characterName || forging.name };
+  if (/integrating new player/i.test(status)) return { kind: "join", detail: status };
   return null;
 }
 
@@ -51,7 +47,9 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // is ever live per campaign at a time; opening a second one prompts a
   // takeover instead of silently doubling audio/pacing.
   const tvToken = useMemo(() => getTvToken(), []);
-  const { campaign, lost, liveHost } = useCampaignPoll(campaignId, true, undefined, tvToken);
+  const { campaign, refresh, reconnecting, lost, liveHost, seatError } = useCampaignPoll(campaignId, true, undefined, tvToken);
+  const [requestError, setRequestError] = useState("");
+  const [retrying, setRetrying] = useState(false);
   // Music and ambience belong to the scene on screen, which the stage reports.
   const [place, setPlace] = useState<string>();
   const shown = useMemo(() => campaign && sceneAt(campaign, place), [campaign, place]);
@@ -79,14 +77,19 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
         ? "deposed"
         : "conflict";
 
-  const takeover = () => {
-    api.party({ campaignId, action: "claimHost", hostToken: tvToken }).catch(() => {});
+  const request = async (action: "claimHost" | "start") => {
+    setRetrying(true);
+    setRequestError("");
+    try {
+      await api.party({ campaignId, action, hostToken: tvToken,
+        ...(action === "start" ? { retryOpening: true, failureAt: campaign?.narrationFailure?.at } : {}) });
+      await refresh();
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Could not reach the table.");
+    } finally { setRetrying(false); }
   };
 
-  const storyStarted = useMemo(
-    () => !!campaign?.displayEvents.some((event) => event.type === "narration" || event.type === "dialogue"),
-    [campaign?.displayEvents]
-  );
+  const storyStarted = !!campaign && hasStory(campaign);
 
   // One bard for the whole host journey: lobby score → weaving score →
   // mood-matched stage score, crossfading at each transition.
@@ -159,30 +162,17 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   const backstopRef = useRef(new Set<string>());
   useEffect(() => {
     if (sessionState !== "live") return;
-    if (!campaign || campaign.status !== "active" || campaign.dmStatus) return;
+    if (!campaign || campaign.status !== "active" || campaign.dmStatus || reconnecting) return;
     for (const { id, turnState } of campaign.locations || []) {
       if (!turnState?.deadlineAt || Date.now() <= Date.parse(turnState.deadlineAt)) continue;
       const key = `${id} ${turnState.deadlineAt}`;
       if (backstopRef.current.has(key)) continue;
       backstopRef.current.add(key);
       const action = turnState.mode === "combat" ? "skipTurn" : "resolveRound";
-      api.party({ campaignId: campaign.id, action, auto: true, locationId: id, hostToken: tvToken }).catch(() => {});
+      api.party({ campaignId: campaign.id, action, auto: true, locationId: id, activeId: turnState.activeId, deadlineAt: turnState.deadlineAt, hostToken: tvToken })
+        .finally(() => backstopRef.current.delete(key)).catch(() => undefined);
     }
-  }, [campaign, sessionState, tvToken]);
-
-  // Presence backstop: only the TV polls unconditionally, so it periodically
-  // asks the server to reconcile who's still connected — flipping timed-out
-  // players away and weaving their departure (or a woven-out player's return)
-  // into the story as a background DM turn.
-  const sweepRef = useRef(0);
-  useEffect(() => {
-    if (sessionState !== "live") return;
-    if (!campaign || campaign.status !== "active" || !storyStarted) return;
-    const now = Date.now();
-    if (now - sweepRef.current < 12000) return;
-    sweepRef.current = now;
-    api.party({ campaignId: campaign.id, action: "sweepPresence", hostToken: tvToken }).catch(() => {});
-  }, [campaign, storyStarted, sessionState, tvToken]);
+  }, [campaign, sessionState, tvToken, reconnecting]);
 
   // The Weaving's monotonic progress — phases ratchet, status changes nudge,
   // and the bar never regresses no matter how the raw dmPhase jumps around.
@@ -230,27 +220,9 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
     return () => clearTimeout(timer);
   }, [settled, worldBuilt]);
 
-  // The mid-game intermission (join / reconnect / departure). Once shown it
-  // lingers until the integration's beats actually land (or a grace timeout),
-  // bridging the brief dmStatus gap between profile forge and splice-in.
-  const pause = useMemo(() => (campaign ? derivePause(campaign, storyStarted) : null), [campaign, storyStarted]);
-  const [visiblePause, setVisiblePause] = useState<PauseInfo | null>(null);
-  const pauseEventsRef = useRef(0);
-  useEffect(() => {
-    const eventCount = campaign?.displayEvents.length ?? 0;
-    if (pause) {
-      setVisiblePause(pause);
-      pauseEventsRef.current = eventCount;
-      return;
-    }
-    if (!visiblePause) return;
-    if (eventCount > pauseEventsRef.current) {
-      setVisiblePause(null);
-      return;
-    }
-    const timer = setTimeout(() => setVisiblePause(null), 4000);
-    return () => clearTimeout(timer);
-  }, [pause, campaign?.displayEvents.length, visiblePause]);
+  // Background profile preparation never covers a live story. An actual
+  // intermission ends as soon as the turn commits, including at the 80-event cap.
+  const visiblePause = campaign ? derivePause(campaign, storyStarted) : null;
 
   if (!campaign) {
     return (
@@ -258,8 +230,10 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
         <StillCountry />
         <div className="portal-veil" />
         <div className="loading-center">
-          <span className="forge-circle" aria-hidden />
-          <p>{lost ? "The table is unreachable — is the server still running?" : "Opening the saga…"}</p>
+          {!seatError && <span className="forge-circle" aria-hidden />}
+          <p>{seatError || (lost ? "The table is unreachable — is the server still running?" : "Opening the saga…")}</p>
+          {reconnecting && <button className="ghost-button" onClick={refresh}>Try now</button>}
+          {(lost || seatError) && <button className="ghost-button" onClick={onExit}>Back to title screen</button>}
         </div>
       </div>
     );
@@ -268,20 +242,44 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // Not the live TV: don't mount HostLobby/Weaving/HostStage at all, so none
   // of their audio/sfx/presenting side effects can run from this screen.
   if (sessionState === "conflict" || sessionState === "deposed") {
-    return <HostTakeoverPrompt mode={sessionState} onTakeover={takeover} />;
+    return <HostTakeoverPrompt mode={sessionState} onTakeover={() => void request("claimHost")} busy={retrying} error={requestError} onExit={onExit} />;
   }
+
+  const connection = reconnecting ? (
+    <div role="status" className="tv-reconnect net-banner reconnecting">
+      {lost ? "Still trying to reach the table…" : "Reconnecting to the table…"}
+      <button onClick={refresh}>Try now</button>
+      {lost && <button onClick={onExit}>Leave screen</button>}
+    </div>
+  ) : null;
 
   if (campaign.status === "lobby") {
     return (
       <>
-        <HostLobby campaign={campaign} theme={activeMusicTheme} />
+        <HostLobby campaign={campaign} theme={activeMusicTheme} hostToken={tvToken} reconnecting={reconnecting} />
         <MusicWidget />
+        {connection}
       </>
     );
   }
 
   const finaleCutoff = finaleHoldUntil ?? finaleDeadlineRef.current;
   const inFinale = inFinaleWindow.current && storyStarted && Date.now() < finaleCutoff;
+  if (!storyStarted && !campaign.dmStatus) {
+    return <div className="screen loading-screen">
+      <StillCountry />
+      <div className="loading-center is-plate">
+        <h1 className="panel-title">The opening was interrupted</h1>
+        <p>Your party and character sheets are saved. Retry here or change the storyteller from the leader’s phone.</p>
+        <button className="primary-button" disabled={retrying || reconnecting} onClick={() => void request("start")}>
+          {retrying ? "Resuming…" : "Retry opening"}
+        </button>
+        {requestError && <p className="form-error" role="alert">{requestError}</p>}
+        <button className="ghost-button" onClick={onExit}>Back to title screen</button>
+      </div>
+      {connection}
+    </div>;
+  }
   if (!storyStarted || inFinale) {
     return (
       <>
@@ -294,6 +292,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
           onBuilt={() => setWorldBuilt(true)}
         />
         <MusicWidget />
+        {connection}
       </>
     );
   }
@@ -305,6 +304,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
         <StoryPause kind={visiblePause.kind} detail={visiblePause.detail} playerName={visiblePause.playerName} theme={activeMusicTheme} />
       ) : null}
       <MusicWidget />
+      {connection}
     </>
   );
 }

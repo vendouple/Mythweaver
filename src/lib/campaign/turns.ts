@@ -15,13 +15,22 @@ import { Campaign, Location, Player } from "./types";
 export const TURN_TIMEOUT_MS = Math.max(15000, Number(process.env.TURN_TIMEOUT_MS) || 90000);
 export const ENEMY_SLOT = "enemies";
 
+export function hasStory(campaign: Pick<Campaign, "status" | "storyStarted" | "displayEvents">) {
+  return campaign.status === "completed" || !!campaign.storyStarted ||
+    campaign.displayEvents.some(event => event.type === "narration" || event.type === "dialogue");
+}
+
 export function turnMode(loc: Location | undefined): "exploration" | "combat" {
   return loc?.turnState?.mode === "combat" ? "combat" : "exploration";
 }
 
-/** A player can take part if they're not incapacitated and not away. */
+/** A seat and a place in the story are distinct during an arrival or return. */
+export function awaitingEntry(player: Player): boolean {
+  return !!(player.arrivalPending || player.wovenOut || player.status === "Generating profile...");
+}
+
 export function isEligible(player: Player): boolean {
-  return player.canAct !== false && !player.away;
+  return player.canAct !== false && !player.away && !awaitingEntry(player);
 }
 
 /** Eligible players physically present in a given location. */
@@ -43,7 +52,7 @@ export function canPlayerActNow(campaign: Campaign, playerId: string): boolean {
   if (!player || !isEligible(player)) return false;
   const loc = campaign.locations?.find((l) => l.id === player.locationId);
   if (!loc) return true;
-  if (turnMode(loc) === "combat") return loc.turnState?.activeId === playerId;
+  if (turnMode(loc) === "combat") return !loc.turnState?.telling && !loc.turnState?.advancePending && loc.turnState?.activeId === playerId;
   return true;
 }
 
@@ -57,7 +66,7 @@ export function startCombat(campaign: Campaign, loc: Location, order?: string[])
   const valid = (order && order.length ? order : present).filter((id) =>
     campaign.players.some((p) => p.id === id && p.locationId === loc.id)
   );
-  const ids = valid.length ? valid : present;
+  const ids = valid.length ? [...new Set(valid)] : present;
   loc.turnState = { mode: "combat", order: ids, activeId: ids[0], round: 1, deadlineAt: turnDeadline() };
   loc.pendingActions = {};
 }
@@ -145,13 +154,22 @@ export function playingAt(campaign: Pick<Campaign, "presenting">, locationId?: s
 
 /** Groups the storyteller could answer now, longest waiting first. `forced` holds rounds told to go with whoever is in. */
 export function readyLocations(campaign: Campaign, forced: ReadonlySet<string> = new Set()): Location[] {
-  const places = (campaign.locations || []).filter((loc) => eligiblePlayerIdsInLocation(campaign, loc.id).length > 0 || (loc.turnState?.classic && loc.turnState.telling));
+  const places = (campaign.locations || []).filter((loc) => eligiblePlayerIdsInLocation(campaign, loc.id).length > 0 ||
+    (loc.turnState?.classic && loc.turnState.telling && campaign.players.some(p => p.locationId === loc.id && !p.away && !awaitingEntry(p))));
   return places.filter((loc) => {
     const pending = loc.pendingActions || {};
     if (turnMode(loc) === "combat") {
       const ts = loc.turnState!;
       // In a fight the app runs, foes and an owed round move on without anyone pressing anything.
-      return !!pending[ts.activeId || ""] || !!(ts.classic && (ts.telling || ts.foes?.includes(ts.activeId || "")));
+      if (ts.advancePending || (ts.classic && (ts.telling || ts.foes?.includes(ts.activeId || "")))) return true;
+      if (ts.activeId === ENEMY_SLOT) {
+        // Recover a restart between handing over initiative and requesting
+        // the enemy turn. A failed request still needs an explicit retry.
+        const failed = campaign.narrationFailure?.payload;
+        return !campaign.dmStatus && !(failed && (!failed.locationId || failed.locationId === loc.id));
+      }
+      const actor = campaign.players.find((p) => p.id === ts.activeId);
+      return !!pending[ts.activeId || ""] || !actor || actor.locationId !== loc.id || !isEligible(actor);
     }
     return allLockedIn(campaign, loc) || (forced.has(loc.id) && eligiblePlayerIdsInLocation(campaign, loc.id).some((id) => pending[id]));
   }).sort((a, b) => (a.lastBeatAt || "").localeCompare(b.lastBeatAt || ""));

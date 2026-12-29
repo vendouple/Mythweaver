@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createCampaign, listCampaigns, saveCampaign } from "@/lib/campaign/store";
+import { createCampaign, listCampaigns } from "@/lib/campaign/store";
 import { chooseCampaignTheme, serverLog, serverError } from "@/lib/aqua/chat";
 import { isValidVoiceId } from "@/lib/tts/voices";
 
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     const rollMode = ["light", "standard", "heavy", "all"].includes(String(body.rollMode || ""))
       ? String(body.rollMode)
       : "standard";
+    const ttsVoiceId = String(body.ttsVoiceId || "").trim();
     const created = await createCampaign(
       title,
       String(body.startingStory || body.premise || ""),
@@ -34,11 +35,9 @@ export async function POST(request: Request) {
       rulesMode,
       campaignType,
       difficulty,
-      rollMode
+      rollMode,
+      ttsVoiceId && isValidVoiceId(ttsVoiceId) ? ttsVoiceId : undefined
     );
-    const ttsVoiceId = String(body.ttsVoiceId || "").trim();
-    if (ttsVoiceId && isValidVoiceId(ttsVoiceId)) created.ttsVoiceId = ttsVoiceId;
-    await saveCampaign(created);
 
     // Let the AI pick the score before we hand back the campaign, so the lobby
     // music is already on the right shelf when the table lights up.

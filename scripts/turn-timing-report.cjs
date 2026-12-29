@@ -66,7 +66,7 @@ for (const file of logs) {
       current.phaseMs[data.phase] = (current.phaseMs[data.phase] || 0) + data.durationMs;
     }
     if (event[2] === 'Provider responded') {
-      current.steps.push({ step: data.step, durationMs: data.durationMs, tools: data.tools || [], toolCalls: data.toolCalls, inputChars: data.inputChars, usage: data.usage });
+      current.steps.push({ step: data.step, durationMs: data.durationMs, tools: data.tools || [], toolCalls: data.toolCalls, inputChars: data.inputChars, toolChars: data.toolChars, preparedCheck: data.preparedCheck, usage: data.usage });
     }
     if (event[2] === 'Provider retry') current.retries++;
     if (!['Turn completed', 'Turn failed'].includes(event[2])) continue;
@@ -75,6 +75,7 @@ for (const file of logs) {
     const diceOnlySteps = toolOnlySteps.filter(s => s.tools.every(t => ['roll_dice', 'resolve_attack'].includes(t)));
     const shape = current.kind === 'opening' ? 'opening' : current.kind === 'enemy' ? 'enemy'
       : current.invalidNarrations ? 'narration-repair'
+      : current.steps.some(s => s.preparedCheck) ? 'prepared-check'
       : current.toolExecutions.roll_dice || current.toolExecutions.resolve_attack ? 'dice-turn'
       : toolOnlySteps.length ? 'other-tool-turn' : 'narration-only';
     const record = {
@@ -103,6 +104,7 @@ function summarize(records) {
   const phases = new Set(records.flatMap(t => Object.keys(t.phaseMs || {})));
   return { durationMs: stats(records.map(t => t.durationMs)), providerMs: stats(records.map(t => t.providerMs)),
     unassignedMs: stats(records.map(t => t.unassignedMs)), stepCount: stats(records.map(t => t.steps.length)),
+    firstRequestContentChars: stats(records.map(t => t.steps[0]?.inputChars + t.steps[0]?.toolChars)),
     phaseMs: Object.fromEntries([...phases].map(phase => [phase, stats(records.map(t => t.phaseMs?.[phase]))])),
     invalidNarrations: records.reduce((n, t) => n + t.invalidNarrations, 0) };
 }

@@ -34,8 +34,11 @@ import { MUSIC_THEMES, MusicTheme } from "./musicTheme";
 import { normalizeCharacterVoices } from "@/lib/tts/casting";
 import { prepareSpeechEvent, validatedSpeechParts } from "./speechParts";
 import { normalizeSeatMoves } from "./seats";
+import { mergeTomeEntries, tomeEntry, type TomeEntry } from "./tome";
 import { normalizeAttacks } from "./kit";
-import { forgetTable, playbackOf } from "./live";
+import { forgetTable, playbackOf, reportPlayback, withdrawMove } from "./live";
+import { hasStory, isEligible, syncFocusedMirror, turnDeadline } from "./turns";
+import { createHash } from "node:crypto";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "./stageCatalog";
 import { decodeInlineImage, externalizeInlineImages, saveImageBuffer, writeFileAtomic } from "./assets";
 
@@ -58,6 +61,7 @@ export function touchHostSession(campaignId: string, token: string): { isLive: b
   const existing = hostSessions.get(campaignId);
   const rivalFresh = !!existing && existing.token !== token && Date.now() - existing.lastSeenAt < HOST_SESSION_STALE_MS;
   if (rivalFresh) return { isLive: false };
+  if (existing && existing.token !== token) reportPlayback(campaignId, { active: false });
   hostSessions.set(campaignId, { token, lastSeenAt: Date.now() });
   return { isLive: true };
 }
@@ -68,6 +72,7 @@ export function touchHostSession(campaignId: string, token: string): { isLive: b
  * "Already open on another screen — Take over?" prompt.
  */
 export function claimHostSession(campaignId: string, token: string) {
+  if (token && hostSessions.get(campaignId)?.token !== token) reportPlayback(campaignId, { active: false });
   if (token) hostSessions.set(campaignId, { token, lastSeenAt: Date.now() });
 }
 
@@ -94,10 +99,8 @@ export function isHostHeartbeatActive(campaignId: string): boolean {
   return !!session && Date.now() - session.lastSeenAt < HOST_SESSION_STALE_MS;
 }
 
-// Per-player presence, in-memory (globalThis) so a poll doesn't hit disk. A
-// player is "away" only once we've SEEN them and then lost them past the
-// window; no record at all is treated as present (grace for fresh joins / after
-// a server restart), so we never falsely skip someone who simply hasn't polled.
+// A newly opened table gives controllers a full window to check in. A missing
+// heartbeat after a restart is never evidence that an absent hero has returned.
 const PLAYER_AWAY_MS = Math.max(8000, Number(process.env.PLAYER_AWAY_MS) || 20000);
 // Distinct from PLAYER_AWAY_MS (which stays fast so a slow-loading phone never
 // blocks other players' turns): this only delays the DM's "weave them out of
@@ -110,49 +113,162 @@ export const DEPARTURE_WEAVE_GRACE_MS = Math.max(30_000, Number(process.env.DEPA
 // controller on reload (they hard-lock on dmStatus being set). Past this age,
 // getCampaign clears it so the table can recover without host intervention.
 const DM_STATUS_STALE_MS = Math.max(60_000, Number(process.env.DM_STATUS_STALE_MS) || 5 * 60_000);
-const activePlayers: Map<string, number> = ((globalThis as any).activePlayers ??= new Map<string, number>());
+// Shared by all route bundles in this server. A saved call from a previous
+// process will never answer, however recent its last status update looks.
+const runtime = globalThis as typeof globalThis & { __storySession?: string };
+const session = runtime.__storySession ??= createId("server");
+type PendingTurn = { payload?: NonNullable<Campaign["narrationFailure"]>["payload"] };
+type SavedTurn = PendingTurn & { session: string };
+type Heartbeat = { watchingSince: number; seen?: number; lapsed?: boolean };
+const heartbeats: Map<string, Map<string, Heartbeat>> = ((globalThis as any).__seatHeartbeats ??= new Map());
 
-export function recordPlayerHeartbeat(campaignId: string, playerId: string) {
+function heartbeat(campaignId: string, playerId: string): Heartbeat {
+  let seats = heartbeats.get(campaignId);
+  if (!seats) heartbeats.set(campaignId, seats = new Map());
+  let current = seats.get(playerId);
+  if (!current) seats.set(playerId, current = { watchingSince: Date.now() });
+  return current;
+}
+
+// Only a digest travels with the shared campaign. A superseded phone can
+// neither keep its replacement online nor send a delayed leave on its behalf.
+export function controllerHash(token: unknown): string | undefined {
+  return typeof token === "string" && token.length > 0 && token.length <= 128
+    ? createHash("sha256").update(token).digest("hex") : undefined;
+}
+
+export function ownsSeat(player: Player, token: unknown): boolean {
+  return !player.controllerHash || player.controllerHash === controllerHash(token);
+}
+
+export function recordPlayerHeartbeat(campaignId: string, playerId: string, now = Date.now()) {
   if (!campaignId || !playerId) return;
-  activePlayers.set(`${campaignId}:${playerId}`, Date.now());
+  const beat = heartbeat(campaignId, playerId);
+  // An entire room can lose connectivity or a slow turn can hold the lock
+  // through an outage. Do not let the first new poll erase that interval.
+  if (now - (beat.seen ?? beat.watchingSince) > PLAYER_AWAY_MS) beat.lapsed = true;
+  beat.seen = now;
+}
+
+export function seatNeedsSync(campaignId: string, playerId: string): boolean {
+  return !!heartbeats.get(campaignId)?.get(playerId)?.lapsed;
 }
 
 export function playerLastSeen(campaignId: string, playerId: string): number | undefined {
-  return activePlayers.get(`${campaignId}:${playerId}`);
+  return heartbeats.get(campaignId)?.get(playerId)?.seen;
 }
 
-export function isPlayerPresent(campaignId: string, playerId: string): boolean {
-  const seen = activePlayers.get(`${campaignId}:${playerId}`);
-  if (seen === undefined) return true; // never-seen = grace (present)
-  return Date.now() - seen <= PLAYER_AWAY_MS;
+export function seatIsAway(campaignId: string, player: Player, now = Date.now()): boolean {
+  if (player.left) return true;
+  const { seen, watchingSince } = heartbeat(campaignId, player.id);
+  if (seen === undefined && player.away) return true;
+  return now - (seen ?? watchingSince) > PLAYER_AWAY_MS;
 }
 
-/**
- * Reflect live presence into each player's `away` flag (used by the turn system
- * to skip disconnected players). Returns the ids that FLIPPED to away this pass
- * and those that flipped back, so callers can weave the transition into the story.
- */
-export function reconcilePresence(campaign: Campaign): { wentAway: string[]; returned: string[] } {
-  const wentAway: string[] = [];
-  const returned: string[] = [];
-  for (const player of campaign.players) {
-    const present = isPlayerPresent(campaign.id, player.id);
-    const wasAway = player.away === true;
-    if (!present && !wasAway) {
-      player.away = true;
-      player.awaySince = Date.now();
-      wentAway.push(player.id);
-    } else if (present && wasAway) {
-      player.away = false;
-      player.awaySince = undefined;
-      returned.push(player.id);
+/** A missing player must not hold a timer or leave a move to be played on return. */
+export function leaveSeat(campaign: Campaign, player: Player, deliberate = false) {
+  player.away = true;
+  player.awaySince ??= Date.now();
+  if (deliberate) {
+    player.left = true;
+    heartbeats.get(campaign.id)?.delete(player.id);
+  }
+  withdrawMove(campaign.id, player.id);
+  for (const loc of campaign.locations || []) {
+    if (loc.pendingActions) delete loc.pendingActions[player.id];
+    const turn = loc.turnState;
+    if (turn?.mode === "exploration" && !Object.keys(loc.pendingActions || {}).length) turn.deadlineAt = undefined;
+    if (turn?.mode === "combat" && !campaign.players.some(p => p.locationId === loc.id && isEligible(p))) {
+      turn.deadlineAt = undefined;
     }
   }
-  return { wentAway, returned };
+  syncFocusedMirror(campaign);
+}
+
+/** A paused fight gets a fresh timer when its first able hero comes back. */
+export function resumeCombatTimers(campaign: Campaign) {
+  for (const loc of campaign.locations || []) {
+    const turn = loc.turnState;
+    if (turn?.mode === "combat" && !turn.advancePending && !turn.deadlineAt && campaign.players.some(p => p.locationId === loc.id && isEligible(p))) {
+      turn.deadlineAt = turnDeadline();
+    }
+  }
+  syncFocusedMirror(campaign);
+}
+
+/** Reconcile every seat together under the campaign lock. Never change whether
+ * the story has written someone out here. Only a committed story can do that. */
+export function reconcilePresence(campaign: Campaign) {
+  const wentAway: Player[] = [], returned: Player[] = [];
+  let repaired = false;
+  const now = Date.now();
+  for (const player of campaign.players) {
+    const away = seatIsAway(campaign.id, player, now);
+    const beat = heartbeat(campaign.id, player.id);
+    if (beat.lapsed && !away && !player.away && campaign.status === "active") {
+      // No poll observed the gap. Withdraw only unplayed choices. The seat
+      // can return immediately without spending a departure or a story turn.
+      leaveSeat(campaign, player);
+      const turn = campaign.locations?.find(l => l.id === player.locationId)?.turnState;
+      if (turn?.mode === "combat" && turn.activeId === player.id) turn.deadlineAt = undefined;
+    }
+    beat.lapsed = false;
+    if (away && !player.away) {
+      leaveSeat(campaign, player);
+      wentAway.push(player);
+    } else if (away && player.awaySince == null) {
+      // Old saves can have an away flag without a clock.
+      player.awaySince = now;
+      repaired = true;
+    } else if (!away && player.away) {
+      player.away = false;
+      if (!player.wovenOut) player.awaySince = undefined;
+      returned.push(player);
+    }
+  }
+  if (returned.length) {
+    // A party can move to another place (even another fight) during an
+    // absence. Leave occupied split groups and paused encounters intact.
+    const focus = getFocusedLocation(campaign);
+    const occupied = new Set(campaign.players.filter(p => !returned.includes(p) && isEligible(p)).map(p => p.locationId));
+    for (const p of returned) {
+      const previous = getPlayerLocation(campaign, p.id);
+      if (!occupied.has(previous.id) && occupied.has(focus.id) && previous.turnState?.mode !== "combat") {
+        p.locationId = focus.id;
+        p.zoneId = undefined;
+      }
+    }
+    resumeCombatTimers(campaign);
+  }
+  const notify = (players: Player[], singular: string, plural: string) => {
+    if (!players.length) return;
+    const names = players.map(p => p.characterName || p.name);
+    const content = names.length === 1 ? names[0] + singular : names.join(", ") + plural;
+    safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content, about: players.map(p => p.id) });
+  };
+  notify(wentAway, " slips from the weave — disconnected.", " disconnected from the table.");
+  notify(returned, " returns to the table.", " reconnected to the table.");
+  return repaired || wentAway.length + returned.length > 0;
 }
 
 class Mutex {
   private queue: Promise<void> = Promise.resolve();
+
+  /** A controller can retry while a long model turn owns the lock. A timed
+   * out waiter only releases its slot, it can never claim a seat later. */
+  async acquireWithin(ms: number): Promise<(() => void) | undefined> {
+    let timer: ReturnType<typeof setTimeout>;
+    let expired = false;
+    const timeout = new Promise<undefined>(resolve => {
+      timer = setTimeout(() => { expired = true; resolve(undefined); }, ms);
+    });
+    const queued = this.acquire().then(release => {
+      clearTimeout(timer);
+      if (expired) { release(); return undefined; }
+      return release;
+    });
+    return Promise.race([queued, timeout]);
+  }
 
   async acquire(): Promise<() => void> {
     let release: () => void = () => {};
@@ -168,14 +284,19 @@ class Mutex {
 
 const locks: Map<string, Mutex> = ((globalThis as any).locks ??= new Map<string, Mutex>());
 
-const activeDrafts: Map<string, Campaign> = ((globalThis as any).activeDrafts ??= new Map<string, Campaign>());
+// A phone that comes back while tools are running must not see a provisional
+// ending, hit or relocation that may roll back. Share only progress until the
+// storyteller commits. The model and its tools still see their latest work.
+type TurnDraft = { checkpoint: Campaign; working: Campaign };
+const activeDrafts: Map<string, TurnDraft> = ((globalThis as any).__turnDrafts ??= new Map<string, TurnDraft>());
 
 export function startCampaignDraft(campaignId: string, campaign: Campaign) {
-  activeDrafts.set(campaignId, cloneCampaignWithPrivateState(campaign));
+  const checkpoint = cloneCampaignWithPrivateState(campaign);
+  activeDrafts.set(campaignId, { checkpoint, working: checkpoint });
 }
 
 export function getCampaignDraft(campaignId: string): Campaign | undefined {
-  return activeDrafts.get(campaignId);
+  return activeDrafts.get(campaignId)?.working;
 }
 
 export function finishCampaignDraft(campaignId: string) {
@@ -193,7 +314,8 @@ export function getCampaignLock(campaignId: string): Mutex {
 }
 
 function campaignDir(id: string) {
-  return path.join(dataRoot, safeSegment(id));
+  if (!id || id !== safeSegment(id)) throw new Error("Invalid campaign id");
+  return path.join(dataRoot, id);
 }
 
 function campaignFile(id: string) {
@@ -241,7 +363,14 @@ export async function ensureDataRoot() {
   await mkdir(dataRoot, { recursive: true });
 }
 
-export async function listCampaigns(): Promise<CampaignSummary[]> {
+// A group scanning the same code should read the archive once. Never cache a
+// result past the overlapping requests; seat limits are checked under the lock.
+let listing: Promise<CampaignSummary[]> | undefined;
+export function listCampaigns(): Promise<CampaignSummary[]> {
+  return listing ??= scanCampaigns().finally(() => { listing = undefined; });
+}
+
+async function scanCampaigns(): Promise<CampaignSummary[]> {
   await ensureDataRoot();
   const entries = await readdir(dataRoot, { withFileTypes: true });
   const campaigns = await Promise.all(
@@ -249,7 +378,7 @@ export async function listCampaigns(): Promise<CampaignSummary[]> {
       .filter((entry) => entry.isDirectory())
       .map(async (entry): Promise<CampaignSummary | null> => {
         try {
-          const campaign = await getCampaign(entry.name);
+          const campaign = await getCampaign(entry.name, "table");
           return {
             id: campaign.id,
             title: campaign.title,
@@ -286,7 +415,8 @@ export async function createCampaign(
   rulesMode?: "casual" | "full",
   campaignType?: CampaignType,
   difficulty?: Difficulty | string,
-  rollMode?: RollMode | string
+  rollMode?: RollMode | string,
+  ttsVoiceId?: string
 ) {
   await ensureDataRoot();
   const now = new Date().toISOString();
@@ -343,7 +473,7 @@ export async function createCampaign(
     showNpcInventories: false,
     showNpcAbilities: false,
     ttsEnabled: true,
-    ttsVoiceId: undefined,
+    ttsVoiceId,
     ttsVolume: 1,
     ttsCharacterVoices: {},
     ttsBatchId: undefined,
@@ -372,21 +502,43 @@ export async function createCampaign(
   return campaign;
 }
 
-export async function getCampaign(id: string): Promise<Campaign> {
-  const campaign = await loadCampaign(id);
-  // The TV reports playback without waiting for the campaign lock, so memory is fresher than the save.
-  const playback = playbackOf(id);
-  if (playback) campaign.presenting = playback;
-  return campaign;
+// Only disk commits block readers. An overlapping burst of controller polls
+// shares a read, never a mutable campaign object. If a write starts between
+// campaign.json and environment.json, retry so a seat and its location agree.
+const ioState = globalThis as typeof globalThis & {
+  __tableWrites?: Map<string, Promise<void>>;
+  __tableReads?: Map<string, Promise<Campaign>>;
+};
+const writes = ioState.__tableWrites ??= new Map<string, Promise<void>>();
+const reads = ioState.__tableReads ??= new Map<string, Promise<Campaign>>();
+
+export async function getCampaign(id: string, view: "table" | "turn" = "turn"): Promise<Campaign> {
+  for (;;) {
+    const before = writes.get(id);
+    if (before) await before;
+    if (writes.get(id) !== before) continue;
+    const draft = activeDrafts.get(id);
+    let current = view === "table" ? draft?.checkpoint : draft?.working;
+    if (!current) {
+      const read = reads.get(id) ?? loadCampaign(id).finally(() => { if (reads.get(id) === read) reads.delete(id); });
+      reads.set(id, read);
+      current = await read;
+      if (writes.get(id) !== before || activeDrafts.has(id)) continue;
+    }
+    const campaign = cloneCampaignWithPrivateState(current);
+    if (draft && view === "table") {
+      campaign.dmStatus = draft.working.dmStatus ?? campaign.dmStatus;
+      campaign.dmPhase = draft.working.dmPhase ?? campaign.dmPhase;
+    }
+    if (playbackOf(id)?.active && hostSessions.has(id) && !isHostHeartbeatActive(id)) reportPlayback(id, { active: false });
+    campaign.presenting = playbackOf(id);
+    return campaign;
+  }
 }
 
 async function loadCampaign(id: string): Promise<Campaign> {
-  const draft = activeDrafts.get(id);
-  if (draft) {
-    return cloneCampaignWithPrivateState(draft);
-  }
   const raw = await readFile(campaignFile(id), "utf8");
-  let parsed: Partial<Campaign> & { suggestedActions?: unknown[]; playerActions?: unknown; partyActions?: unknown[]; displayEvents?: unknown[] };
+  let parsed: Partial<Campaign> & { inFlight?: SavedTurn };
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
@@ -424,9 +576,17 @@ async function loadCampaign(id: string): Promise<Campaign> {
   setPrivateCastPlan(campaign, normalizeCastPlan(castPlan));
   if (campaign.dmStatus) {
     const updatedAt = Date.parse(campaign.updatedAt || "");
-    if (!Number.isFinite(updatedAt) || Date.now() - updatedAt > DM_STATUS_STALE_MS) {
+    const interrupted = parsed.inFlight ? parsed.inFlight.session !== session : updatedAt < Date.now() - process.uptime() * 1000;
+    if (interrupted || !Number.isFinite(updatedAt) || Date.now() - updatedAt > DM_STATUS_STALE_MS) {
       campaign.dmStatus = undefined;
       campaign.dmPhase = undefined;
+      if (parsed.inFlight?.payload) {
+        campaign.narrationFailure = {
+          at: campaign.updatedAt, targetId: campaign.selectedChatTargetId || "default", code: "interrupted",
+          message: "The server stopped before the storyteller finished. You can retry this turn.",
+          payload: parsed.inFlight.payload
+        };
+      }
     }
   }
   try {
@@ -442,35 +602,78 @@ async function loadCampaign(id: string): Promise<Campaign> {
   return campaign;
 }
 
-export async function saveCampaign(campaign: Campaign) {
+export async function saveCampaign(campaign: Campaign, pendingTurn?: PendingTurn) {
   campaign.updatedAt = new Date().toISOString();
+  if (hasStory(campaign)) campaign.storyStarted = true;
 
+  // A partial provider response belongs only to this process. The disk
+  // checkpoint stays at the last complete turn until finishCampaignDraft.
   const draft = activeDrafts.get(campaign.id);
   if (draft) {
-    activeDrafts.set(campaign.id, cloneCampaignWithPrivateState(campaign));
-    try {
-      const raw = await readFile(campaignFile(campaign.id), "utf8");
-      const diskCampaign = JSON.parse(raw) as Campaign;
-      diskCampaign.dmStatus = campaign.dmStatus;
-      diskCampaign.dmPhase = campaign.dmPhase;
-      diskCampaign.updatedAt = campaign.updatedAt;
-      await writeCampaignStateFiles(diskCampaign, false, false);
-    } catch (err) {
-      await mkdir(campaignDir(campaign.id), { recursive: true });
-      await writeCampaignStateFiles(campaign, false, false);
-    }
+    draft.working = cloneCampaignWithPrivateState(campaign);
     return;
   }
-
-  await mkdir(campaignDir(campaign.id), { recursive: true });
-  await writeCampaignStateFiles(campaign, true, true);
+  reads.delete(campaign.id);
+  const previous = writes.get(campaign.id) ?? Promise.resolve();
+  const commit = previous.then(() => commitCampaign(campaign, pendingTurn));
+  // Retain a version token even after completion. Errors go to the writer,
+  // never poison future reads or block the next save.
+  writes.set(campaign.id, commit.catch(() => undefined));
+  await commit;
 }
 
-async function writeCampaignStateFiles(campaign: Campaign, writeEnvironment: boolean, writeCastPlan: boolean) {
-  const campaignState = JSON.parse(JSON.stringify(campaign)) as Campaign;
+async function commitCampaign(campaign: Campaign, pendingTurn?: PendingTurn) {
+  await mkdir(campaignDir(campaign.id), { recursive: true });
+  await writeCampaignStateFiles(campaign, pendingTurn);
+  // Keep history off the polling path. A journal failure must never fail a
+  // submitted move. The next save catches up from the live event window.
+  await archiveTome(campaign).catch((error) => console.warn("Could not update the Tome", error?.code));
+}
+
+const archivedThrough = new Map<string, string>();
+
+/** A director edit replaces the old text in place when the journal is read. */
+export async function archiveTomeEdit(campaign: Campaign, event: DisplayEvent) {
+  const entry = JSON.stringify(tomeEntry(event, campaign.locations));
+  await appendFile(path.join(campaignDir(campaign.id), "tome.jsonl"), `\n${entry}`, "utf8");
+}
+
+export async function readTome(id: string): Promise<TomeEntry[]> {
+  const raw = await readFile(path.join(campaignDir(id), "tome.jsonl"), "utf8").catch((error) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  const events: TomeEntry[] = [];
+  for (const line of raw.split("\n")) {
+    if (!line) continue;
+    try {
+      const event = JSON.parse(line) as TomeEntry;
+      if (event?.id) events.push(event);
+    } catch { /* Ignore an interrupted append, keep the rest of the book. */ }
+  }
+  return mergeTomeEntries([], events);
+}
+
+async function archiveTome({ id, displayEvents, locations }: Campaign) {
+  const last = displayEvents.at(-1)?.id;
+  if (!last || last === archivedThrough.get(id)) return;
+  const through = archivedThrough.get(id) ?? (await readTome(id)).at(-1)?.id;
+  const fresh = displayEvents.slice(displayEvents.findIndex((event) => event.id === through) + 1);
+  if (fresh.length) {
+    const lines = fresh.map((event) => JSON.stringify(tomeEntry(event, locations))).join("\n");
+    await appendFile(path.join(campaignDir(id), "tome.jsonl"), `\n${lines}`, "utf8");
+  }
+  archivedThrough.set(id, last);
+}
+
+async function writeCampaignStateFiles(campaign: Campaign, pendingTurn?: PendingTurn) {
+  const campaignState = JSON.parse(JSON.stringify(campaign)) as Campaign & { inFlight?: SavedTurn };
+  // The recovery prompt is disk-only until a restart interrupts the call.
+  if (pendingTurn) campaignState.inFlight = { ...pendingTurn, session };
   // Never persist base64 images, whichever code path set them.
   await externalizeInlineImages(campaign.id, campaignState);
   delete campaignState.castPlan;
+  delete campaignState.presenting;
   delete campaignState.locations;
   delete campaignState.focusedLocationId;
   delete campaignState.activeLocationId;
@@ -483,10 +686,7 @@ async function writeCampaignStateFiles(campaign: Campaign, writeEnvironment: boo
     delete npc.zoneId;
   }
   await writeFileAtomic(campaignFile(campaign.id), JSON.stringify(campaignState, null, 2));
-  if (writeCastPlan) {
-    await writeFileAtomic(castPlanFile(campaign.id), JSON.stringify(campaign.castPlan || [], null, 2));
-  }
-  if (!writeEnvironment) return;
+  await writeFileAtomic(castPlanFile(campaign.id), JSON.stringify(campaign.castPlan || [], null, 2));
   const environment = {
     version: 1,
     focusedLocationId: campaign.focusedLocationId,
@@ -543,6 +743,7 @@ export function safePushDisplayEvent(campaign: Campaign, event: Omit<DisplayEven
     createdAt: event.createdAt || new Date().toISOString()
   });
 
+  if (event.type === "narration" || event.type === "dialogue") campaign.storyStarted = true;
   campaign.displayEvents = campaign.displayEvents.slice(-80);
   return campaign.displayEvents[campaign.displayEvents.length - 1];
 }
@@ -586,12 +787,14 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
       : undefined,
     players,
     startingStory: String(raw.startingStory || raw.memory || ""),
+    moveReceipts: Array.isArray(raw.moveReceipts) ? raw.moveReceipts.filter(id => typeof id === "string").slice(-96) : undefined,
     attackReceipts: Array.isArray(raw.attackReceipts) ? raw.attackReceipts.filter(r => r &&
       typeof r.key === "string" && typeof r.signature === "string" && r.result && typeof r.result === "object" && !Array.isArray(r.result)).slice(-64) : undefined,
     storyCharacters: Array.isArray(raw.storyCharacters) ? raw.storyCharacters.map(normalizeStoryCharacter) : [],
     currentScene,
     overview: String(raw.overview || currentScene),
     displayEvents: normalizeDisplayEvents(raw.displayEvents, currentScene, now),
+    storyStarted: raw.storyStarted === true || undefined,
     suggestedActions,
     playerActions: normalizePlayerActions(raw.playerActions, players, suggestedActions, !isCampaignActive && status !== "completed"),
     partyActions: normalizeOptionalSuggestedActions(raw.partyActions),
@@ -616,9 +819,11 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     backdropScene: raw.backdropScene ? String(raw.backdropScene) : undefined,
     ambience: normalizeAmbience(raw.ambience),
     effects: normalizeEffects(raw.effects),
+    presenceRetryAt: typeof raw.presenceRetryAt === "number" ? raw.presenceRetryAt : undefined,
+    presenceRetry: raw.presenceRetry && typeof raw.presenceRetry.locationId === "string" && Array.isArray(raw.presenceRetry.ids)
+      ? { locationId: raw.presenceRetry.locationId, ids: raw.presenceRetry.ids.filter(id => typeof id === "string") } : undefined,
     dmStatus: raw.dmStatus ? String(raw.dmStatus) : undefined,
     dmPhase: raw.dmPhase && typeof raw.dmPhase === "string" ? raw.dmPhase : undefined,
-    presenting: normalizePresenting((raw as any).presenting),
     seatMoves: normalizeSeatMoves(raw.seatMoves, players),
     storySummary: typeof raw.storySummary === "string" ? raw.storySummary.slice(0, 20_000) : undefined,
     housekeeping: (() => {
@@ -1103,6 +1308,9 @@ function normalizePlayer(player: Partial<Player>, now: string): Player {
     conditions: Array.isArray(player.conditions) ? player.conditions.map(String) : undefined,
     canAct: typeof player.canAct === "boolean" ? player.canAct : undefined,
     lastSeenAt: Number.isFinite(Number(player.lastSeenAt)) ? Number(player.lastSeenAt) : undefined,
+    controllerHash: typeof player.controllerHash === "string" ? player.controllerHash : undefined,
+    left: player.left === true || undefined,
+    arrivalPending: player.arrivalPending === true || undefined,
     away: typeof player.away === "boolean" ? player.away : undefined,
     awaySince: Number.isFinite(Number(player.awaySince)) ? Number(player.awaySince) : undefined,
     wovenOut: typeof player.wovenOut === "boolean" ? player.wovenOut : undefined,
@@ -1177,8 +1385,9 @@ function normalizeTurnState(raw: any): TurnState | undefined {
   const mode = raw.mode === "combat" ? "combat" : "exploration";
   return {
     mode,
-    order: Array.isArray(raw.order) ? raw.order.map(String) : undefined,
+    order: Array.isArray(raw.order) ? [...new Set<string>(raw.order.map(String))] : undefined,
     activeId: typeof raw.activeId === "string" ? raw.activeId : undefined,
+    advancePending: (mode === "combat" && raw.advancePending === true) || undefined,
     round: Number.isFinite(Number(raw.round)) ? Math.max(0, Math.round(Number(raw.round))) : undefined,
     deadlineAt: typeof raw.deadlineAt === "string" ? raw.deadlineAt : undefined,
     ...(mode === "combat" && raw.classic === true ? {
@@ -1199,13 +1408,6 @@ const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.map(String
  * (see PRESENTING_STALE_MS) so a closed/crashed TV can never permanently lock
  * the controllers.
  */
-function normalizePresenting(raw: any): Campaign["presenting"] {
-  if (!raw || typeof raw !== "object") return undefined;
-  const updatedAt = Number(raw.updatedAt);
-  if (!Number.isFinite(updatedAt)) return undefined;
-  return { active: !!raw.active, updatedAt, locationIds: Array.isArray(raw.locationIds) ? raw.locationIds.map(String) : undefined };
-}
-
 export const DEFAULT_LOCATION_ID = "loc_default";
 
 function normalizeSceneObjects(raw: any): SceneObject[] {
@@ -1405,7 +1607,7 @@ function normalizePendingActions(raw: any): Record<string, PendingAction> | unde
 
 export async function readCampaignTextFile(campaignId: string, filePath: string) {
   const safePath = safeCampaignRelativePath(filePath);
-  if (safePath.toLowerCase() === "cast-plan.json") throw new Error("Private campaign file");
+  if (["cast-plan.json", "tome.jsonl"].includes(safePath.toLowerCase())) throw new Error("Private campaign file");
   const fullPath = path.join(campaignDir(campaignId), safePath);
   const root = campaignDir(campaignId);
   if (!fullPath.startsWith(root)) throw new Error("Unsafe campaign file path");
@@ -1414,7 +1616,7 @@ export async function readCampaignTextFile(campaignId: string, filePath: string)
 
 export async function writeCampaignTextFile(campaignId: string, filePath: string, content: string) {
   const safePath = safeCampaignRelativePath(filePath);
-  if (safePath.toLowerCase() === "cast-plan.json") throw new Error("Private campaign file");
+  if (["cast-plan.json", "tome.jsonl"].includes(safePath.toLowerCase())) throw new Error("Private campaign file");
   const fullPath = path.join(campaignDir(campaignId), safePath);
   const root = campaignDir(campaignId);
   if (!fullPath.startsWith(root)) throw new Error("Unsafe campaign file path");
@@ -1649,7 +1851,16 @@ export async function downloadAndSaveImage(
 }
 
 export async function deleteCampaign(id: string) {
-  forgetTable(id);
   const dir = campaignDir(id);
-  await rm(dir, { recursive: true, force: true });
+  const release = await getCampaignLock(id).acquire();
+  try {
+    await writes.get(id);
+    await rm(dir, { recursive: true, force: true });
+    reads.delete(id);
+    writes.delete(id);
+    archivedThrough.delete(id);
+    forgetTable(id);
+    heartbeats.delete(id);
+    hostSessions.delete(id);
+  } finally { release(); }
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCampaign, saveCampaign, downloadAndSaveImage, logCampaignEvent } from "@/lib/campaign/store";
+import { getCampaign, getCampaignLock, saveCampaign, downloadAndSaveImage, logCampaignEvent, persistFocusedLocation } from "@/lib/campaign/store";
 import { generateImage } from "@/lib/aqua/images";
 import { createId } from "@/lib/utils/ids";
 import { serverLog, serverError } from "@/lib/aqua/chat";
@@ -24,23 +24,33 @@ export async function POST(request: Request) {
       target: "backdrop",
       promptChars: prompt.length
     });
+    const requested = await getCampaign(campaignId, "table");
     const image = await generateImage(prompt, { aspect: "16:9" });
-    const campaign = await getCampaign(campaignId);
-    
     const localUrl = await downloadAndSaveImage(campaignId, image.url, "backgrounds");
-    
     const entry = { id: createId("image"), url: localUrl, prompt: image.prompt, createdAt: new Date().toISOString() };
-    campaign.images.push(entry);
-    campaign.currentImageUrl = entry.url;
-    await saveCampaign(campaign);
-    
-    serverLog("API image", `Successfully generated image for campaign: ${campaignId} | Local URL: ${localUrl}`);
-    void logCampaignEvent(campaignId, "INFO", "Image", "Host scene image applied", {
-      kind: "scene",
-      durationMs: Date.now() - startedAt,
-      imageId: entry.id
-    });
-    return NextResponse.json({ campaign, image: entry });
+    // Painting and downloading must not block a reservation. Merge into the
+    // latest roster only after the file is ready, and respect a newer scene.
+    const release = await getCampaignLock(campaignId).acquire();
+    try {
+      const campaign = await getCampaign(campaignId);
+      campaign.images.push(entry);
+      const applied = campaign.status !== "completed" && requested.status === campaign.status &&
+        requested.focusedLocationId === campaign.focusedLocationId && requested.currentScene === campaign.currentScene &&
+        requested.currentImageUrl === campaign.currentImageUrl && requested.sceneDescription === campaign.sceneDescription;
+      if (applied) {
+        campaign.currentImageUrl = entry.url;
+        campaign.backdropScene = campaign.currentScene;
+        if (campaign.backdropRequest?.status === "pending") campaign.backdropRequest.status = "superseded";
+        persistFocusedLocation(campaign);
+      }
+      await saveCampaign(campaign);
+      void logCampaignEvent(campaignId, "INFO", "Image", applied ? "Host scene image applied" : "Host scene image saved in gallery", {
+        kind: "scene", durationMs: Date.now() - startedAt, imageId: entry.id
+      });
+      return NextResponse.json({ campaign, image: entry, applied });
+    } finally {
+      release();
+    }
   } catch (error) {
     serverError("API image", `Failed to generate image for campaign: ${campaignId} | Prompt: "${prompt}"`, error);
     if (campaignId) {

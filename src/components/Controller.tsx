@@ -5,13 +5,15 @@ import DndSheet from "./DndSheet";
 import { nextUp } from "@/lib/campaign/battlefield";
 import { splitEntry } from "@/lib/campaign/kit";
 import type { FightMove } from "@/lib/campaign/types";
+import { hasStory } from "@/lib/campaign/turns";
 import { isSideNotification } from "@/lib/campaign/notifications";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DisplayEvent, SeatOutcome } from "@/lib/campaign/types";
 import { api, accentColor, clearSeat, createActionId, StoredSeat, useCampaignPoll, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
+import { hasMove, moveContext } from "@/lib/campaign/live";
 import { sceneAt } from "@/lib/campaign/scene";
-import { occupiedLocations, playingAt } from "@/lib/campaign/turns";
+import { awaitingEntry, occupiedLocations, playingAt } from "@/lib/campaign/turns";
 import { playSfx } from "@/lib/client/sfx";
 import { renderInline, renderMarkdown } from "@/lib/client/markup";
 import { CampaignThemeSettings } from "./CampaignThemeSettings";
@@ -45,6 +47,8 @@ const REFUSED: Record<string, string> = {
   "telling": "The story moved on while you were writing. See what happened, then send it.",
   "not-your-turn": "It isn't your turn yet. Your words are kept here.",
   "cannot-act": "Your hero can't act right now. Your words are kept here.",
+  "scene-changed": "The scene changed before your move arrived. Check the new turn and try again.",
+  rejoining: "Your seat is reconnecting. Your move is still here.",
   "not-active": "This tale has ended.",
 };
 const RESULT: Record<SeatOutcome, string> = { success: "It worked", partial: "It partly worked", failure: "It went wrong" };
@@ -87,7 +91,9 @@ function useTurnCountdown(deadlineAt: string | undefined): { frac: number; secon
  * cards and a free-form voice — under the thumb.
  */
 export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeave: () => void }) {
-  const { campaign: live, refresh, lost, reconnecting, hostActive } = useCampaignPoll(seat.campaignId, false, seat.playerId);
+  const { campaign: live, refresh, lost, reconnecting, hostActive, seatError } =
+    useCampaignPoll(seat.campaignId, false, seat.playerId, undefined, seat.seatToken);
+  const actor = { playerId: seat.playerId, seatToken: seat.seatToken };
   // A phone follows its own hero: when the party splits, this is their scene, not the one on the TV.
   const homeId = live?.players.find((player) => player.id === seat.playerId)?.locationId;
   const campaign = useMemo(() => live && sceneAt(live, homeId), [live, homeId]);
@@ -104,6 +110,25 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setComposer(text);
     try { if (text) localStorage.setItem(draftKey, text); else localStorage.removeItem(draftKey); } catch { /* As above. */ }
   };
+  // In case the reply was lost, reconcile the saved draft against a receipt,
+  // including after a refresh. Never erase words edited since the tap.
+  const receiptKey = draftKey + ".sent";
+  const pendingMove = useRef<{ id: string; key: string; words?: string }>();
+  useEffect(() => {
+    try { pendingMove.current = JSON.parse(sessionStorage.getItem(receiptKey) || "null") || undefined; }
+    catch { /* The in-memory copy still works. */ }
+  }, [receiptKey]);
+  useEffect(() => {
+    const pending = pendingMove.current;
+    if (!pending || !campaign || !hasMove(campaign, seat.playerId, pending.id)) return;
+    if (pending.words && pending.words === composer) {
+      setComposer("");
+      try { localStorage.removeItem(draftKey); } catch { /* no storage */ }
+    }
+    pendingMove.current = undefined;
+    setSendError(null);
+    try { sessionStorage.removeItem(receiptKey); } catch { /* no storage */ }
+  }, [campaign, composer, draftKey, receiptKey, seat.playerId]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -159,7 +184,13 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     // hostActive only decides whether there is a TV to wait for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latestStoryId]);
-  const locked = weaving || presenting || arriving;
+  // Once the TV acknowledges playback, its actual finish signal owns the lock.
+  useEffect(() => {
+    if (presenting || !hostActive) setArriving(false);
+  }, [presenting, hostActive, latestStoryId]);
+  const entering = !!me && (me.away || awaitingEntry(me));
+  const opening = campaign?.status === "active" && !hasStory(campaign);
+  const locked = weaving || presenting || arriving || entering || reconnecting || opening;
 
   // Structured lifecycle gate: a stunned/incapacitated/dead player cannot act
   // this turn. Undefined = able (back-compat). Drives a hard controller lock.
@@ -174,7 +205,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const turnMode = myTurnState?.mode || "exploration";
   const isCombat = turnMode === "combat";
   const activeId = myTurnState?.activeId;
-  const myCombatTurn = isCombat && activeId === seat.playerId;
+  const myCombatTurn = isCombat && !myTurnState?.advancePending && !myTurnState?.telling && activeId === seat.playerId;
   const activePlayer = campaign?.players.find((p) => p.id === activeId);
   const activeName = activeId === "enemies"
     ? "the enemies"
@@ -263,22 +294,31 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setSendError(null);
     playSfx("send");
     try {
+      const context = moveContext(campaign, me.id);
+      const key = JSON.stringify([context, prompt, display, partyActionId, typed, fight]);
+      const actionId = pendingMove.current?.key === key ? pendingMove.current.id : createActionId();
+      pendingMove.current = { id: actionId, key, words: typed ? composer : undefined };
+      try { sessionStorage.setItem(receiptKey, JSON.stringify(pendingMove.current)); } catch { /* no storage */ }
       const { blocked } = await api.chat({
         campaignId: campaign.id,
-        playerId: me.id,
+        ...actor,
         action: prompt,
         displayAction: display,
-        actionId: createActionId(),
+        actionId, context,
         partyActionId,
         fight,
         say: typed === "say"
       });
       // Only words the table took leave the box. A tapped card never touches a draft.
       if (blocked) setSendError(REFUSED[blocked] || "The table could not take that yet. Your words are kept here.");
-      else if (typed) write("");
+      else if (typed) {
+        setComposer(current => current === composer ? "" : current);
+        try { if (localStorage.getItem(draftKey) === composer) localStorage.removeItem(draftKey); } catch { /* no storage */ }
+      }
       await refresh();
     } catch (err) {
-      setSendError(err instanceof Error ? err.message : "The Weaver did not hear you. Try again.");
+      if (pendingMove.current) setSendError("Waiting for confirmation. Your words are saved. You can retry the same move safely.");
+      await refresh();
     } finally {
       setSending(false);
     }
@@ -295,7 +335,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     if (!campaign || sending) return;
     setSending(true);
     try {
-      await api.party({ campaignId: campaign.id, action: "resolveRound", playerId: seat.playerId });
+      await api.party({ campaignId: campaign.id, action: "resolveRound", ...actor });
       await refresh();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "Could not resolve the round.");
@@ -309,7 +349,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setStarting(true);
     playSfx("confirm");
     try {
-      await api.party({ campaignId: campaign.id, action: "start", playerId: seat.playerId });
+      await api.party({ campaignId: campaign.id, action: "start", ...actor });
       await refresh();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "The tale would not begin.");
@@ -320,10 +360,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
   const leave = () => {
     // Best-effort server notice so initiative/lock-ins don't wait on us.
-    if (campaign && me) {
-      api.party({ campaignId: campaign.id, action: "leave", playerId: me.id }).catch(() => {});
+    if (campaign && me && campaign.status !== "completed" && !seatError) {
+      api.party({ campaignId: campaign.id, action: "leave", ...actor }).catch(() => {});
     }
-    clearSeat();
+    clearSeat(seat);
     onLeave();
   };
 
@@ -359,7 +399,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setNudgeBusy(true);
     setDirectorMsg(null);
     try {
-      await api.party({ campaignId: campaign.id, action: "nudge", playerId: seat.playerId });
+      await api.party({ campaignId: campaign.id, action: "nudge", ...actor });
       setDirectorMsg("Backdrop nudge sent.");
     } catch (err) {
       setDirectorMsg(err instanceof Error ? err.message : "Could not nudge the backdrop.");
@@ -372,7 +412,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     if (!campaign) return;
     setDirectorMsg(null);
     try {
-      await api.party({ campaignId: campaign.id, action: "setBackground", playerId: seat.playerId, url });
+      await api.party({ campaignId: campaign.id, action: "setBackground", ...actor, url });
       await refresh();
     } catch (err) {
       setDirectorMsg(err instanceof Error ? err.message : "Could not change the backdrop.");
@@ -384,7 +424,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setSwayBusy(true);
     setDirectorMsg(null);
     try {
-      await api.party({ campaignId: campaign.id, action: "sway", guidance: sway.trim(), playerId: seat.playerId });
+      await api.party({ campaignId: campaign.id, action: "sway", guidance: sway.trim(), ...actor });
       setSway("");
       setDirectorMsg("Whisper sent.");
     } catch (err) {
@@ -403,7 +443,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         campaign.id,
         seat.playerId,
         selectedTargetId,
-        narrationFailure ? `host switch after ${narrationFailure.code || narrationFailure.status || "a failure"} on ${narrationFailure.targetId}` : "host switch"
+        narrationFailure ? `host switch after ${narrationFailure.code || narrationFailure.status || "a failure"} on ${narrationFailure.targetId}` : "host switch",
+        seat.seatToken
       );
       await refresh();
       setDirectorMsg(
@@ -425,7 +466,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setRetryTurnBusy(true);
     setDirectorMsg(null);
     try {
-      const res = await api.retryFailedTurn(campaign.id, seat.playerId);
+      const res = await api.retryFailedTurn(campaign.id, seat.playerId, seat.seatToken, narrationFailure?.at);
       setNarrationFailure(null);
       await refresh();
       setDirectorMsg(`The Weaver is retrying the turn on ${res.target}…`);
@@ -442,7 +483,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setTransferBusy(true);
     setDirectorMsg(null);
     try {
-      await api.transferHost(campaign.id, seat.playerId, transferTargetId);
+      await api.transferHost(campaign.id, seat.playerId, transferTargetId, seat.seatToken);
       setTransferTargetId("");
       await refresh();
       setDirectorMsg("Host role transferred.");
@@ -462,7 +503,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
     setHousekeepingBusy(true);
     setDirectorMsg(null);
     try {
-      const res = await api.retryHousekeeping(campaign.id, seat.playerId);
+      const res = await api.retryHousekeeping(campaign.id, seat.playerId, seat.seatToken);
       setHousekeeping(res.status);
       setDirectorMsg(
         !res.status.configured
@@ -488,22 +529,33 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
         <StillCountry />
         <div className="portal-veil" />
         <div className="loading-center">
-          <span className="forge-circle" aria-hidden />
-          <p>{reconnecting ? "Reconnecting…" : lost ? "The table is unreachable." : !campaign ? "Finding your seat…" : "Your seat is gone — the saga may have been deleted."}</p>
-          {(lost || campaign) && <button className="ghost-button" onClick={leave}>Leave the table</button>}
+          {!seatError && <span className="forge-circle" aria-hidden />}
+          <p role="status">{seatError || (lost ? "Still trying to reach the table…" : reconnecting ? "Reconnecting…" : !campaign ? "Finding your seat…" : "This seat is no longer available.")}</p>
+          {reconnecting && <button className="ghost-button" onClick={refresh}>Try now</button>}
+          {(seatError || lost || campaign) && <button className="ghost-button" onClick={leave}>{seatError ? "Find another seat" : "Leave the table"}</button>}
         </div>
       </div>
     );
   }
 
+  const network = reconnecting ? (
+    <div className="net-banner reconnecting" role="status">
+      {lost ? "Still trying to reach the table…" : "Reconnecting…"}
+      <button onClick={refresh}>Try now</button>
+    </div>
+  ) : !hostActive && campaign.status !== "completed" ? (
+    <div className="net-banner host-down" role="status">Waiting for the screen to reconnect…</div>
+  ) : null;
+
   // Lobby waiting room --------------------------------------------------
   if (campaign.status === "lobby") {
-    const forging = (me.status || "").toLowerCase().includes("generating");
+    const forging = me.status === "Generating profile...";
+    const preparing = campaign.players.some(p => !p.away && p.status === "Generating profile...");
     return (
       <div className="controller screen lobby-wait">
         <StillCountry theme={themeVisual(worldTheme).key} seed={campaign.joinCode} />
         <div className="portal-veil" />
-        {!hostActive ? <div className="net-banner host-down">Waiting for the screen to reconnect…</div> : null}
+        {network}
         <div className="wait-center">
           <Token name={me.characterName || me.name} src={me.portraitUrl} color={color}>{forging ? <span className="forge-circle small" /> : undefined}</Token>
           <h1 className="wait-name">{me.characterName || me.name}</h1>
@@ -516,14 +568,14 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             {campaign.players.filter((player) => player.id !== me.id).map((player) => (
               <span key={player.id} className="wait-party-chip">
                 <Token name={player.characterName || player.name} src={player.portraitUrl} color={accentColor(player.color)} />
-                {player.characterName || player.name}
+                {player.characterName || player.name}{player.away ? " · Away" : ""}
               </span>
             ))}
           </div>
 
           {isLeader ? (
-            <button className="summon-button" disabled={starting || forging} onClick={begin}>
-              {starting ? "The seal breaks…" : "Begin the adventure"}
+            <button className="summon-button" disabled={starting || preparing || reconnecting || entering} onClick={begin}>
+              {starting ? "The seal breaks…" : preparing ? "Preparing the party…" : "Begin the adventure"}
             </button>
           ) : (
             <p className="wait-hint">The party leader&apos;s phone holds the seal to begin.</p>
@@ -544,11 +596,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
 
   return (
     <div className="controller screen active" style={{ ["--seat-color" as any]: color }}>
-      {reconnecting ? (
-        <div className="net-banner reconnecting">Reconnecting…</div>
-      ) : !hostActive ? (
-        <div className="net-banner host-down">Waiting for the screen to reconnect…</div>
-      ) : null}
+      {network}
       <header className="talisman">
         {campaign.currentImageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -578,6 +626,14 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
       <main className="controller-body">
         {tab === "act" ? (
           <section className="act-panel">
+            {campaign.status === "completed" ? (
+              <div className="phone-ending">
+                <h2 className="panel-title">{campaign.ending?.title || "The tale has ended"}</h2>
+                <p>{campaign.ending?.summary || campaign.overview}</p>
+                {campaign.ending?.epitaph && <p>{campaign.ending.epitaph}</p>}
+                <button className="ghost-button" onClick={leave}>Leave the table</button>
+              </div>
+            ) : <>
             {split && myLocName ? (
               <div className="turn-banner">
                 <Icon name="pin" /><span>You&apos;re at {myLocName}{screenElsewhere ? ". The screen is with another group, but you can go ahead." : ""}</span>
@@ -627,12 +683,19 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             ) : locked ? (
               <div className="weaving-lock">
                 <span className="sigil-ring small" aria-hidden />
-                <span>{weaving ? campaign.dmStatus || "The Weaver takes up your scene…" : "Your story is playing on the screen."} Write your next move below while you watch.</span>
+                <span>{reconnecting ? "Your draft stays on this phone while we reconnect."
+                  : me.status === "Generating profile..." ? "Preparing your character sheet…"
+                  : opening ? campaign.dmStatus ? "The Weaver is preparing the opening scene…" : "The opening was interrupted. Retry on the TV or from the leader’s Host tab."
+                  : entering ? "Your seat is saved. Waiting for your place in the scene…"
+                  : weaving ? campaign.dmStatus || "The Weaver takes up your scene…"
+                  : "Your story is playing on the screen. You can write your next move below."}</span>
               </div>
             ) : turnBlocked ? (
               <div className="weaving-lock">
                 <span className="sigil-ring small" aria-hidden />
-                <span>It&apos;s {activeName || "another hero"}&apos;s turn. Get your own move ready below.</span>
+                <span>{myTurnState?.advancePending ? "The last move is saved. Resuming the fight…"
+                  : myTurnState?.telling ? "The Weaver is finishing the round…"
+                  : `It’s ${activeName || "another hero"}’s turn. Get your own move ready below.`}</span>
               </div>
             ) : (
               <>
@@ -702,6 +765,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </button>
             </div>
             {sendError ? <div role="alert" className="form-error">{sendError}</div> : null}
+            </>}
           </section>
         ) : null}
 
@@ -781,7 +845,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             ) : null}
 
             <CharacterVoiceSettings campaign={campaign} characterId={me.id} onChange={async (voiceId, delivery) => {
-              await api.party({ campaignId: campaign.id, action: "setCharacterVoice", playerId: seat.playerId, characterId: me.id, voiceId, delivery });
+              await api.party({ campaignId: campaign.id, action: "setCharacterVoice", ...actor, characterId: me.id, voiceId, delivery });
               await refresh();
             }} />
             <h3 className="director-label">Table colors</h3>
@@ -899,10 +963,10 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
             ) : null}
 
             <CampaignThemeSettings campaign={campaign} onChange={async theme => {
-              await api.party({ campaignId: campaign.id, action: "setMusicTheme", playerId: seat.playerId, theme });
+              await api.party({ campaignId: campaign.id, action: "setMusicTheme", ...actor, theme });
               await refresh();
             }} />
-            <NarrationSettings campaign={campaign} onChange={async settings => { await api.party({ campaignId: campaign.id, action: "updateSettings", playerId: seat.playerId, ...settings }); await refresh(); }} />
+            <NarrationSettings campaign={campaign} onChange={async settings => { await api.party({ campaignId: campaign.id, action: "updateSettings", ...actor, ...settings }); await refresh(); }} />
 
             {narrationFailure ? (
               <>

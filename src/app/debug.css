@@ -1,0 +1,106 @@
+/* The workbench owns a viewport. A reel, tray or notice can cover the
+   preview without ever covering the controls, including on a phone. */
+html:has(.debug-workbench) { font-size: clamp(14px, min(.94vw, 1.68vh), 22px); }
+.debug-workbench {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  height: 100vh;
+  height: 100dvh;
+  background: var(--abyss);
+  overflow: hidden;
+}
+.debug-workbench.expanded { grid-template-columns: minmax(0, 1fr) clamp(350px, 28rem, 32vw); }
+.debug-toolbar {
+  display: flex; align-items: center; gap: .75rem; grid-column: 1 / -1; z-index: 8;
+  padding: .65rem 1.25rem; background: var(--ink); border-bottom: 1px solid var(--edge);
+}
+.debug-toolbar h1 { margin: 0; font: 700 1.42rem var(--font-display), serif; color: var(--gold-bright); }
+.debug-tag { font-size: .92rem; color: var(--mist); padding-left: 1rem; border-left: 1px solid var(--hairline); }
+.debug-actions { margin-left: auto; display: flex; align-items: center; gap: .5rem; }
+.debug-toolbar .tool-chip { white-space: nowrap; gap: .35em; }
+.debug-toolbar .tool-chip span { margin-left: -.35em; white-space: pre; }
+body:has(.stage) .debug-toolbar .music-widget { position: relative; inset: auto; }
+.debug-toolbar .music-panel { position: absolute; right: 0; top: calc(100% + .6rem); max-height: calc(100dvh - 5rem); }
+.debug-viewport { position: relative; min-height: 0; min-width: 0; overflow: hidden; contain: layout paint; isolation: isolate; }
+.debug-screen {
+  --scale: var(--preview-scale, 1);
+  position: absolute; top: 0; left: 0;
+  transform-origin: top left; transform: scale(var(--scale));
+  width: calc(100% / var(--scale)); height: calc(100% / var(--scale));
+}
+.debug-screen .screen { height: 100%; min-height: 0; }
+.debug-screen[data-debug-reduced] * { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+.debug-shelf { min-height: 0; min-width: 0; background: var(--ink); border-left: 1px solid var(--edge); }
+.debug-shelf .tome { position: relative; inset: auto; width: 100%; height: 100%; border: none; border-radius: 0; box-shadow: none; animation: none; }
+.debug-controls, .debug-menu { height: 100%; }
+.debug-menu { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.debug-tabs { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 2px; padding: .75rem 1rem; border-bottom: 1px solid var(--hairline); }
+.debug-tabs button { min-height: 2.8rem; padding: 0 .2rem; font-weight: 700; color: var(--mist); border: 1px solid transparent; border-radius: var(--r-sm); }
+.debug-tabs button[aria-selected="true"] { background-color: var(--plate-2); color: var(--gold-bright); border-color: var(--edge); }
+.debug-body { overflow-y: auto; overscroll-behavior: contain; padding: .5rem 1.25rem 2rem; scrollbar-gutter: stable; }
+.debug-body .director-label { margin: 1.25rem 0 .65rem; color: var(--gold-bright); font-size: 1rem; letter-spacing: .04em; }
+.debug-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.debug-grid.two, .debug-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+.debug-menu .chip-toggle { min-width: 0; min-height: 3rem; padding: .5rem .64rem; font-size: .94rem; line-height: 1.3; overflow-wrap: anywhere; }
+.debug-menu .chip-toggle:not(.debug-cue)::first-letter { text-transform: uppercase; }
+.debug-menu .chip-toggle[aria-pressed="true"] { border-color: var(--gold-bright); background: rgba(var(--gold-rgb), .17); color: var(--gold-bright); }
+.debug-note { margin: .4rem 0 .65rem; font-size: .93rem; line-height: 1.5; color: var(--mist); }
+.debug-select { display: grid; gap: .4rem; margin: .55rem 0; font-size: .98rem; font-weight: 600; }
+.debug-select .field { width: 100%; min-width: 0; min-height: 3rem; margin: 0; padding: .6rem .75rem; font-size: 1rem; }
+.debug-menu .ghost-button { width: 100%; margin: .55rem 0; }
+.debug-range { display: grid; grid-template-columns: auto minmax(3rem,1fr) 3rem; align-items: center; min-height: 3rem; gap: .75rem; margin-top: .55rem; }
+.debug-range input { width: 100%; margin: 0; accent-color: var(--gold); }
+.debug-range output { color: var(--gold-bright); font-variant-numeric: tabular-nums; text-align: right; }
+.debug-checks { display: flex; gap: .25rem 1.15rem; flex-wrap: wrap; }
+.debug-check { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.7rem; cursor: pointer; font-size: .97rem; }
+.debug-check input { accent-color: var(--gold-bright); width: 1.25rem; height: 1.25rem; margin: 0; }
+.debug-cue small { font-size: .82rem; font-weight: 400; color: var(--mist); }
+.debug-cue small[data-source="recorded"] { color: var(--good); }
+.debug-cue small[data-source="missing"] { color: var(--bad); }
+.debug-saga { margin-top: .4rem; width: 100%; }
+.debug-timing { position: absolute; inset: 0; display: grid; justify-items: center; align-content: center; gap: 1rem; color: var(--mist); font-size: 1.4rem; }
+.debug-timing strong { color: var(--gold-bright); font: 700 5rem var(--font-display), serif; }
+.debug-timing progress { accent-color: var(--gold-bright); width: 50%; height: 1.4rem; }
+.debug-sheet { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: .35rem; overflow-y: auto; }
+.debug-sheet figure { margin: 0; min-height: 0; position: relative; background: var(--ink); }
+.debug-sheet img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.debug-sheet figcaption { position: absolute; bottom: .4rem; left: .4rem; padding: .2rem .45rem; background: var(--plate); }
+@media (hover: hover) {
+  .debug-tabs button:hover, .tome-filters button:hover, .debug-menu .chip-toggle:hover { background-color: rgba(var(--gold-rgb), .1); color: var(--gold-bright); }
+}
+@media (max-width: 850px) {
+  .debug-toolbar { padding: .5rem .65rem; gap: .45rem; }
+  .debug-tag, .debug-toolbar .tool-chip span { display: none; }
+  .debug-actions { gap: .35rem; }
+  .debug-toolbar .tool-chip { padding-inline: .55rem; }
+  .debug-select .field { font-size: 16px; }
+}
+@media (max-width: 1050px) and (orientation: portrait), (max-width: 560px) {
+  .debug-workbench.expanded { grid-template: auto min(34dvh, 62vw) minmax(0, 1fr) / minmax(0, 1fr); }
+  .debug-shelf { border-left: 0; border-top: 1px solid var(--edge); }
+  .debug-shelf:has(.tome) { overflow-y: auto; }
+  .debug-shelf .tome { min-height: 21rem; }
+  .debug-tabs { padding: .45rem .7rem; }
+  .debug-tabs button { min-height: 2.65rem; }
+  .debug-body { padding: .3rem .95rem 1.5rem; }
+  .debug-menu .chip-toggle { min-height: 3.15rem; }
+  .debug-actions .tool-chip > svg { display: none; }
+  .debug-toolbar h1 { font-size: 1.1rem; }
+  .debug-actions .tool-chip { padding-inline: .42rem; }
+}
+@media (max-width: 435px) {
+  .debug-toolbar h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .debug-actions { flex: 1; justify-content: space-between; }
+}
+@media (max-width: 360px) {
+  .debug-toolbar { padding-inline: .25rem; gap: .15rem; }
+  .debug-actions { gap: .15rem; }
+  .debug-actions .tool-chip { padding-inline: .35rem; font-size: .87rem; }
+  .debug-toolbar .icon-button { width: 2.25rem; }
+}
+@media (max-height: 520px) and (min-width: 561px) {
+  .debug-workbench.expanded { grid-template-columns: minmax(0,1fr) min(44vw,350px); }
+  .debug-tabs { padding: .25rem .45rem; }
+  .debug-tabs button { min-height: 2.25rem; }
+  .debug-body { padding: .25rem .7rem 1rem; }
+}

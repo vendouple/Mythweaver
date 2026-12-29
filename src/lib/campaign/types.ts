@@ -74,11 +74,15 @@ export type Player = {
   canAct?: boolean;
   /** Presence (Phase 5): last time this player's controller polled, ms epoch. */
   lastSeenAt?: number;
-  /** True once the player explicitly left (or timed out and was woven out). */
+  /** Digest of the current controller's random claim. Older seats have none. */
+  controllerHash?: string;
+  /** A deliberate exit can only be undone by joining again, never by a late poll. */
+  left?: boolean;
+  /** Mid-game newcomers join initiative only once the story has introduced them. */
+  arrivalPending?: boolean;
+  /** True once the player explicitly left or their heartbeat timed out. */
   away?: boolean;
-  /** Epoch ms when `away` last flipped true. Cleared on return. Powers the
-   *  departure-weave grace window and the "how long were they gone" signal
-   *  for the reintegration prompt. */
+  /** Start of this absence. Keep it until any owed return has been narrated. */
   awaySince?: number;
   /**
    * True once a departure DM turn has written this hero out of the scene
@@ -236,6 +240,8 @@ export type TurnState = {
   order?: string[];
   /** Combat only: whose turn it is now (a player id), or "enemies" for the NPC phase. */
   activeId?: string;
+  /** The actor's result is saved. Pass initiative exactly once when play resumes. */
+  advancePending?: boolean;
   /** Combat only: 1-based round counter. */
   round?: number;
   /** ISO deadline for the current turn/round; past it, idle/absent actors are skipped. */
@@ -594,6 +600,8 @@ export type CampaignEnding = {
 };
 
 export type Campaign = {
+  /** Recent accepted controller requests, including app-resolved combat moves. */
+  moveReceipts?: string[];
   /** Recent server-resolved strikes, keyed by action/turn and strike ID to avoid duplicate damage. */
   attackReceipts?: Array<{ key: string; signature: string; result: Record<string, unknown> }>;
   id: string;
@@ -620,6 +628,8 @@ export type Campaign = {
   currentScene: string;
   overview: string;
   displayEvents: DisplayEvent[];
+  /** Survives the rolling live window, including long runs of table notices. */
+  storyStarted?: boolean;
   suggestedActions: SuggestedAction[];
   playerActions: Record<string, SuggestedAction[]>;
   partyActions: SuggestedAction[];
@@ -669,6 +679,9 @@ export type Campaign = {
   backdropScene?: string;
   ambience?: Ambience;
   effects?: StageEffect[];
+  /** Earliest next attempt for a timed-out group arrival or departure. */
+  presenceRetryAt?: number;
+  presenceRetry?: { locationId: string; ids: string[] };
   dmStatus?: string;
   dmPhase?: DmPhase;
   /**

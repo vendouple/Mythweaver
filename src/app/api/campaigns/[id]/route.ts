@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getCampaign, touchHostSession, recordPlayerHeartbeat, isHostHeartbeatActive, deleteCampaign } from "@/lib/campaign/store";
-import { readLive } from "@/lib/campaign/live";
+import { getCampaign, touchHostSession, recordPlayerHeartbeat, isHostHeartbeatActive, deleteCampaign, ownsSeat, seatIsAway, isHostSessionToken, readTome } from "@/lib/campaign/store";
+import { observeTable } from "@/lib/aqua/presence";
+import { projectLive, readLive, resumeTableClocks } from "@/lib/campaign/live";
 import { serverLog, serverError } from "@/lib/aqua/chat";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,19 @@ export async function GET(request: Request, { params }: { params: { id: string }
   const hostToken = url.searchParams.get("hostToken") || "";
   const peek = url.searchParams.get("peek") === "1";
 
-  const campaign = await readLive(params.id, getCampaign);
+  const snapshot = await readLive(params.id, id => getCampaign(id, "table")).catch(error => {
+    if (error?.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (!snapshot) return NextResponse.json({ error: "Table no longer exists." }, { status: 404 });
+  let campaign = snapshot;
+
+  if (url.searchParams.get("tome") === "1") {
+    if (!isHostSessionToken(params.id, hostToken)) {
+      return NextResponse.json({ error: "Open the Tome on the active TV." }, { status: 403 });
+    }
+    return NextResponse.json({ entries: await readTome(params.id) });
+  }
 
   // Lightweight pre-join projection: lets the join screen offer a "who's
   // disconnected" reconnect picker without leaking story/message content to
@@ -23,24 +36,35 @@ export async function GET(request: Request, { params }: { params: { id: string }
       title: campaign.title,
       status: campaign.status,
       reconnectable: campaign.players
-        .filter((p) => p.away === true)
+        .filter(p => seatIsAway(campaign.id, p))
         .map((p) => ({ id: p.id, name: p.name, characterName: p.characterName }))
     });
   }
 
   let hostSession: { isLive: boolean } | undefined;
   if (isHost) {
+    const resuming = !!hostToken && !isHostHeartbeatActive(params.id);
     hostSession = touchHostSession(params.id, hostToken);
+    if (resuming && hostSession.isLive && campaign.status === "active") {
+      resumeTableClocks(campaign);
+      campaign = projectLive(campaign);
+    }
   }
   // Controllers pass their playerId so the server tracks presence (drives the
   // turn system's "skip absent players" and the reconnect UI).
   if (!isHost && playerId) {
-    recordPlayerHeartbeat(params.id, playerId);
+    const player = campaign.players.find(p => p.id === playerId);
+    if (!player || player.left || !ownsSeat(player, request.headers.get("x-seat-token"))) {
+      return NextResponse.json({ error: "This seat has been released or claimed on another device." }, { status: 409 });
+    }
+    recordPlayerHeartbeat(campaign.id, playerId);
   }
+  if (hostSession?.isLive || (!isHost && playerId)) observeTable(campaign);
 
   // hostActive lets controllers show "waiting for the screen" when the TV drops.
+  const { payload: _privateRetry, ...failure } = campaign.narrationFailure || {};
   return NextResponse.json({
-    campaign,
+    campaign: campaign.narrationFailure ? { ...campaign, narrationFailure: failure } : campaign,
     hostActive: isHostHeartbeatActive(params.id),
     hostSession
   });

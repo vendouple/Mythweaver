@@ -100,7 +100,7 @@ export default function DiceTheater({
     const mount = mountRef.current;
     if (!mount) return;
     const ctrl = new AbortController();
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !!mount.closest("[data-debug-reduced]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const hold = compact ? 2 : roll.group ? (roll.brisk ? 2.6 : 3.4) : roll.brisk && !critical ? 1.5 : 2.9;
     const say = (name: Parameters<typeof playSfx>[0], gain = 1) => { if (!mutedRef.current) playSfx(name, gain, ctrl.signal); };
     let raf = 0, timer = 0, stage: { dispose(): void } | undefined, started = false, done = false;

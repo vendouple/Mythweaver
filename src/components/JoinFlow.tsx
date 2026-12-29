@@ -1,16 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { api, loadSeat, saveSeat, StoredSeat } from "@/lib/client/api";
+import { api, ApiError, createSeatToken, loadSeat, saveSeat, StoredSeat } from "@/lib/client/api";
 import type { ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
 import { ANCESTRIES, CLASSES } from "@/lib/rules/classes";
 import { fullRules } from "@/lib/rules/sheet";
 import Icon from "./Icon";
 
-/** Retry cadence while the opening weave still holds the doors shut. */
-const QUEUE_RETRY_MS = 6000;
-const QUEUE_MAX_TRIES = 50;
+const PENDING_KEY = "mythweaver.joining";
+type JoinRequest = { joinCode: string; seatToken: string; campaignId?: string; rejoinPlayerId?: string; name?: string; [key: string]: unknown };
+
+export function pendingJoin(): JoinRequest | undefined {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PENDING_KEY) || "null");
+    if (saved?.joinCode && saved?.seatToken) return saved;
+  } catch { /* Storage may be disabled. */ }
+}
+
+function rememberJoin(request?: JoinRequest) {
+  try {
+    if (request) sessionStorage.setItem(PENDING_KEY, JSON.stringify(request));
+    else sessionStorage.removeItem(PENDING_KEY);
+  } catch { /* In-memory retries still work. */ }
+}
 
 /**
  * The phone's doorway: enter the table code, then shape (or summon) the
@@ -45,35 +58,95 @@ export default function JoinFlow({
   const [error, setError] = useState<string | null>(null);
   const [oldSeat, setOldSeat] = useState<StoredSeat | null>(null);
 
+  const [waiting, setWaiting] = useState("");
+  const active = useRef<AbortController>();
+  const retry = useRef<ReturnType<typeof setTimeout>>();
+  const wake = useRef<() => void>();
+  const lastClaim = useRef<JoinRequest>();
+  function tokenFor(id?: string) {
+    const last = lastClaim.current;
+    // "Stop waiting" can cross a successful reservation with a lost reply.
+    if (last?.joinCode === code && (id ? last.rejoinPlayerId === id : last.name === name.trim())) return last.seatToken;
+    return createSeatToken();
+  }
+  function retryLater(run: () => void, attempt: number) {
+    wake.current = run;
+    retry.current = setTimeout(run, Math.min(7500, 1200 * 2 ** Math.min(attempt, 3)) + Math.random() * 500);
+  }
+
+  function cancel() {
+    clearTimeout(retry.current);
+    wake.current = undefined;
+    active.current?.abort();
+    active.current = undefined;
+  }
+
   useEffect(() => {
     setOldSeat(loadSeat());
-  }, []);
-
-  // If the QR carried a code, verify it right away.
-  useEffect(() => {
-    if (initialCode) checkCode(initialCode.toUpperCase());
+    const queued = pendingJoin();
+    if (queued && (!initialCode || queued.joinCode === initialCode.toUpperCase())) {
+      setCode(queued.joinCode);
+      setCampaignId(queued.campaignId || null);
+      setDnd(queued.className !== undefined);
+      setClassName(String(queued.className || ""));
+      setAncestry(String(queued.ancestry || ""));
+      setName(queued.name || "");
+      setCharacterName(String(queued.characterName || ""));
+      setBackground(String(queued.background || ""));
+      setPersonality(String(queued.personality || ""));
+      setStep("character");
+      void performJoin(queued);
+    } else if (initialCode) {
+      rememberJoin();
+      void checkCode(initialCode.toUpperCase());
+    }
+    const online = () => { if (!document.hidden) wake.current?.(); };
+    window.addEventListener("online", online);
+    window.addEventListener("pageshow", online);
+    document.addEventListener("visibilitychange", online);
+    return () => {
+      cancel();
+      window.removeEventListener("online", online);
+      window.removeEventListener("pageshow", online);
+      document.removeEventListener("visibilitychange", online);
+    };
+    // Run once per door, not on every field edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode]);
 
-  async function checkCode(value: string) {
-    setBusy("code");
+  async function checkCode(value: string, attempt = 0) {
+    cancel();
+    const check = new AbortController();
+    active.current = check;
+    const timeout = setTimeout(() => check.abort(), 9000);
+    setBusy(attempt ? "finding" : "code");
     setError(null);
     try {
-      const { campaigns } = await api.listCampaigns();
+      const { campaigns } = await api.listCampaigns(check.signal);
+      if (active.current !== check) return;
       const found = campaigns.find((item) => item.joinCode === value || item.id === value);
       if (!found) {
         setError("No table found. Check the code on the host screen.");
         return;
       }
+      const seat = loadSeat();
+      if (seat?.campaignId === found.id) { onSeated(seat); return; }
+      if (found.status === "completed") { setError("This adventure has ended."); return; }
       setCode(found.joinCode);
       setCampaignId(found.id);
       setTableTitle(found.title);
       setDnd(fullRules(found));
-      await refreshReconnectable(found.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reach the table.");
+      await refreshReconnectable(found.id, check.signal);
+      if (check.signal.aborted) throw new Error("Timed out.");
+    } catch (error) {
+      if (active.current !== check) return;
+      if (error instanceof ApiError && !error.retry) { setError(error.message); return; }
+      setWaiting("Looking for the table again. Your code is saved.");
+      setBusy("finding");
+      retryLater(() => void checkCode(value, attempt + 1), attempt);
     } finally {
-      setBusy(null);
+      clearTimeout(timeout);
+      if (active.current === check && !wake.current) setBusy(null);
     }
   }
 
@@ -83,12 +156,14 @@ export default function JoinFlow({
   // rejoin no longer touches those fields anyway). Fails open to the normal
   // creation form if the peek itself errors, so a hiccup here never blocks
   // joining outright.
-  async function refreshReconnectable(id: string) {
+  async function refreshReconnectable(id: string, signal?: AbortSignal) {
     try {
-      const { reconnectable: list } = await api.peekReconnect(id);
+      const { reconnectable: list } = await api.peekReconnect(id, signal);
+      if (signal?.aborted) return;
       setReconnectable(list);
       setStep(list.length > 0 ? "picker" : "character");
     } catch {
+      if (signal?.aborted) return;
       setReconnectable([]);
       setStep("character");
     }
@@ -115,78 +190,70 @@ export default function JoinFlow({
     }
   };
 
-  // While the opening weave runs, the server holds the doors: the join either
-  // waits on the campaign lock or answers "currently starting". Either way the
-  // seat is QUEUED here — a patient spinner that retries until the world is
-  // ready — instead of surfacing a scary error at the worst moment.
-  const queueTries = useRef(0);
-  const cancelQueue = useRef(false);
-
-  const performJoin = async (
-    joinCall: () => ReturnType<typeof api.join>,
-    isRetry: boolean,
-    onFail?: (message: string) => void
-  ) => {
-    if (!isRetry) {
-      queueTries.current = 0;
-      cancelQueue.current = false;
-      setBusy("join");
-    }
+  // The same claim survives a dropped response, automatic retry or reload.
+  // Stop waiting also cancels the in-flight request and any queued wake-up.
+  async function performJoin(body: JoinRequest, attempt = 0) {
+    cancel();
+    const controller = new AbortController();
+    active.current = controller;
+    lastClaim.current = body;
+    rememberJoin(body);
+    if (!attempt) setBusy("join");
     setError(null);
+    const limit = setTimeout(() => controller.abort(), 9000);
     try {
-      const { campaignId: joinedId, player, isPartyLeader } = await joinCall();
-      if (cancelQueue.current) return;
-      const seat: StoredSeat = { campaignId: joinedId, playerId: player.id, name: player.name, isPartyLeader };
+      const { campaignId: joinedId, player, isPartyLeader } = await api.join(body, controller.signal);
+      if (active.current !== controller) return;
+      const seat = { campaignId: joinedId, playerId: player.id, name: player.name, isPartyLeader, seatToken: body.seatToken };
       saveSeat(seat);
+      rememberJoin();
       onSeated(seat);
     } catch (err) {
-      if (cancelQueue.current) return;
-      const message = err instanceof Error ? err.message : "The table refused the seat.";
-      if (/currently starting/i.test(message) && queueTries.current < QUEUE_MAX_TRIES) {
-        queueTries.current += 1;
+      if (active.current !== controller) return;
+      if (!(err instanceof ApiError) || err.retry) {
         setBusy("queued");
-        setTimeout(() => {
-          if (!cancelQueue.current) performJoin(joinCall, true, onFail);
-        }, QUEUE_RETRY_MS);
+        setWaiting(err instanceof ApiError && err.status === 409
+          ? "The Weaver is finishing a scene. You’ll join as soon as it’s ready."
+          : "Reconnecting to the table. Your character is saved on this phone.");
+        retryLater(() => void performJoin(body, attempt + 1), attempt);
         return;
       }
-      setError(message);
+      rememberJoin();
+      setError(err.message);
       setBusy(null);
-      onFail?.(message);
+      const id = body.campaignId || campaignId;
+      if (body.rejoinPlayerId && id) await refreshReconnectable(id, controller.signal);
+      else if (err.status === 404 || body.rejoinPlayerId) setStep("code");
+    } finally {
+      clearTimeout(limit);
     }
-  };
+  }
 
   const takeSeat = () => {
-    if (!name.trim()) {
-      setError("Tell the table your name first.");
-      return;
-    }
-    performJoin(
-      () =>
-        api.join({
-          joinCode: code,
-          name: name.trim(),
-          characterName: characterName.trim(),
-          background: background.trim(),
-          personality: personality.trim(),
-          ...(dnd ? { className, ancestry } : {})
-        }),
-      false
-    );
+    if (!name.trim()) { setError("Tell the table your name first."); return; }
+    void performJoin({
+      joinCode: code, campaignId: campaignId || undefined, seatToken: tokenFor(), name: name.trim(),
+      characterName: characterName.trim(), background: background.trim(), personality: personality.trim(),
+      ...(dnd ? { className, ancestry } : {})
+    });
   };
 
-  // Tapped from the reconnect picker — claims a specific disconnected seat by
-  // id instead of name-matching. On a 409 (someone else just reconnected as
-  // that seat), re-peek so the stale entry disappears from the list.
   const claimSeat = (playerId: string) => {
-    performJoin(
-      () => api.join({ joinCode: code, rejoinPlayerId: playerId }),
-      false,
-      (message) => {
-        if (/already reconnected/i.test(message) && campaignId) refreshReconnectable(campaignId);
-      }
-    );
+    void performJoin({ joinCode: code, campaignId: campaignId || undefined, seatToken: tokenFor(playerId), rejoinPlayerId: playerId });
   };
+
+  const queued = busy === "queued" || busy === "finding" ? (
+    <div className="join-queued">
+      <span className="forge-circle small" aria-hidden />
+      <p role="status">{waiting}</p>
+      <button type="button" className="ghost-button" onClick={() => {
+        cancel();
+        rememberJoin();
+        setBusy(null);
+        if (!campaignId) setStep("code");
+      }}>Stop waiting</button>
+    </div>
+  ) : null;
 
   return (
     <div className="join screen">
@@ -209,6 +276,7 @@ export default function JoinFlow({
               <label htmlFor="table-code" className="director-label">Table code</label>
               <input
                 id="table-code"
+                disabled={!!busy}
                 className="field code-field"
                 value={code}
                 maxLength={8}
@@ -218,16 +286,16 @@ export default function JoinFlow({
                 onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
               />
               {error ? <div role="alert" className="form-error">{error}</div> : null}
-              <button className="primary-button" disabled={busy !== null || code.length < 4} type="submit">
+              {queued || <button className="primary-button" disabled={busy !== null || code.length < 4} type="submit">
                 {busy === "code" ? "Finding table…" : "Find table"}
-              </button>
+              </button>}
             </form>
           </>
         ) : step === "picker" ? (
           <>
             <header className="dock-head">
-              <button className="icon-button" aria-label="Different table" onClick={() => setStep("code")}><Icon name="back" /></button>
-              <h1 className="panel-title">{tableTitle}</h1>
+              <button className="icon-button" disabled={!!busy} aria-label="Different table" onClick={() => setStep("code")}><Icon name="back" /></button>
+              <h1 className="panel-title">{tableTitle || "Joining your table"}</h1>
             </header>
             <p className="panel-hint">A few seats are waiting to be reclaimed — is one of them yours?</p>
 
@@ -239,21 +307,7 @@ export default function JoinFlow({
             ))}
 
             {error ? <div role="alert" className="form-error">{error}</div> : null}
-            {busy === "queued" ? (
-              <div className="join-queued">
-                <span className="forge-circle small" aria-hidden />
-                <p>The world is still being woven — your seat is saved, and you&apos;ll step in the moment it&apos;s ready.</p>
-                <button
-                  className="ghost-button"
-                  onClick={() => {
-                    cancelQueue.current = true;
-                    setBusy(null);
-                  }}
-                >
-                  Stop waiting
-                </button>
-              </div>
-            ) : null}
+            {queued}
 
             <button className="ghost-button" disabled={busy !== null} onClick={() => setStep("character")}>
               Start a new character instead
@@ -262,9 +316,10 @@ export default function JoinFlow({
         ) : (
           <>
             <header className="dock-head">
-              <button className="icon-button" aria-label={reconnectable.length > 0 ? "Back" : "Different table"} onClick={() => setStep(reconnectable.length > 0 ? "picker" : "code")}><Icon name="back" /></button>
-              <h1 className="panel-title">{tableTitle}</h1>
+              <button className="icon-button" disabled={!!busy} aria-label={reconnectable.length > 0 ? "Back" : "Different table"} onClick={() => setStep(reconnectable.length > 0 ? "picker" : "code")}><Icon name="back" /></button>
+              <h1 className="panel-title">{tableTitle || "Joining your table"}</h1>
             </header>
+            {busy !== "queued" ? <fieldset className="join-details" disabled={!!busy}>
             <p className="panel-hint">Who takes this seat?</p>
 
             <label htmlFor="player-name" className="director-label">Your name</label>
@@ -309,22 +364,9 @@ export default function JoinFlow({
               <Icon name="spark" />{busy === "forge" ? "The Oracle forges…" : "Let the Oracle forge me"}
             </button>
 
+            </fieldset> : null}
             {error ? <div role="alert" className="form-error">{error}</div> : null}
-            {busy === "queued" ? (
-              <div className="join-queued">
-                <span className="forge-circle small" aria-hidden />
-                <p>The world is still being woven — your seat is saved, and you&apos;ll step in the moment it&apos;s ready.</p>
-                <button
-                  className="ghost-button"
-                  onClick={() => {
-                    cancelQueue.current = true;
-                    setBusy(null);
-                  }}
-                >
-                  Stop waiting
-                </button>
-              </div>
-            ) : (
+            {queued || (
               <button className="summon-button" disabled={busy !== null} onClick={() => takeSeat()}>
                 {busy === "join" ? "Taking your seat…" : "Take the seat"}
               </button>

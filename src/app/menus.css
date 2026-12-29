@@ -248,3 +248,5 @@
   .lobby-party { width: 100%; }
   .lobby-foot { padding-inline: 1rem; text-align: center; }
 }
+
+.join-details { display: contents; }

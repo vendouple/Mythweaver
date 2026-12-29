@@ -70,7 +70,7 @@ const StageWorld = forwardRef<AtmosphereHandle, {
     mount.className = "stage-world";
     if (seed) mount.dataset.seed = seed;
     host.append(mount);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !!mount.closest("[data-debug-reduced]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let scene: Scenery | undefined, raf = 0, prev = 0, clock = 0, owed = 0, odd = false, frozen = false;
     const stop = () => {
       running.current.delete(stop);

@@ -1,4 +1,5 @@
 import type { Campaign, DiceOutcome, DisplayEvent, PendingAction, Player, SeatMove, SeatOutcome } from "./types";
+import { awaitingEntry } from "./turns";
 
 /**
  * Seats: what the TV shows on each hero's card, and how a storyteller's answer
@@ -135,6 +136,7 @@ export function seatView(
 ): SeatView {
   if (player.canAct === false) return { state: "down" };
   if (player.away) return { state: "away" };
+  if (awaitingEntry(player)) return { state: "resting" };
   const place = campaign.locations?.find((l) => l.id === player.locationId);
   const turn = place?.turnState ?? campaign.turnState;
   const pending: PendingAction | undefined = (place?.pendingActions ?? campaign.pendingActions)?.[player.id];
@@ -145,7 +147,7 @@ export function seatView(
     return { state: shown ? "told" : "ready", text: shortMove(move.text), ...(move.say ? { say: true } : {}), ...(shown ? { outcome: move.outcome, note: move.note } : {}) };
   }
   if (busy) return { state: "resting" };
-  if (turn?.mode === "combat") return turn.activeId === player.id ? { state: "acting" } : { state: "resting" };
+  if (turn?.mode === "combat") return !turn.advancePending && !turn.telling && turn.activeId === player.id ? { state: "acting" } : { state: "resting" };
   return { state: "thinking" };
 }
 

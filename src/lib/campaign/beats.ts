@@ -13,6 +13,15 @@ import { resolveSpeaker, speakerName } from "./speakers";
 export const BEAT_SPLIT_TARGET = 240; // aim for chunks around this many chars
 export const BEAT_SPLIT_MAX = 340; // never let a single TV beat exceed this
 
+/** About 170 words/minute including time spent reading during the reveal or waiting for audio. */
+export function remainingReadMs(plain: string, elapsedMs: number) {
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  const reading = Math.max(words * 350, plain.length * 35);
+  const total = Math.max(2400, Math.min(900 + reading, 32000));
+  // Even after a slow reveal, leave time to read the last words.
+  return Math.max(1200, total - elapsedMs);
+}
+
 function marksBalanced(text: string) {
   return (text.match(/\*/g) || []).length % 2 === 0 && (text.match(/`/g) || []).length % 2 === 0;
 }

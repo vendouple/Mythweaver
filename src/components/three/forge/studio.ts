@@ -110,7 +110,7 @@ export type Puff = { a: number; r: number; h: number; s: number; dx: number; dy:
  * it in sight, and `living` worlds have weather.
  */
 export async function openView(mount: HTMLElement, o: { fov: number; reduced: boolean; glass?: boolean; living?: boolean }, signal: AbortSignal) {
-  const forceWebGL = new URLSearchParams(location.search).get("webgl") === "1";
+  const forceWebGL = !!mount.closest("[data-debug-webgl]") || new URLSearchParams(location.search).get("webgl") === "1";
   const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL, powerPreference: "high-performance" });
   await renderer.init();
   if (signal.aborted) return void renderer.dispose();

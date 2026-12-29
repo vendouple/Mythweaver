@@ -182,7 +182,7 @@ export default function Portal({
             {voices.map((voice) => <option key={voice.id} value={voice.id}>{voice.id}</option>)}
           </select>
           <p className="panel-hint small">Choose the narrator for new campaigns. Adjust character voices on the host screen.</p>
-          <button className="ghost-button" onClick={onDebug}>Open UI showcase</button>
+          <button className="ghost-button" onClick={onDebug}>Open Debug</button>
         </aside>
       ) : null}
 

@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { serverLog, serverError } from "@/lib/aqua/chat";
 import { runRounds } from "@/lib/aqua/rounds";
-import { getCampaign, ensureLocations, getPlayerLocation } from "@/lib/campaign/store";
-import { postMove, projectLive } from "@/lib/campaign/live";
-import { turnMode } from "@/lib/campaign/turns";
+import { getCampaign, ensureLocations, getPlayerLocation, ownsSeat, recordPlayerHeartbeat, seatNeedsSync } from "@/lib/campaign/store";
+import { hasMove, moveContext, postMove, projectLive, readLive } from "@/lib/campaign/live";
+import { awaitingEntry, hasStory, turnMode } from "@/lib/campaign/turns";
 import { fightMoveProblem, fightMoveText, readFightMove } from "@/lib/campaign/fight";
 
 export const dynamic = "force-dynamic";
@@ -26,16 +26,29 @@ export async function POST(request: Request) {
     let text = String(body.action || (fight ? "fight" : "")).trim().slice(0, MAX_ACTION);
     if (!campaignId || !playerId || !text) return NextResponse.json({ error: "campaignId, playerId, and action are required" }, { status: 400 });
 
-    const campaign = projectLive(ensureLocations(await getCampaign(campaignId)));
+    const campaign = await readLive(campaignId, async id => ensureLocations(await getCampaign(id, "table")));
     const player = campaign.players.find((item) => item.id === playerId);
     if (!player) return NextResponse.json({ error: "Player not found" }, { status: 404 });
+    if (player.left || !ownsSeat(player, body.seatToken)) {
+      return NextResponse.json({ error: "This seat has been released or claimed on another device." }, { status: 409 });
+    }
+    recordPlayerHeartbeat(campaignId, playerId);
     const name = player.characterName || player.name;
     const refuse = (blocked: string) => {
       serverLog("Turn Guard", `Kept ${name}'s action on their phone: ${blocked}`);
       return NextResponse.json({ campaign, blocked });
     };
 
+    const actionId = body.actionId ? String(body.actionId).slice(0, 128) : undefined;
+    if (actionId && hasMove(campaign, playerId, actionId)) return NextResponse.json({ campaign, locked: true });
+    if (body.context && body.context !== moveContext(campaign, playerId)) return refuse("scene-changed");
     if (campaign.status !== "active") return refuse("not-active");
+    if (seatNeedsSync(campaignId, playerId)) {
+      runRounds(campaignId);
+      return refuse("rejoining");
+    }
+    if (!hasStory(campaign) && campaign.narrationFailure) return refuse("telling");
+    if (player.away || awaitingEntry(player)) return refuse("rejoining");
     if (player.canAct === false) return refuse("cannot-act");
 
     if (fight) {
@@ -46,17 +59,16 @@ export async function POST(request: Request) {
 
     const say = body.say === true;
     const action = say ? `${name} says aloud, in exactly these words: "${text}"` : text;
-    const actionId = body.actionId ? String(body.actionId) : undefined;
 
     // A repeated request (a double tap, a retry after bad wifi) is taken once.
     const last = [...campaign.messages].reverse().find((m) => m.role === "user" && m.name === name);
-    const repeated = !fight && last?.content === action && Date.now() - Date.parse(last.createdAt) < 45_000;
+    const repeated = !actionId && !fight && last?.content === action && Date.now() - Date.parse(last.createdAt) < 45_000;
     if (repeated || (actionId && campaign.messages.some((m) => m.id === actionId))) return NextResponse.json({ campaign, locked: true });
 
     const loc = getPlayerLocation(campaign, playerId);
     // This group's story is being written, so the player has not seen what they would be answering.
     if (campaign.telling === loc.id || (campaign.dmStatus && campaign.focusedLocationId === loc.id)) return refuse("telling");
-    if (loc.turnState?.telling) return refuse("telling");
+    if (loc.turnState?.telling || loc.turnState?.advancePending) return refuse("telling");
     if (turnMode(loc) === "combat" && loc.turnState?.activeId !== playerId) return refuse("not-your-turn");
 
     const display = body.displayAction ? String(body.displayAction) : say ? text : undefined;

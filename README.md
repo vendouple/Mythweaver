@@ -21,6 +21,21 @@ A table holds **8 heroes** (`MAX_HEROES` in `src/lib/campaign/turns.ts`). Someon
 
 **Split parties.** Heroes in different places can all send moves at once. The TV cuts to the group that has waited longest, a fight gives way after each full round, and each phone shows its own group's scene.
 
+### When a phone loses its connection
+
+- Reopen the same table on the phone to resume its saved seat. On a replacement phone, enter the code and pick the disconnected hero. Once that seat is claimed, the old phone loses control. A lost reply during joining or submitting a move can be retried without creating a second hero or playing the same move twice.
+- A phone is marked away after about 20 seconds without a check-in (`PLAYER_AWAY_MS`). The group can proceed without that player. Their unplayed move is withdrawn. After a further two minutes (`DEPARTURE_WEAVE_GRACE_MS`), heroes who left the same scene together can be written out together. A brief outage needs no return scene.
+- A fight continues for connected heroes. If nobody can play because the group went offline, initiative waits. A completed action stays completed, even when its narration finishes during the outage. A returning hero keeps their place or joins the current fight once, without interrupting the current actor.
+- If the whole room drops offline, the first check-ins clear stale, unplayed choices. A returning TV gives phones time to load before a saved timer can skip someone. A turn clock also waits for its scene’s narration and TV playback.
+- The TV can retry an interrupted opening. The party leader can retry a failed turn from **Host**. If the leader is away, the active TV can replay the saved turn from **Director**. A failed group return gets one fresh attempt, then the party can continue with a local notice.
+- Run one server process per campaign directory. Saved characters, pending choices and story checkpoints survive restarts. Live connections and moves still waiting in memory are local to that process.
+
+### Tome and Debug
+
+Open **Tome** on the TV or press **T** to search the story, moves, dice and table notices by hero, place or text. **Esc** closes it. Longer histories are kept in each campaign’s `tome.jsonl` from the events still available on the first save after upgrading. Events already discarded from older saves cannot be recovered.
+
+Choose **Open Debug** on the portal or open `/?debug=1`. The preview and controls share one workspace. **Scenes** covers lobby size, the opening and slow storyteller timing. **Stage** includes sample fights with one hero online, everyone offline or the group returning. **World**, **Dice**, **Audio** and **Finale** cover the other previews. Playing a saved ending here leaves the campaign unchanged.
+
 ## Campaign setup options
 
 When raising a table you can choose:
@@ -101,7 +116,9 @@ This work includes material from the System Reference Document 5.2.1 (“SRD 5.2
 - Spoken acting lines use explicit character speech parts (or `delivery: "spoken"`); physical actions use narration. TV labels and audio share speaker-aligned playback IDs. Voice requests and playback have cancellation, body deadlines and a stall watchdog, with subtitle fallback.
 - Combined attacks resolve established simple rules-light hit/damage/HP in one server tool. Full D&D uses `book_attack` and `cast_spell` instead, and unsupported mechanics use the individual tools. Enabled by default independently of provider credentials (`COMPOUND_ATTACKS_ENABLED=false` disables). Stable strike IDs prevent duplicate resolution of the same strike within an action/turn.
 - Clear `[DMaster]` console lines show narration steps, scene direction, dice/tools, backdrop/voice preparation, failures, and final timing totals by default. `DEBUG_VERBOSE` still controls the older detailed logs; `DM_PROGRESS_LOGS=false` hides the concise progress lines.
-- Timing logs now split model, tools, stage, and voice preparation; chat request timing includes lock wait and any enemy invocation. Use `node scripts/turn-timing-report.cjs` to inspect saved timings. See [the full-turn audit](docs/TURN_OPTIMIZATION_AUDIT.md) for the historical baseline, comparison command, limitations, and work still planned.
+- For solo rules-light exploration, the storyteller can attach a base `checkDc` to a suggested action requiring one normal noncombat check. Tapping that exact choice lets the server roll before the first narration request. The plan expires after use, state changes or a restart. Typed moves, party choices, combat and full D&D keep their usual resolution.
+- Independent location, file, ambience and effect writes can finish alongside `narrate_turn`. Failed writes, new rolls and other decisions still require the storyteller to read the results before finishing.
+- Run `node scripts/turn-timing-report.cjs` to inspect saved timings. Compare `prepared-check` with `dice-turn` for the same model. `stepCount` counts main narration calls and `firstRequestContentChars` includes serialized messages and tool definitions when both were logged. These server timings exclude TV playback. See [the full-turn audit](docs/TURN_OPTIMIZATION_AUDIT.md) for the historical baseline and comparison command.
 
 - Narration targets must support OpenAI-compatible tool calling. The Weaver resolves declared attempts, reads dice results, then finishes with `narrate_turn`; model-generated dice numbers are not authoritative.
 - Prompts prioritize player agency, distinct NPC voices, short dialogue beats, and flexible story plans. Quiet conversation does not require a roll or a new threat.

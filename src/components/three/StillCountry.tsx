@@ -11,8 +11,8 @@ let kept: { of: string; url: string } | undefined;
  * with a join code one picture of that campaign's country. Made for phones,
  * waiting screens and anything else that should not keep drawing.
  */
-export default function StillCountry({ theme = "none", seed }: { theme?: ThemeKey; seed?: string }) {
-  const of = seed ? `${theme}/${seed}` : "";
+export default function StillCountry({ theme = "none", seed, forceWebGL = false }: { theme?: ThemeKey; seed?: string; forceWebGL?: boolean }) {
+  const of = seed ? `${theme}/${seed}/${forceWebGL}` : "";
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!seed) return setUrl(undefined);
@@ -22,7 +22,7 @@ export default function StillCountry({ theme = "none", seed }: { theme?: ThemeKe
     const timer = setTimeout(async () => {
       try {
         const { pictureCountry } = await import("./forge/still");
-        await pictureCountry(theme, seed, { wide: window.innerWidth, tall: window.innerHeight }, [{ mood: "calm", intensity: 0.5 }], ctrl.signal, (blob) => {
+        await pictureCountry(theme, seed, { wide: window.innerWidth, tall: window.innerHeight, forceWebGL }, [{ mood: "calm", intensity: 0.5 }], ctrl.signal, (blob) => {
           if (kept) URL.revokeObjectURL(kept.url);
           kept = { of, url: URL.createObjectURL(blob) };
           setUrl(kept.url);
@@ -35,7 +35,7 @@ export default function StillCountry({ theme = "none", seed }: { theme?: ThemeKe
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [theme, seed, of]);
+  }, [theme, seed, of, forceWebGL]);
   return (
     <div className="still-country" aria-hidden>
       {/* eslint-disable-next-line @next/next/no-img-element */}

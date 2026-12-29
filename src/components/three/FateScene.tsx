@@ -73,7 +73,7 @@ export default function FateScene({ mode, theme, seed, progress = 1, arrivals = 
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !!mount.closest("[data-debug-reduced]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const stage = createFateStage(mount, world, mode, reduced, null, () => latest.current.onBuilt?.());
     let t = 0, prev = performance.now(), raf = 0, running = false, frozen = false;
     const draw = (now: number) => {

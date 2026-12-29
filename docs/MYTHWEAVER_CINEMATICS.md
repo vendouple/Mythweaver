@@ -2,16 +2,11 @@
 
 > **Superseded, December 2026.** The scene described here was removed. See [The die builds the world](WORLDFORGE_REPLAN.md) for what is in the app now.
 
-The menu, lobby, campaign build and credits use the same Three.js stage. It requests WebGPU and falls back to WebGL 2. All scenery, skies and die markings are generated in code. Inspect the scene container’s `data-backend` attribute to see which renderer is running. Use `/?webgl=1` to exercise the compatibility backend or `/?legacy=1` to compare the previous stage.
+The menu, lobby, campaign build and credits use the same Three.js stage. It requests WebGPU and falls back to WebGL 2. All scenery, skies and die markings are generated in code. Inspect the scene container’s `data-backend` attribute to see which renderer is running. Use `/?webgl=1` to exercise the compatibility backend.
 
 ## Preview locally
 
-| Route | What to try |
-| --- | --- |
-| `/` | Roll the die, use the world arrows, pick a world by name or start the automatic reel. Open setup and come back during a change. |
-| `/weavetest?gather=1&theme=pirate` | Check the join panel and example seats around the moving scene. |
-| `/weavetest?theme=fantasy` | Watch the entire weave. Add `&p=.45` to hold the build progress. |
-| `/outrotest?theme=gothic&kind=defeat&clean=1` | Watch the sample story. Right and left seek by passage. End skips to the hold and Home replays. |
+Open [Debug](http://localhost:3000/?debug=1). **Scenes** includes the lobby and Worldforge intro with fixed or timed progress. **Finale** has the sample credits. See the [preview guide](WORLDFORGE_REPLAN.md#trying-it) for the complete set.
 
 ## Timeline
 

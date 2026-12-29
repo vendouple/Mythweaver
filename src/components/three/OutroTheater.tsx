@@ -72,7 +72,7 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, se
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const reduced = !!mount.closest("[data-debug-reduced]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const stage = createFateStage(mount, world, "ending", reduced, verdicts[kind].face);
     let frame = 0, timer = 0, elapsed = 0, cursor = -1, ready = false;
     let prev = performance.now();
@@ -144,7 +144,8 @@ export default function OutroTheater({ ending, players, campaignTitle, theme, se
       return timeline.current.beats[timeline.current.beats.length - 2].start;
     };
     function onKey(event: KeyboardEvent) {
-      if (event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], .tome, .debug-menu, .music-widget")) return;
       const key = event.key;
       if ((key === " " || key === "Enter") && event.target instanceof HTMLButtonElement) return;
       if (key === " " || key === "Enter" || key === "ArrowRight") go(cursor + 1);

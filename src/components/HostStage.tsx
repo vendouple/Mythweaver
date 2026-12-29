@@ -16,12 +16,12 @@ import type {
   StageEffectKind,
   StoryCharacter
 } from "@/lib/campaign/types";
-import { api, accentColor, getTvToken, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
+import { api, accentColor, getTvToken, playbackSequence, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
 import { bgmDuck, bgmHush, bgmIsMuted, bgmSetContext, bgmSetTheme, bgmStop, subscribeBgm, type BgmContext } from "@/lib/client/audio";
 import { ambienceSetScene, ambienceStop, ambienceAccent, ambienceHush } from "@/lib/client/ambience";
 import { useGentle } from "@/lib/client/gentle";
 import { playSfx, sfxSetSpace, sfxStop } from "@/lib/client/sfx";
-import { parseInline, plainText, renderInline, renderTokens } from "@/lib/client/markup";
+import { parseInline, plainText, renderTokens } from "@/lib/client/markup";
 import { useTtsSpeech } from "@/lib/client/speech";
 import { CampaignThemeSettings } from "./CampaignThemeSettings";
 import DirectorDebugFeed from "./DirectorDebugFeed";
@@ -34,20 +34,22 @@ import { holdHealth } from "@/lib/campaign/battlefield";
 import SideNotifications from "./SideNotifications";
 import { isSideNotification } from "@/lib/campaign/notifications";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
-import { expandPlaybackEvent } from "@/lib/campaign/beats";
+import { expandPlaybackEvent, remainingReadMs } from "@/lib/campaign/beats";
 import { sceneAt } from "@/lib/campaign/scene";
 import { diceGroup, isSave } from "@/lib/campaign/seats";
+import { isEligible } from "@/lib/campaign/turns";
 import { charAtLetter, HUSH, lettersIn, soundsOf, strikeOf, type Strike } from "@/lib/campaign/cues";
 import { settingOf } from "@/lib/campaign/setting";
 import StageWorld, { type AtmosphereHandle } from "@/components/three/StageWorld";
 import DiceTheater, { preloadDice, type DiceRollData } from "@/components/three/DiceTheater";
-import StillCountry from "@/components/three/StillCountry";
-import FateScene from "@/components/three/FateScene";
+import DebugWorkbench from "./DebugWorkbench";
+import { INITIAL_OPTIONS, DebugSceneView, type DebugScene } from "./DebugScenes";
+import type { DebugFinale } from "./debugFinales";
+import Tome from "./Tome";
 import OutroTheater from "@/components/three/OutroTheater";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
 import { useThemeSkin } from "@/lib/client/skin";
-import Weaving from "@/components/Weaving";
-import StageDebugPanel, { type DebugScene, type DebugBeat, type DebugTable } from "@/components/StageDebugPanel";
+import StageDebugPanel, { type DebugBeat, type DebugTable } from "@/components/StageDebugPanel";
 
 const MOOD_GRADES: Record<string, string> = {
   calm: "linear-gradient(180deg, rgba(30,24,10,0.12), rgba(5,7,13,0.55))",
@@ -73,71 +75,6 @@ type DebugMoodKey = AmbienceMood | `outro-${EndingKind}`;
  */
 const FRESH_ENDING_MS = 5 * 60_000;
 
-/** Sample endings so every finale can be inspected without playing a saga to its close. */
-const DEBUG_ENDING_SAMPLES: Record<EndingKind, Pick<CampaignEnding, "title" | "summary" | "highlights" | "stats">> = {
-  victory: {
-    title: "The Weaver's Crown",
-    summary: "Against every prophecy, the party stood at the world's hinge and pushed. The dark tide broke, and dawn kept its appointment.",
-    highlights: ["The final roll was a natural 20", "The Adversary knelt at last", "The realm remembers its saviors"],
-    stats: [
-      { label: "Battles Won", value: "12" },
-      { label: "Natural 20s", value: "4" },
-      { label: "Allies Made", value: "7" },
-      { label: "Gold Squandered", value: "All of it" }
-    ]
-  },
-  defeat: {
-    title: "The Long Dark",
-    summary: "The party gave everything, and it was not enough. The last torch guttered out in the deep, and the world above learned to whisper their names.",
-    highlights: ["They fought to the final breath", "The Adversary's laughter still echoes", "Their story became a warning"],
-    stats: [
-      { label: "Last Stand", value: "4 rounds" },
-      { label: "Wounds Taken", value: "Countless" },
-      { label: "Regrets", value: "One" }
-    ]
-  },
-  bittersweet: {
-    title: "The Price of Dawn",
-    summary: "The city was saved, but not everyone walked out of the fire to see it. Victory tastes of ash and morning rain.",
-    highlights: ["The ritual was broken — at a cost", "A hero stayed behind", "The survivors carry the flame"],
-    stats: [
-      { label: "Lives Saved", value: "3,000" },
-      { label: "Lives Given", value: "1" },
-      { label: "Promises Kept", value: "Most" }
-    ]
-  },
-  escape: {
-    title: "Ashes at Our Heels",
-    summary: "There was no winning that night — only the door, the dark, and the running. The party lives, and the thing in the deep knows their scent.",
-    highlights: ["The bridge fell seconds behind them", "They left the gold, kept their lives", "Something followed them out"],
-    stats: [
-      { label: "Distance Fled", value: "40 leagues" },
-      { label: "Look-Backs", value: "Too many" },
-      { label: "Survivors", value: "All" }
-    ]
-  },
-  draw: {
-    title: "The Unbroken Scale",
-    summary: "Neither banner fell. When the smoke cleared, both armies stood staring across a field that belonged to no one — and both chose to walk away.",
-    highlights: ["The duel ended blade-to-blade", "A truce neither side wanted", "The ledger closed at zero"],
-    stats: [
-      { label: "Ground Gained", value: "None" },
-      { label: "Ground Lost", value: "None" },
-      { label: "Pride Swallowed", value: "Both sides" }
-    ]
-  },
-  cliffhanger: {
-    title: "The Door Was Already Open",
-    summary: "The vault stood empty. The seal was broken from the inside. And from somewhere far below, slow and patient, came the sound of applause.",
-    highlights: ["The true villain has no name yet", "One party member knows more than they said", "The map burns at the edges"],
-    stats: [
-      { label: "Questions Answered", value: "3" },
-      { label: "Questions Raised", value: "9" },
-      { label: "To Be Continued", value: "Yes" }
-    ]
-  }
-};
-
 type Beat = DisplayEvent;
 const NOBODY: readonly string[] = [];
 /** How long results stay on the seats after the story has been told. */
@@ -146,16 +83,6 @@ const LINGER_MS = 12_000;
 const QUICK_MS = 1500;
 /** How long the name card of a new place is up before its story starts. */
 const CUT_MS = 2300;
-
-/**
- * How long a fully-revealed beat stays on screen. Paced by *words* at a
- * comfortable couch reading speed (~170 wpm ≈ 350ms/word) rather than a
- * tight character cap, so long paragraphs no longer vanish mid-read.
- */
-function beatHold(plain: string) {
-  const words = plain.split(/\s+/).filter(Boolean).length;
-  return Math.max(3200, Math.min(2400 + words * 350, 32000));
-}
 
 /**
  * The environmental bed that belongs to each weather-style stage effect.
@@ -237,7 +164,13 @@ export default function HostStage({
   const [debugOpen, setDebugOpen] = useState(debugMode);
   const [debugTheme, setDebugTheme] = useState<ThemeKey | null>(null);
   const [debugMood, setDebugMood] = useState<DebugMoodKey | null>(null);
-  const [debugOutro, setDebugOutro] = useState<EndingKind | null>(null);
+  const [finale, setFinale] = useState<DebugFinale | null>(null);
+  const debugOutro = finale?.ending.kind;
+  const [options, setOptions] = useState(INITIAL_OPTIONS);
+  const [extraEntries, setExtraEntries] = useState<DisplayEvent[]>([]);
+  const [dicePreview, setDicePreview] = useState<{ compact: boolean; repeat: boolean }>();
+  const [resetKey, setResetKey] = useState(0);
+  const [stopCount, setStopCount] = useState(0);
   const [debugScene, setDebugScene] = useState<DebugScene | null>(null);
   const [previewKey, setPreviewKey] = useState(0);
   const [debugStopped, setDebugStopped] = useState(false);
@@ -277,11 +210,13 @@ export default function HostStage({
   /* ------------------------------------------------------------------ */
   /* Chronicle playback                                                  */
   /* ------------------------------------------------------------------ */
+  const beatStarted = useRef(0);
   const [shownChars, setShownChars] = useState(0);
   const [holdMs, setHoldMs] = useState(0);
   const [activeDice, setActiveDice] = useState<DiceRollData | null>(null);
   useEffect(preloadDice, []);
   const [tomeOpen, setTomeOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pump, setPump] = useState(0);
   const [speechOutcome, setSpeechOutcome] = useState<{ beatId: string; spoken: boolean } | null>(null);
@@ -424,8 +359,12 @@ export default function HostStage({
     for (const batchId of needed) presentedBatches.current.add(batchId);
   }, [campaign.id, currentBeat, activeDice, pump, tvToken]);
 
+  useEffect(() => {
+    beatStarted.current = performance.now();
+  }, [currentBeatId]);
+
   // TTS begins alongside the subtitle typewriter. The clip completion becomes
-  // the beat barrier; missing, disabled, or failed clips resolve to the old
+  // the beat barrier; missing, disabled, or failed clips use the remaining
   // text-only timing instead of blocking the table.
   useEffect(() => {
     if (!currentBeatId) {
@@ -458,7 +397,7 @@ export default function HostStage({
           if (advanceTimer.current) clearTimeout(advanceTimer.current);
         };
       }
-      const hold = currentBeat.quick ? QUICK_MS : beatHold(beatPlain);
+      const hold = currentBeat.quick ? QUICK_MS : remainingReadMs(beatPlain, performance.now() - beatStarted.current);
       setHoldMs(hold);
       advanceTimer.current = setTimeout(advance, hold);
       return () => {
@@ -466,7 +405,11 @@ export default function HostStage({
       };
     }
     const step = beatPlain.length > 420 ? 4 : 2;
-    const timer = setTimeout(() => setShownChars((n) => Math.min(n + step, beatPlain.length)), 24);
+    // Slow frames must not stretch a passage by an extra render per tick.
+    const timer = setTimeout(() => {
+      const elapsedTicks = Math.floor((performance.now() - beatStarted.current) / 24);
+      setShownChars(n => Math.min(Math.max(n + step, elapsedTicks * step), beatPlain.length));
+    }, 24);
     return () => clearTimeout(timer);
   }, [currentBeat, beatPlain, shownChars, speechOutcome, advance]);
 
@@ -510,22 +453,37 @@ export default function HostStage({
     }
   }, [currentBeat, beatPlain, shownChars, advance]);
 
-  // Broadcast playback progress to the server (#2 player feedback): the only
-  // "DM busy" signal controllers used to see was dmStatus, which clears the
-  // instant the SERVER finishes generating — long before the TV finishes
-  // typing/holding a turn's beats. Controllers now stay locked on this flag
-  // instead. Re-sent on every beat transition (refreshing its timestamp) while
-  // presenting, since a single beat can hold for up to ~32s — the controller's
-  // staleness window has to tolerate at least that per-beat gap. Only dedups
-  // the "now idle" transition so it doesn't spam once nothing is playing.
-  const presentingSentRef = useRef<boolean | null>(null);
+  // The final "idle" message matters as much as the first "playing" one.
+  // Refresh long beats and retry a lost acknowledgement, but never retry an
+  // old beat over the new one, even when the browser wakes from sleep.
   useEffect(() => {
     if (debugMode) return;
-    const isPresenting = !!currentBeat || !!activeDice || queueRef.current.length > 0;
+    const active = !!currentBeat || !!activeDice || queueRef.current.length > 0;
     const locationIds = [...new Set([...(currentBeat || activeDice ? [place] : []), ...queueRef.current.map((beat) => beat.locationId)])].filter(Boolean);
-    if (!isPresenting && presentingSentRef.current === false) return;
-    presentingSentRef.current = isPresenting;
-    api.party({ campaignId: campaign.id, action: "presenting", active: isPresenting, locationIds, hostToken: tvToken }).catch(() => undefined);
+    let stopped = false, timer: ReturnType<typeof setTimeout>, pending: AbortController | undefined;
+    const send = async () => {
+      if (stopped || pending) return;
+      clearTimeout(timer);
+      pending = new AbortController();
+      const timeout = setTimeout(() => pending?.abort(), 5000);
+      try {
+        await api.party({ campaignId: campaign.id, action: "presenting", active, locationIds, hostToken: tvToken, sequence: playbackSequence() }, pending.signal);
+        if (!stopped && active) timer = setTimeout(send, 6000);
+      } catch {
+        if (!stopped) timer = setTimeout(send, 1500);
+      } finally { clearTimeout(timeout); pending = undefined; }
+    };
+    const wake = () => { if (!document.hidden) void send(); };
+    window.addEventListener("online", wake);
+    document.addEventListener("visibilitychange", wake);
+    void send();
+    return () => {
+      stopped = true;
+      pending?.abort();
+      clearTimeout(timer);
+      window.removeEventListener("online", wake);
+      document.removeEventListener("visibilitychange", wake);
+    };
   }, [campaign.id, currentBeat, activeDice, place, pump, tvToken, debugMode]);
 
   // Host fast-forward: flush the ENTIRE queue right now (not just the current
@@ -542,31 +500,33 @@ export default function HostStage({
     setCurrentBeat(null);
     setHoldMs(0);
     setShownChars(0);
-    presentingSentRef.current = false;
-    if (!debugMode) api.party({ campaignId: campaign.id, action: "presenting", active: false, hostToken: tvToken }).catch(() => undefined);
-  }, [campaign.id, tvToken, stopTts, debugMode]);
+    setActiveDice(null);
+    setPump((n) => n + 1);
+  }, [stopTts]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
-      if (target) {
-        const tag = (target.tagName || "").toLowerCase();
-        if (tag === "input" || tag === "textarea" || tag === "select" || tag === "button" || target.isContentEditable) return;
-      }
-      if (event.code === "Space") {
+      if (target?.closest("input,textarea,select,[contenteditable]")) return;
+      if (event.code === "Space" && !drawerOpen && !tomeOpen && !debugScene && !debugOutro && !target?.closest("button,.debug-menu")) {
         event.preventDefault();
         if (event.shiftKey) fastForwardAll();
         else skip();
       }
-      if (event.key === "d" || event.key === "D") {
-        if (debugMode) setDebugOpen((open) => !open);
+      if (event.key.toLowerCase() === "d") {
+        setTomeOpen(false);
+        if (debugMode) setDebugOpen((open) => tomeOpen || !open);
         else setDrawerOpen((open) => !open);
       }
-      if (event.key === "t" || event.key === "T") setTomeOpen((open) => !open);
+      if (event.key.toLowerCase() === "t") {
+        setDrawerOpen(false);
+        setTomeOpen((open) => !open);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [skip, fastForwardAll, debugMode]);
+  }, [skip, fastForwardAll, debugMode, debugScene, debugOutro, drawerOpen, tomeOpen]);
 
   /* ------------------------------------------------------------------ */
   /* Ambience + stage effects                                            */
@@ -744,13 +704,14 @@ export default function HostStage({
   useEffect(() => {
     if (!debugMode) return;
     if (debugStopped) { bgmStop(); return; }
-    bgmSetContext(debugScene === "loom" ? "weaving" : debugScene ? "lobby" : debugOutro ? `outro-${debugOutro}` : (moodKey as BgmContext));
+    const opening = debugScene === "loom" || debugScene === "scrub" || debugScene === "timing";
+    const lobby = debugScene === "gather" || debugScene === "forge-lobby" || debugScene === "still";
+    bgmSetContext(opening ? "weaving" : lobby ? "lobby" : debugOutro ? `outro-${debugOutro}` : (moodKey as BgmContext));
   }, [debugMode, debugOutro, debugScene, moodKey, debugStopped]);
 
   /* ------------------------------------------------------------------ */
   /* Director drawer                                                     */
   /* ------------------------------------------------------------------ */
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [activityCampaign, setActivityCampaign] = useState<string | null>(null);
   const activityEnabled = activityCampaign === campaign.id;
   useEffect(() => {
@@ -835,6 +796,21 @@ export default function HostStage({
   const [targetsLoaded, setTargetsLoaded] = useState(false);
   const [targetConfigured, setTargetConfigured] = useState(true);
   const [narrationFailure, setNarrationFailure] = useState<NarrationFailure | null>(null);
+  const [retryingTurn, setRetryingTurn] = useState(false);
+  const [retryError, setRetryError] = useState("");
+  async function recoverTurn() {
+    if (!narrationFailure || retryingTurn) return;
+    setRetryingTurn(true);
+    setRetryError("");
+    try {
+      await api.party({ action: "retryFailedTurn", campaignId: campaign.id, hostToken: tvToken, failureAt: narrationFailure.at });
+      setNarrationFailure(null);
+    } catch (error) {
+      setRetryError(error instanceof Error ? error.message : "Could not reach the table. Try again.");
+    } finally {
+      setRetryingTurn(false);
+    }
+  }
   const [housekeeping, setHousekeeping] = useState<HousekeepingStatus | null>(null);
   useEffect(() => {
     if (!drawerOpen) return;
@@ -858,7 +834,7 @@ export default function HostStage({
     // the running turn is holding — a request pile-up that starves the TV's own
     // poll of browser sockets.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawerOpen, campaign.id, !campaign.dmStatus]);
+  }, [drawerOpen, campaign.id, !campaign.dmStatus, campaign.narrationFailure?.at]);
   const currentTarget = chatTargets.find((t) => t.id === selectedTargetId);
   const partyLeader = campaign.players.find((player) => player.id === campaign.partyLeaderId);
 
@@ -866,12 +842,20 @@ export default function HostStage({
     ambienceSetScene(`Gallery preview: ${sound}`, { sounds: [sound], acoustics });
   };
 
-  const previewDice = (outcome: DiceOutcome, isNpc = false) => {
+  const rollPreview = (roll: DiceRollData, compact = false, repeat = false) => {
     setDebugScene(null);
-    setDebugOutro(null);
+    setFinale(null);
+    setDicePreview({ compact, repeat });
+    setActiveDice(roll);
+    setExtraEntries((entries) => [...entries.slice(-79), {
+      id: roll.id, speaker: roll.speaker, type: "dice", content: roll.reason, dice: roll, createdAt: new Date().toISOString()
+    }]);
+  };
+
+  const previewDice = (outcome: DiceOutcome, isNpc = false) => {
     const natural = outcome === "critical-success" ? 20 : outcome === "critical-failure" ? 1 : outcome.includes("failure") ? 5 : 15;
     const total = natural + 3;
-    setActiveDice({
+    rollPreview({
       id: `debug-${outcome}-${Date.now()}`,
       notation: "1d20+3",
       reason: `Debug preview: ${outcome.replaceAll("-", " ")}`,
@@ -890,7 +874,7 @@ export default function HostStage({
   /** Queue a sample story beat so the chronicle typewriter can be tested live. */
   const previewBeat = (type: DebugBeat) => {
     setDebugScene(null);
-    setDebugOutro(null);
+    setFinale(null);
     const hero = campaign.players[0];
     const heroName = hero?.characterName || hero?.name || "The Hero";
     const npcName = campaign.storyCharacters[0]?.name || "The Adversary";
@@ -926,6 +910,7 @@ export default function HostStage({
         createdAt: new Date().toISOString()
       }
     };
+    setExtraEntries((entries) => [...entries.slice(-79), samples[type]]);
     queueRef.current.push(samples[type]);
     setPump((n) => n + 1);
   };
@@ -958,6 +943,7 @@ export default function HostStage({
   };
 
   const stopPreview = useCallback(() => {
+    setStopCount(n => n + 1);
     for (const timer of effectTimers.current) clearTimeout(timer);
     effectTimers.current.clear();
     atmosphereRef.current?.clear();
@@ -972,7 +958,9 @@ export default function HostStage({
     setPulseUntil(0);
     setActiveDice(null);
     fastForwardAll();
-    setDebugOutro(null);
+    setDicePreview(undefined);
+    setCut(null);
+    setFinale(null);
     setDebugScene(null);
     setDebugSigil(false);
     setDebugStopped(true);
@@ -983,18 +971,29 @@ export default function HostStage({
   const resetPreview = () => {
     stopPreview();
     setDebugTheme(null);
+    setOptions(INITIAL_OPTIONS);
+    setResetKey((n) => n + 1);
+    setExtraEntries([]);
+    onDebugTable?.({ heroes: 1, phase: "choosing" });
     setDebugMood(null);
     setLayers(campaign.currentImageUrl ? [{ url: campaign.currentImageUrl, key: 0 }] : []);
     setTomeOpen(false);
   };
   useEffect(() => {
-    if (!debugMode) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") stopPreview();
+      if (event.key !== "Escape" || event.target instanceof Element && event.target.closest(".music-widget")) return;
+      if (tomeOpen || drawerOpen) {
+        event.preventDefault();
+        setTomeOpen(false);
+        setDrawerOpen(false);
+      } else if (debugMode) {
+        event.preventDefault();
+        stopPreview();
+      }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [debugMode, stopPreview]);
+  }, [debugMode, stopPreview, drawerOpen, tomeOpen]);
 
   /* ------------------------------------------------------------------ */
   /* Derived                                                             */
@@ -1021,6 +1020,7 @@ export default function HostStage({
   );
 
   const foes = campaign.turnState?.classic ? campaign.turnState.foes?.join() : undefined;
+  const fightPaused = campaign.turnState?.mode === "combat" && railPlayers.some(p => p.away) && !railPlayers.some(isEligible);
   const rank = (npc: StoryCharacter) => (!foes ? 0 : !foes.split(",").includes(npc.id) ? 2 : npc.canAct === false ? 1 : 0);
   const npcsOnStage = useMemo(
     () =>
@@ -1126,13 +1126,7 @@ export default function HostStage({
   // The outro plays for a truly completed saga, or for any finale picked in
   // the debug gallery (which never touches the stored campaign).
   const activeEnding = useMemo<CampaignEnding | null>(() => {
-    if (debugOutro) {
-      return {
-        kind: debugOutro,
-        ...DEBUG_ENDING_SAMPLES[debugOutro],
-        endedAt: new Date().toISOString()
-      };
-    }
+    if (finale) return finale.ending;
     if (campaign.status !== "completed" || !campaign.ending) return null;
     // Don't cut the ending's own scene off at the knees: while the Weaver is
     // still writing the epilogue, or while beats are still playing out, hold
@@ -1141,9 +1135,12 @@ export default function HostStage({
     const fresh = Number.isFinite(endedAt) && Date.now() - endedAt < FRESH_ENDING_MS;
     if (fresh && (beatsPending || !!campaign.dmStatus)) return null;
     return campaign.ending.stats?.length ? campaign.ending : { ...campaign.ending, stats: derivedStats };
-  }, [debugOutro, campaign.status, campaign.ending, campaign.dmStatus, beatsPending, derivedStats]);
+  }, [finale, campaign.status, campaign.ending, campaign.dmStatus, beatsPending, derivedStats]);
 
-  return (
+  const tome = tomeOpen ? <Tome campaign={debugMode ? { ...live, displayEvents: [...live.displayEvents, ...extraEntries] } : live}
+    hostToken={debugMode ? undefined : tvToken} speakerColor={speakerColor} onClose={() => setTomeOpen(false)} /> : null;
+
+  const stage = (
     <div
       className={`stage screen ${debugMode ? "stage-debug" : ""} ${shaking ? "stage-shake" : ""} ${rattling ? "stage-rattle" : ""} ${pulsing ? "stage-pulse" : ""} ${campaign.status === "completed" ? "stage-completed" : ""}`}
       data-music-theme={visual.key}
@@ -1168,7 +1165,7 @@ export default function HostStage({
           can see — on a smart TV that is the difference between a smooth
           finale and a stuttering one. */}
       {activeEnding || debugScene ? null : (
-        <StageWorld ref={atmosphereRef} theme={visual.key} seed={campaign.joinCode} mood={mood} intensity={intensity} visuals={campaign.ambience?.visuals}
+        <StageWorld ref={atmosphereRef} theme={visual.key} seed={debugMode ? options.code : campaign.joinCode} mood={mood} intensity={intensity} visuals={campaign.ambience?.visuals}
           painting={layers[layers.length - 1]?.url} setting={settingOf(campaign)} gentle={gentle} resting={!!activeDice} />
       )}
 
@@ -1198,10 +1195,10 @@ export default function HostStage({
           <span className="stage-note" role="status">Scene painting paused · use Nudge to retry</span>
         ) : campaign.ambience?.note && !foes ? <span className="stage-note">{campaign.ambience.note}</span> : null}
       </header>
-      {campaign.turnState?.mode === "combat" && !foes ? (
-        <p className="stage-combat">
-          <Icon name="sword" />Combat{campaign.turnState.round ? `, round ${campaign.turnState.round}` : ""}
-          {campaign.turnState.activeId === "enemies" ? ". Enemies act" : ""}
+      {campaign.turnState?.mode === "combat" && !campaign.turnState.classic ? (
+        <p className="stage-combat" role="status">
+          <Icon name="sword" />{fightPaused ? "Fight paused" : "Combat"}{campaign.turnState.round ? `, round ${campaign.turnState.round}` : ""}
+          {!fightPaused && campaign.turnState.activeId === "enemies" ? ". Enemies act" : ""}
         </p>
       ) : null}
 
@@ -1250,7 +1247,7 @@ export default function HostStage({
             ) : null}
           </div>
         ) : campaign.dmStatus ? null : (
-          <p className="chronicle-idle">{campaign.overview}</p>
+          <p className="chronicle-idle">{fightPaused ? "Fight paused. Waiting for a hero to reconnect." : campaign.overview}</p>
         )}
         {queueRef.current.length > 0 && currentBeat ? (
           <span className="chronicle-more" aria-hidden><Icon name="down" />{queueRef.current.length} more</span>
@@ -1271,86 +1268,31 @@ export default function HostStage({
         <OutroTheater
           key={`${activeEnding.kind}-${visual.key}-${debugOutro ? previewKey : "live"}`}
           ending={activeEnding}
-          events={campaign.displayEvents}
-          players={campaign.players}
-          campaignTitle={campaign.title}
+          events={finale?.displayEvents ?? campaign.displayEvents}
+          players={finale?.players ?? campaign.players}
+          campaignTitle={finale?.title ?? campaign.title}
           theme={visual.key}
-          seed={campaign.joinCode}
+          seed={debugMode ? options.code : campaign.joinCode}
           onExit={debugOutro ? undefined : onExit}
         />
       ) : null}
 
       {activeDice ? (
-        <DiceTheater theme={visual.key} key={activeDice.id} roll={activeDice} muted={muted} onDone={() => setActiveDice(null)} />
+        <DiceTheater theme={visual.key} key={activeDice.id} roll={activeDice} muted={muted} compact={dicePreview?.compact} onDone={() => {
+          if (dicePreview?.repeat) setActiveDice({ ...activeDice, id: `roll-${Date.now()}` });
+          else { setDicePreview(undefined); setActiveDice(null); }
+        }} />
       ) : null}
 
       {/* Utility chrome */}
-      <div className="stage-tools" onClick={(event) => event.stopPropagation()}>
-        {/* Standing summons: late heroes can join mid-tale from this code. */}
-        <span className="stage-join" title="New heroes can join any time — the Weaver will stitch them in">Join with <strong>{campaign.joinCode}</strong></span>
-        <button className="tool-chip" aria-expanded={tomeOpen} onClick={() => { setDrawerOpen(false); setTomeOpen((open) => !open); }}><Icon name="book" />Tome</button>
-        {!debugMode ? <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => { setTomeOpen(false); setDrawerOpen((open) => !open); }}><Icon name="host" />Director</button> : null}
-        {debugMode ? <button className="tool-chip" aria-expanded={debugOpen} onClick={() => setDebugOpen((open) => !open)}><Icon name="grid" />Gallery</button> : null}
-      </div>
-
-      {/* Debug-only Three.js scene overlays (still country / Weaving loom) */}
-      {debugMode && debugScene ? (
-        <div className="debug-scene-overlay" onClick={(event) => event.stopPropagation()}>
-          {debugScene === "still" ? (
-            <StillCountry theme={visual.key} seed={campaign.joinCode} />
-          ) : debugScene === "forge-lobby" ? (
-            <FateScene mode="lobby" theme={visual.key} seed={campaign.joinCode} arrivals={campaign.players.length} />
-          ) : (
-            <Weaving key={previewKey} title={campaign.title} progress={loomProgress} complete={loomProgress >= 1} theme={visual.key} />
-          )}
-          <button className="ghost-button debug-scene-close" onClick={stopPreview}>
-            <Icon name="close" />Close {debugScene === "still" ? "still picture" : debugScene === "forge-lobby" ? "forge (lobby)" : `forge (${Math.round(loomProgress * 100)}%)`}
-          </button>
+      {!debugMode ? <>
+        <div className="stage-tools" onClick={(event) => event.stopPropagation()}>
+          <span className="stage-join" title="New heroes can join any time">Join with <strong>{campaign.joinCode}</strong></span>
+          <button className="tool-chip" aria-expanded={tomeOpen} aria-controls={tomeOpen ? "tome" : undefined} onClick={() => { setDrawerOpen(false); setTomeOpen((open) => !open); }}><Icon name="book" />Tome</button>
+          <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => { setTomeOpen(false); setDrawerOpen((open) => !open); }}><Icon name="host" />Director</button>
         </div>
-      ) : null}
-
-      {debugMode && debugOpen ? (
-        <StageDebugPanel theme={visual.key} mood={moodKey} scene={debugScene} outro={debugOutro} sigil={debugSigil}
-          onTheme={setDebugTheme}
-          onMood={(next) => { setDebugStopped(false); setDebugScene(null); setDebugOutro(null); setDebugMood(next as DebugMoodKey); }}
-          onScene={(scene) => { stopPreview(); setDebugStopped(false); setDebugScene(scene); setPreviewKey((key) => key + 1); if (scene === "loom") playSfx("intro-rise"); }}
-          onOutro={(kind) => { stopPreview(); setDebugStopped(false); setDebugOutro(kind); setPreviewKey((key) => key + 1); playSfx("outro-resolve"); }}
-          onEffect={(...args) => {
-            if (debugScene || debugOutro) {
-              stopPreview();
-              const timer = setTimeout(() => { effectTimers.current.delete(timer); fireEffect(...args); }, 0);
-              effectTimers.current.add(timer);
-            } else fireEffect(...args);
-          }}
-          onMoment={(kind, blow) => { const hero = railPlayers[Math.floor(Math.random() * railPlayers.length)]; if (hero) perform(strikeOf({ kind, id: hero.id, at: 0, share: 0.45 }, blow)); }}
-          onTable={(table) => { setDebugScene(null); setDebugOutro(null); onDebugTable?.(table); }}
-          onDice={previewDice} onBeat={previewBeat} onAmbience={previewAmbience} onBackdrop={previewBackdrop}
-          onSigil={() => setDebugSigil((shown) => !shown)} onTome={() => setTomeOpen(true)}
-          onStop={stopPreview} onReset={resetPreview} onHide={() => setDebugOpen(false)} onExit={onExit}
-        />
-      ) : null}
-
-      {/* The Tome — scrollback */}
-      {tomeOpen ? (
-        <aside className="tome panel" onClick={(event) => event.stopPropagation()}>
-          <div className="tome-head">
-            <h2 className="panel-title">The Tome</h2>
-            <button className="icon-button" aria-label="Close the tome" onClick={() => setTomeOpen(false)}><Icon name="close" /></button>
-          </div>
-          <div className="tome-scroll">
-            {campaign.displayEvents.filter(event => !isSideNotification(event)).slice(-40).map((event) => (
-              <div key={event.id} className={`tome-entry type-${event.type}`}>
-                <span className="tome-speaker" style={{ color: speakerColor(event) }}>
-                  {event.type === "dice" && event.dice
-                    ? `${event.speaker || "Dice"} rolled ${event.dice.total}`
-                    : event.speaker || "—"}
-                </span>
-                <span className="tome-content">{event.content ? renderInline(event.content) : null}</span>
-              </div>
-            ))}
-          </div>
-        </aside>
-      ) : null}
+        {tome}
+      </> : null}
 
       {/* Director's drawer */}
       {drawerOpen ? (
@@ -1493,9 +1435,16 @@ export default function HostStage({
                 <br />
                 {narrationFailure.message}
                 <br />
-                Nothing failed over on its own. The table is waiting for the party leader to switch the
-                model or retry the turn{narrationFailure.canRetry ? "" : " (this turn can't be replayed — the party can simply act again)"}.
+                {narrationFailure.canRetry
+                  ? partyLeader?.away ? "While the leader is away, you can retry this turn on the same model." : "The party leader can change models or retry from the Host tab."
+                  : "The party can act again once the storyteller is ready."}
               </p>
+              {narrationFailure.canRetry && partyLeader?.away && <>
+                <button className="ghost-button" disabled={retryingTurn || !!campaign.dmStatus} onClick={recoverTurn}>
+                  {retryingTurn ? "Retrying…" : "Retry the failed turn"}
+                </button>
+                {retryError && <p className="form-error" role="alert">{retryError}</p>}
+              </>}
             </>
           ) : null}
 
@@ -1531,5 +1480,53 @@ export default function HostStage({
         </aside>
       ) : null}
     </div>
+  );
+  if (!debugMode) return stage;
+  const chooseScene = (scene: DebugScene) => {
+    stopPreview();
+    setDebugStopped(false);
+    setDebugScene(scene);
+    setPreviewKey((key) => key + 1);
+    if (scene === "loom") { setLoomProgress(0); playSfx("intro-rise"); }
+  };
+  const onStage = (show: () => void) => {
+    if (!debugScene && !finale) { show(); return; }
+    stopPreview();
+    const timer = setTimeout(() => { effectTimers.current.delete(timer); show(); }, 0);
+    effectTimers.current.add(timer);
+  };
+  return (
+    <DebugWorkbench options={options} open={debugOpen} tome={tome} onExit={onExit} onStop={stopPreview} onReset={resetPreview}
+      onTome={() => setTomeOpen((open) => !open)} onToggle={() => { setTomeOpen(false); setDebugOpen((open) => tomeOpen || !open); }}
+      preview={debugScene ? <div className="stage screen stage-debug">
+        <DebugSceneView key={previewKey} scene={debugScene} theme={visual.key} mood={mood} options={options} loomProgress={loomProgress} stage={atmosphereRef} />
+      </div> : stage}
+      controls={<StageDebugPanel key={resetKey} stopCount={stopCount} theme={visual.key} mood={moodKey} scene={debugScene} outro={debugOutro} sigil={debugSigil}
+        options={options} change={(patch) => setOptions((v) => ({ ...v, ...patch }))}
+        onTheme={setDebugTheme}
+        onMood={(next) => { setDebugStopped(false); setDebugScene(null); setFinale(null); setDebugMood(next as DebugMoodKey); }}
+        onWorldMood={(next) => { setDebugStopped(false); setDebugMood(next as DebugMoodKey); }}
+        onScene={chooseScene}
+        onFinale={(ending) => { stopPreview(); setDebugStopped(false); setFinale(ending); setPreviewKey((key) => key + 1); playSfx("outro-resolve"); }}
+        onEffect={(...args) => onStage(() => fireEffect(...args))}
+        onWorldEffect={(kind, strength) => {
+          if (debugScene !== "world") chooseScene("world");
+          const burst = () => atmosphereRef.current?.burst(kind, { strength, x: 0.25 });
+          if (debugScene === "world") burst();
+          else {
+            const timer = setTimeout(() => { effectTimers.current.delete(timer); burst(); }, 350);
+            effectTimers.current.add(timer);
+          }
+        }}
+        onClear={() => atmosphereRef.current?.clear()}
+        onMoment={(kind, blow) => onStage(() => {
+          const hero = railPlayers[Math.floor(Math.random() * railPlayers.length)];
+          if (hero) perform(strikeOf({ kind, id: hero.id, at: 0, share: 0.45 }, blow));
+        })}
+        onTable={(table) => { stopPreview(); setDebugStopped(false); setExtraEntries([]); onDebugTable?.(table); }}
+        onRoll={rollPreview} onDice={previewDice} onBeat={previewBeat} onAmbience={previewAmbience} onBackdrop={() => onStage(previewBackdrop)}
+        onSigil={() => onStage(() => setDebugSigil((shown) => !shown))} onTome={() => setTomeOpen(true)}
+      />}
+    />
   );
 }

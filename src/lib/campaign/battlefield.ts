@@ -1,5 +1,6 @@
 import { remediesOf, splitEntry, weaponsOf } from "./kit";
 import { heroName } from "./seats";
+import { isEligible } from "./turns";
 import { FEATURES } from "@/lib/rules/classes";
 import { armorClass, attacksOf, featuresOf, isDead, slotsFor, usesLeft } from "@/lib/rules/sheet";
 import { effectRules, spellOf } from "@/lib/rules/spells";
@@ -54,14 +55,20 @@ export function stepToward(loc: Location, from: string, to: string): string {
   return step;
 }
 
+/** Keep the saved order intact, but only advertise turns that can be played. */
+export function inInitiative(campaign: Pick<Campaign, "players" | "storyCharacters">, loc: Location, id: string) {
+  const hero = campaign.players.find(p => p.id === id);
+  return hero ? standing(hero, loc) && isEligible(hero) : standing(campaign.storyCharacters.find(npc => npc.id === id), loc);
+}
+
 /** Who moves after the active one, for "you're next". */
 export function nextUp(campaign: Pick<Campaign, "players" | "storyCharacters">, loc: Location | undefined): string | undefined {
   const ts = loc?.turnState;
   if (!loc || !ts?.classic || !ts.order?.length) return undefined;
   const from = ts.order.indexOf(ts.activeId || "");
   for (let i = 1; i < ts.order.length; i++) {
-    const id = ts.order[(from + i) % ts.order.length], one = findFighter(campaign as Campaign, id);
-    if (standing(one, loc) && !("away" in one! && one.away)) return id;
+    const id = ts.order[(from + i) % ts.order.length];
+    if (inInitiative(campaign, loc, id)) return id;
   }
   return undefined;
 }

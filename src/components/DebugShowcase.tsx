@@ -7,13 +7,12 @@ import { bgmStop } from "@/lib/client/audio";
 import { ambienceStop } from "@/lib/client/ambience";
 import { sfxStop } from "@/lib/client/sfx";
 import HostStage from "@/components/HostStage";
-import MusicWidget from "@/components/MusicWidget";
 
 const timestamp = "2026-01-01T00:00:00.000Z";
 
 const debugCampaign: Campaign = {
   id: "debug-showcase",
-  title: "Mythweaver UI Showcase",
+  title: "The Third Bell",
   joinCode: "DEBUG",
   status: "active",
   players: [
@@ -41,14 +40,18 @@ const debugCampaign: Campaign = {
       color: "red"
     }
   ],
-  currentScene: "The UI showcase waits beyond the edge of the story.",
-  overview: "Use the debug gallery to preview menus, themes, moods, effects, dice, and the outro.",
+  currentScene: "The ferryman’s gate",
+  overview: "A lantern flickers on the far bank.",
   displayEvents: [
+    { id: "debug-away", type: "system", speaker: "Table", content: "Aster Vale returns to the table.", createdAt: timestamp },
+    { id: "debug-dialogue", type: "dialogue", speaker: "The Adversary", content: "One bell for the ferry. Two for the dead. What do you think the third one means?", createdAt: timestamp },
+    { id: "debug-action", type: "playerAction", speaker: "Aster Vale", content: "I wedge my blade between the rusted bars.", itemUsed: "Star-forged blade", createdAt: timestamp },
+    { id: "debug-roll", type: "dice", speaker: "Aster Vale", dice: { notation: "1d20+3", rolls: [8, 17], d20Mode: "advantage", modifier: 3, total: 20, dc: 15, outcome: "strong-success", reason: "Force open the gate" }, createdAt: timestamp },
     {
       id: "debug-narration",
       type: "narration",
       speaker: "NARRATOR",
-      content: "The stage is yours. Every visual system is ready for inspection.",
+      content: "The gate gives way. Across the water, the ferryman raises a **lantern** and rings the bell a *third* time.",
       createdAt: timestamp
     }
   ],
@@ -58,7 +61,7 @@ const debugCampaign: Campaign = {
   memory: "Debug showcase only.",
   images: [],
   portraits: [],
-  ambience: { mood: "calm", intensity: 0.65, note: "UI preview", updatedAt: timestamp },
+  ambience: { mood: "calm", intensity: 0.65, updatedAt: timestamp },
   effects: [],
   messages: [],
   campaignType: "tabletop",
@@ -67,7 +70,7 @@ const debugCampaign: Campaign = {
   rulesMode: "casual",
   difficulty: "medium",
   rollMode: "standard",
-  questLog: "Inspect every menu\nPreview the final outro",
+  questLog: "Reach the ferry before nightfall\nFind the source of the bell",
   showQuestOnTV: true,
   showQuestOnController: true,
   showPartyInventories: true,
@@ -95,8 +98,30 @@ const SAMPLE: Array<[string, string, string, number, SeatOutcome, string]> = [
 const ROLLED: Record<SeatOutcome, DiceOutcome> = { success: "success", partial: "partial-success", failure: "failure" };
 
 /** A party in the middle of a round, with nothing saved and no storyteller asked. */
-function sampleTable({ heroes, phase, split }: DebugTable, round: number): Partial<Campaign> {
-  if (phase === "fight") return sampleFight(heroes, round);
+function sampleTable({ heroes, phase, split, connection }: DebugTable, round: number): Partial<Campaign> {
+  if (phase === "fight") {
+    const fight = sampleFight(heroes, round);
+    if (!connection) return fight;
+    // Exercise the same rail, turn indicator, table notice and Tome as play
+    // without ever acquiring a seat or submitting a move to a real campaign.
+    const resumed = connection === "resumed";
+    const activeId = fight.players!.at(-1)!.id;
+    const affected = fight.players!.filter(p => connection !== "partial" || p.id !== activeId);
+    for (const player of affected) player.away = !resumed;
+    const names = affected.map(p => p.characterName).join(", ");
+    const turn = fight.locations![0].turnState!;
+    turn.activeId = activeId;
+    fight.turnState = turn;
+    fight.seatMoves = {};
+    fight.overview = connection === "paused" ? "The fight waits for a hero to return."
+      : `It’s ${fight.players!.at(-1)!.characterName}’s turn on the bridge.`;
+    fight.displayEvents = [...debugCampaign.displayEvents, {
+      id: `debug-${round}-connection`, createdAt: new Date().toISOString(), locationId: "bridge",
+      type: "system", speaker: "SYSTEM", about: affected.map(p => p.id),
+      content: `${names} ${resumed ? "reconnected to" : "disconnected from"} the table.`,
+    }];
+    return fight;
+  }
   const cast = SAMPLE.slice(0, heroes), id = (i: number) => `debug-hero-${i}`, at = new Date().toISOString();
   const event = (e: Partial<DisplayEvent> & Pick<DisplayEvent, "type">, n: string): DisplayEvent => ({ id: `debug-${round}-${n}`, createdAt: at, ...e });
   const passages = [
@@ -181,7 +206,6 @@ export default function DebugShowcase({ onExit }: { onExit: () => void }) {
     <>
       <HostStage campaign={campaign} onExit={onExit} theme="fantasy" debugMode
         onDebugTable={(next) => setTable((now) => ({ ...next, round: (now?.round ?? 0) + 1 }))} />
-      <MusicWidget />
     </>
   );
 }

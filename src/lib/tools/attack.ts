@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Campaign } from "@/lib/campaign/types";
 import { safePushDisplayEvent } from "@/lib/campaign/store";
+import { awaitingEntry } from "@/lib/campaign/turns";
 import { clampD20Dc, difficultyDcBias, foeDcBias, judgeD20Outcome, rollD20Mode, rollDice } from "./dice";
 
 export type AttackContext = { actionKey: string; enemyPhase: boolean };
@@ -22,6 +23,9 @@ export function resolveAttack(campaign: Campaign, args: Record<string, unknown>,
   const attacker = entities.find(e => e.id === args.attackerId);
   const target = entities.find(e => e.id === args.targetId);
   if (!attacker || !target || attacker === target) throw new Error("Choose distinct existing attacker and target IDs.");
+  if (campaign.players.some(p => (p === attacker || p === target) && (p.away || awaitingEntry(p)))) {
+    throw new Error("Both combatants must be present in the fight.");
+  }
   const isNpc = campaign.storyCharacters.includes(attacker as Campaign["storyCharacters"][number]);
   if (isNpc && !context.enemyPhase) throw new Error("NPC compound attacks are only allowed in the enemy phase; use individual tools for reactions.");
   if (!isNpc && context.enemyPhase) throw new Error("The enemy phase cannot attack on behalf of a player.");

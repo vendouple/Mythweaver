@@ -10,10 +10,13 @@ import StillCountry from "@/components/three/StillCountry";
  */
 export default function HostTakeoverPrompt({
   mode,
-  onTakeover
+  onTakeover, busy, error, onExit
 }: {
   mode: "conflict" | "deposed";
   onTakeover: () => void;
+  busy: boolean;
+  error: string;
+  onExit: () => void;
 }) {
   const copy =
     mode === "conflict"
@@ -35,9 +38,11 @@ export default function HostTakeoverPrompt({
       <div className="loading-center is-plate">
         <h1 className="panel-title">{copy.title}</h1>
         <p className="panel-hint">{copy.body}</p>
-        <button className="primary-button" onClick={onTakeover}>
+        <button className="primary-button" onClick={onTakeover} disabled={busy}>
           {copy.action}
         </button>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <button className="ghost-button" onClick={onExit}>Back to title screen</button>
       </div>
     </div>
   );

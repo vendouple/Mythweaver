@@ -1,8 +1,8 @@
 import { advanceCombatAndRunEnemies, closeBeat, resolveExplorationRound, runDungeonMaster, serverError, serverLog } from "./chat";
 import { applyFocus, ensureLocations, getCampaign, getCampaignLock, reconcilePresence, safePushDisplayEvent, saveCampaign } from "@/lib/campaign/store";
 import { collectMoves, movesFiled, setTelling } from "@/lib/campaign/live";
-import { fightBrief, fightMoveProblem, noteTold, passTurn, playFightMove, playFoes, roundTold } from "@/lib/campaign/fight";
-import { readyLocations, syncFocusedMirror, turnMode } from "@/lib/campaign/turns";
+import { fightBrief, fightMoveProblem, noteTold, passTurn, playFightMove, playFoes, roundTold, seatArrivals } from "@/lib/campaign/fight";
+import { ENEMY_SLOT, isEligible, readyLocations, syncFocusedMirror, turnMode } from "@/lib/campaign/turns";
 import type { Campaign, Location } from "@/lib/campaign/types";
 
 /**
@@ -48,13 +48,15 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
     const campaign = await getCampaign(campaignId);
     if (campaign.status !== "active") return false;
     ensureLocations(campaign);
-    const present = notePresence(campaign), moves = collectMoves(campaign);
+    const present = reconcilePresence(campaign), moves = collectMoves(campaign);
+    let seated = false;
+    for (const place of campaign.locations!) if (seatArrivals(campaign, place)) seated = true;
     const save = async () => { await saveCampaign(campaign); movesFiled(campaignId, moves); };
     const loc = readyLocations(campaign, forced)[0];
     if (!loc) {
       // "Go now" with nobody decided means nothing; it must not rush the next round.
       forced.clear();
-      if (present || moves.size) await save();
+      if (present || seated || moves.size) await save();
       return false;
     }
     forced.delete(loc.id);
@@ -64,6 +66,11 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
     if (turnMode(loc) !== "combat") {
       await save();
       await resolveExplorationRound(campaignId, loc.id);
+      return true;
+    }
+    if (loc.turnState!.advancePending || (!loc.turnState!.classic && loc.turnState!.activeId === ENEMY_SLOT)) {
+      await save();
+      await advanceCombatAndRunEnemies(campaignId, loc.id);
       return true;
     }
     if (loc.turnState!.telling) {
@@ -76,8 +83,17 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
       await save();
       return true;
     }
-    const playerId = loc.turnState!.activeId!, move = loc.pendingActions![playerId];
-    const player = campaign.players.find((p) => p.id === playerId)!;
+    const playerId = loc.turnState!.activeId!;
+    const player = campaign.players.find((p) => p.id === playerId);
+    // Skip timed-out combatants only when another hero can still play here.
+    // Their initiative slot survives the outage.
+    if (!player || player.locationId !== loc.id || !isEligible(player)) {
+      if (loc.pendingActions) delete loc.pendingActions[playerId];
+      await save();
+      await advanceCombatAndRunEnemies(campaignId, loc.id, false);
+      return true;
+    }
+    const move = loc.pendingActions![playerId];
     actor = { id: playerId, name: player.characterName || player.name };
     delete loc.pendingActions![playerId];
     if (move.fight) {
@@ -91,7 +107,7 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
       return true;
     }
     await save();
-    await runDungeonMaster(campaignId, actor.name, move.action, { playerId, displayAction: move.display, actionId: move.actionId, say: move.say });
+    await runDungeonMaster(campaignId, actor.name, move.action, { playerId, displayAction: move.display, actionId: move.actionId, say: move.say, combatActor: playerId });
     if (loc.turnState!.classic) await noteTelling(campaignId, loc.id, actor.name, move.display || move.action);
     await advanceCombatAndRunEnemies(campaignId, loc.id);
     return true;
@@ -130,18 +146,6 @@ async function noteTelling(campaignId: string, locationId: string, who: string, 
   if (!loc?.turnState?.classic) return;
   noteTold(loc, who, what);
   await saveCampaign(campaign);
-}
-
-/** Say who dropped off or came back, so an absent hero never holds up a round. */
-export function notePresence(campaign: Campaign): boolean {
-  const { wentAway, returned } = reconcilePresence(campaign);
-  const say = (id: string, what: string) => {
-    const p = campaign.players.find((x) => x.id === id);
-    if (p) safePushDisplayEvent(campaign, { type: "system", speaker: "SYSTEM", content: `${p.characterName || p.name} ${what}` });
-  };
-  wentAway.forEach((id) => say(id, "slips from the weave — disconnected."));
-  returned.forEach((id) => say(id, "returns to the table."));
-  return wentAway.length + returned.length > 0;
 }
 
 /**

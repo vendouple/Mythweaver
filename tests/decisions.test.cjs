@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const decisions = require('../src/lib/aqua/decisions.ts');
+const { compoundAttacksEnabled } = require('../src/lib/campaign/direction.ts');
 const store = require('../src/lib/campaign/store.ts');
 const client = require('../src/lib/aqua/client.ts');
 const images = require('../src/lib/aqua/images.ts');
@@ -19,14 +19,13 @@ function setup(t, values = {}) {
   t.mock.method(store, 'logCampaignEvent', async (...args) => { logs.push(args); });
   return logs;
 }
-test('legacy Decisions credentials cannot enable creative direction; attacks are independent', t => {
+test('compound attacks remain independent of retired Decisions credentials', t => {
   setup(t, { DECISION_STAGE_ENABLED: 'true', DECISION_BACKDROP_ENABLED: 'true', COMPOUND_ATTACKS_ENABLED: '' });
-  let config = decisions.decisionConfig();
-  assert.equal(config.stage, false); assert.equal(config.backdrop, false); assert.equal(config.compoundAttacks, true);
+  assert.equal(compoundAttacksEnabled(), true);
   process.env.DECISION_API_KEY = '';
-  assert.equal(decisions.decisionConfig().compoundAttacks, true);
+  assert.equal(compoundAttacksEnabled(), true);
   process.env.COMPOUND_ATTACKS_ENABLED = 'false';
-  assert.equal(decisions.decisionConfig().compoundAttacks, false);
+  assert.equal(compoundAttacksEnabled(), false);
 });
 
 test('clear DMaster progress is visible without debug verbosity and redacts credentials', t => {
@@ -37,84 +36,7 @@ test('clear DMaster progress is visible without debug verbosity and redacts cred
   assert.match(logs.console[0], /\[DMaster\].*\[DECISION\].*Selecting mood/);
   assert.doesNotMatch(logs.console[0], /sk-example|\n/);
 });
-const question = decisions.choiceQuestion('route', 'Select a route.', [{ value: 'keep', description: 'Keep.' }, { value: 'change', description: 'Change.' }]);
-function answer(q, selected, p = .99, confidence = .99) {
-  return { type: 'choice', name: q.name, choice: selected, confidence,
-    probabilities: q.choices.map(c => ({ value: c.value, probability: c.value === selected ? p : (1 - p) / (q.choices.length - 1) })) };
-}
-test('Decisions uses its own custom base path and key, without chat-specific options', async t => {
-  setup(t, { DECISION_BASE_URL: 'https://decision.test/custom/v1///', DECISION_API_KEY: 'separate-key', API_KEY: 'narration-key', CHAT_REASONING_EFFORT: 'high' });
-  t.mock.method(global, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://decision.test/custom/v1/decisions');
-    assert.equal(init.headers.Authorization, 'Bearer separate-key');
-    assert.equal(init.redirect, 'error');
-    assert.equal(init.cache, 'no-store');
-    const body = JSON.parse(init.body);
-    assert.equal(body.model, 'gpt-6-luna');
-    assert.equal(body.reasoning_effort, undefined);
-    return { ok: true, json: async () => ({ answers: [answer(question, 'change')], usage: { input_tokens: 12 } }) };
-  });
-  const result = await decisions.requestDecisions('test-only', 'test', 'evidence', [question]);
-  assert.equal(decisions.acceptedChoice(result.answers.route, .85), 'change');
-});
-test('Pollinations native Decisions sends state/questions records and normalizes probability maps', async t => {
-  setup(t, { DECISION_BASE_URL: 'https://gen.pollinations.ai/alpha', DECISION_MODEL: 'microsoft/microsoft-decision-1' });
-  t.mock.method(global, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://gen.pollinations.ai/alpha/decisions');
-    const request = JSON.parse(init.body);
-    assert.equal(request.state, 'A quiet room.');
-    assert.deepEqual(Object.keys(request.questions.route.criteria), ['keep', 'change']);
-    assert.equal(request.input, undefined);
-    return { ok: true, json: async () => ({ answers: { route: { type: 'choice', choice: 'keep', confidence: .99, probabilities: { keep: .99, change: .01 } } } }) };
-  });
-  const result = await decisions.requestDecisions('test-only', 'native-test', 'A quiet room.', [question]);
-  assert.equal(result.status, 'ok');
-  assert.equal(decisions.acceptedChoice(result.answers.route, .85), 'keep');
-});
-test('missing separate key never sends narration credentials; insecure URL credentials are rejected', async t => {
-  setup(t, { DECISION_API_KEY: '', API_KEY: 'never-send-me' });
-  t.mock.method(global, 'fetch', async () => { throw new Error('must not fetch'); });
-  assert.equal((await decisions.requestDecisions('test-only', 'test', '', [question])).status, 'unconfigured');
-  process.env.DECISION_API_KEY = 'explicit';
-  process.env.DECISION_BASE_URL = 'https://user:password@decision.test/v1';
-  assert.equal((await decisions.requestDecisions('test-only', 'test', '', [question])).status, 'error');
-});
-test('malformed, duplicate, unknown and non-finite answers never become decisions', async t => {
-  setup(t);
-  const valid = answer(question, 'change');
-  const bad = [[], [valid, valid], [{ ...valid, name: 'unknown' }], [{ ...valid, choice: 'invented' }],
-    [{ ...valid, confidence: NaN }], [{ ...valid, probabilities: [{ value: 'change', probability: 1 }, { value: 'change', probability: 0 }] }],
-    [{ ...valid, probabilities: [{ value: 'change', probability: .9 }, { value: 'keep', probability: .9 }] }]];
-  for (let i = 0; i < bad.length; i++) {
-    process.env.DECISION_API_KEY = `schema-${i}`;
-    t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ answers: bad[i] }) }));
-    assert.equal((await decisions.requestDecisions('test-only', 'test', '', [question])).status, 'error');
-  }
-});
-test('refusals and low confidence/probability leave decisions unaccepted', async t => {
-  setup(t);
-  t.mock.method(global, 'fetch', async () => ({ ok: true, json: async () => ({ answers: [{ name: 'route', type: 'refusal' }] }) }));
-  assert.equal(decisions.acceptedChoice((await decisions.requestDecisions('test-only', 'test', '', [question])).answers.route, .8), undefined);
-  assert.equal(decisions.acceptedChoice(answer(question, 'change', .7, .99), .8), undefined);
-  assert.equal(decisions.acceptedChoice(answer(question, 'change', .99, .7), .8), undefined);
-});
-test('failures are not retried, trigger cooldown, and never log provider-echoed secrets', async t => {
-  const logs = setup(t);
-  let requests = 0;
-  t.mock.method(global, 'fetch', async () => { requests++; return { ok: false, status: 401, text: async () => 'secret-provider-body' }; });
-  for (let i = 0; i < 3; i++) assert.equal((await decisions.requestDecisions('test-only', 'test', '', [question])).status, 'error');
-  assert.equal((await decisions.requestDecisions('test-only', 'test', '', [question])).status, 'cooldown');
-  assert.equal(requests, 3);
-  assert.doesNotMatch(JSON.stringify(logs), /secret-provider-body|test-key/);
-});
-test('total deadline aborts a response whose body never finishes', async t => {
-  setup(t, { DECISION_TIMEOUT_MS: '100' });
-  let signal;
-  t.mock.method(global, 'fetch', async (_url, init) => { signal = init.signal; return { ok: true, json: () => new Promise(() => {}) }; });
-  const result = await decisions.requestDecisions('test-only', 'test', '', [question]);
-  assert.equal(result.status, 'error');
-  assert.equal(signal.aborted, true);
-});
+
 function campaignFixture(t) {
   const c = { id: 'decisions-test-only', status: 'active', title: 'Test', players: [{ id: 'hero', name: 'Hero', inventory: [], abilities: [], stats: [{ name: 'HP', value: 20, maxValue: 20 }], locationId: 'room' }],
     campaignType: 'tabletop', difficulty: 'medium', storyCharacters: [{ id: 'guard', name: 'Guard', portraitUrl: '/guard.png', locationId: 'room', stats: [{ name: 'HP', value: 10, maxValue: 10 }] }],

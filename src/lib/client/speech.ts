@@ -25,6 +25,9 @@ export function useTtsSpeech(campaignId: string, newestBatch: string | undefined
   const serialRef = useRef(0);
   const requestRef = useRef<AbortController | null>(null);
   const volumeRef = useRef(volume);
+  // A new batch from another group must not restart the current line.
+  const newestBatchRef = useRef(newestBatch);
+  newestBatchRef.current = newestBatch;
   const [status, setStatus] = useState<SpeechStatus>("idle");
 
   const stop = useCallback(() => {
@@ -54,7 +57,7 @@ export function useTtsSpeech(campaignId: string, newestBatch: string | undefined
   const speak = useCallback(async (clipId: string, ownBatch?: string): Promise<boolean> => {
     stop();
     // A passage may belong to an earlier batch than the newest one.
-    const batchId = ownBatch || newestBatch;
+    const batchId = ownBatch || newestBatchRef.current;
     if (!enabled || !batchId || !clipId) return false;
     const serial = serialRef.current;
     const controller = new AbortController();
@@ -108,7 +111,7 @@ export function useTtsSpeech(campaignId: string, newestBatch: string | undefined
         requestRef.current = null;
       }
     }
-  }, [newestBatch, campaignId, enabled, hostToken, stop]);
+  }, [campaignId, enabled, hostToken, stop]);
 
   /** How far the voice has come, 0 to 1. Undefined while nobody speaks. */
   const heard = useCallback(() => {

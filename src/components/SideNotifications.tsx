@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DisplayEvent } from "@/lib/campaign/types";
-import { isSideNotification, notificationTitle } from "@/lib/campaign/notifications";
+import { isSideNotification, notificationTitle, supersedesNotice } from "@/lib/campaign/notifications";
 import Icon from "./Icon";
 
 export default function SideNotifications({ events }: { events: DisplayEvent[] }) {
@@ -12,7 +12,14 @@ export default function SideNotifications({ events }: { events: DisplayEvent[] }
     if (!seen.current) { seen.current = new Set(events.map(e => e.id)); return; }
     const fresh = events.filter(e => !seen.current!.has(e.id) && isSideNotification(e));
     seen.current = new Set(events.map(e => e.id));
-    if (fresh.length) setNotices(previous => [...previous, ...fresh.map(event => ({ event, expires: Date.now() + 6500 }))].slice(-3));
+    if (fresh.length) setNotices(previous => {
+      let next = previous;
+      for (const event of fresh) {
+        next = next.filter(n => !supersedesNotice(event, n.event));
+        next.push({ event, expires: Date.now() + 6500 });
+      }
+      return next.slice(-3);
+    });
   }, [events]);
   useEffect(() => {
     if (!notices.length) return;

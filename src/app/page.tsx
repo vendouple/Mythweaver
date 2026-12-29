@@ -8,7 +8,7 @@ import FateScene from "@/components/three/FateScene";
 import Portal from "@/components/Portal";
 import CreateWizard from "@/components/CreateWizard";
 import HostExperience from "@/components/HostExperience";
-import JoinFlow from "@/components/JoinFlow";
+import JoinFlow, { pendingJoin } from "@/components/JoinFlow";
 import Controller from "@/components/Controller";
 import DebugShowcase from "@/components/DebugShowcase";
 
@@ -42,7 +42,7 @@ export default function Home() {
       setView({ kind: "debug" });
     } else if (isController) {
       const seat = loadSeat();
-      if (seat && !code) {
+      if (seat && !code && !pendingJoin()) {
         setView({ kind: "controller", seat });
       } else {
         setView({ kind: "join", initialCode: code || undefined });

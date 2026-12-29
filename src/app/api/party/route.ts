@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, ensureLocations, getFocusedLocation, getPlayerLocation, applyFocus, playerLastSeen, DEPARTURE_WEAVE_GRACE_MS, claimHostSession, isHostSessionToken, logCampaignEvent } from "@/lib/campaign/store";
+import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, ensureLocations, getFocusedLocation, getPlayerLocation, applyFocus, leaveSeat, ownsSeat, reconcilePresence, claimHostSession, isHostSessionToken, isHostHeartbeatActive, seatIsAway, logCampaignEvent, archiveTomeEdit } from "@/lib/campaign/store";
 import { listChatTargets, DEFAULT_CHAT_TARGET_ID, isChatTargetConfigured } from "@/lib/aqua/client";
-import { runRounds, notePresence } from "@/lib/aqua/rounds";
-import { effectiveDeadline, projectLive, reportPlayback, setTelling, withdrawMove } from "@/lib/campaign/live";
-import { runDungeonMaster, repaintBackdrop, advanceCombatAndRunEnemies, closeBeat, waitForDmIdle, buildAbsenceBriefing, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
-import { turnMode, syncFocusedMirror, getActiveLocation } from "@/lib/campaign/turns";
+import { observeTable } from "@/lib/aqua/presence";
+import { runRounds } from "@/lib/aqua/rounds";
+import { effectiveDeadline, projectLive, reportPlayback, setTelling } from "@/lib/campaign/live";
+import { runDungeonMaster, repaintBackdrop, advanceCombatAndRunEnemies, closeBeat, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
+import { turnMode, eligiblePlayerIdsInLocation, getActiveLocation, hasStory, ENEMY_SLOT } from "@/lib/campaign/turns";
 import type { Campaign } from "@/lib/campaign/types";
 import { isValidVoiceId } from "@/lib/tts/voices";
 import { ttsApiConfig } from "@/lib/tts/provider";
@@ -36,11 +37,11 @@ export const dynamic = "force-dynamic";
 type PartyAuthority = "leader" | "host" | "tv" | "player" | "open";
 
 const ACTION_AUTHORITY: Record<string, PartyAuthority> = {
-  start: "leader",
+  start: "host",
   switchModel: "leader",
   transferHost: "leader",
   retryHousekeeping: "leader",
-  retryFailedTurn: "leader",
+  retryFailedTurn: "host",
   sway: "host",
   nudge: "host",
   resolveRound: "host",
@@ -53,7 +54,6 @@ const ACTION_AUTHORITY: Record<string, PartyAuthority> = {
   editMessage: "host",
   editEvent: "host",
   presenting: "tv",
-  sweepPresence: "tv",
   leave: "player",
   claimHost: "open",
   listChatTargets: "open",
@@ -74,10 +74,19 @@ function authorize(subject: Campaign, action: string, body: Record<string, unkno
   if (authority === "open") return undefined;
   const actorId = String(body.playerId || "");
   const hostToken = String(body.hostToken || "").trim();
-  const isJoinedPlayer = !!actorId && subject.players.some((player) => player.id === actorId);
+  const actor = actorId && subject.players.find(player => player.id === actorId);
+  const isJoinedPlayer = !!actor && ownsSeat(actor, body.seatToken) && (!actor.left || action === "leave");
   // No leader claimed yet → any seated player counts as the host.
-  const isLeader = subject.partyLeaderId ? subject.partyLeaderId === actorId : isJoinedPlayer;
+  const isLeader = isJoinedPlayer && (!subject.partyLeaderId || subject.partyLeaderId === actorId);
   const isTv = !!hostToken && isHostSessionToken(subject.id, hostToken);
+  // A disconnected leader cannot recover a stalled fight. The current TV
+  // can replay that same turn while the leader is away, never switch models.
+  if (action === "retryFailedTurn" && !isLeader && isTv) {
+    const leader = subject.players.find(p => p.id === subject.partyLeaderId);
+    if (!isHostHeartbeatActive(subject.id) || (leader && !seatIsAway(subject.id, leader))) {
+      return NextResponse.json({ error: "The party leader can retry this turn from their phone." }, { status: 403 });
+    }
+  }
   const allowed =
     authority === "leader" ? isLeader
       : authority === "host" ? (isLeader || isTv)
@@ -120,6 +129,7 @@ export async function POST(request: Request) {
       // narration failure so both surfaces can show WHY the host is being asked
       // to pick, and offer the retry.
       const targets = listChatTargets();
+      const { payload, ...failure } = campaign.narrationFailure || {};
       return NextResponse.json({
         targets,
         selectedChatTargetId: campaign.selectedChatTargetId || DEFAULT_CHAT_TARGET_ID,
@@ -128,35 +138,58 @@ export async function POST(request: Request) {
         // rather than showing a selector stuck on a target that is gone.
         selectedTargetConfigured: isChatTargetConfigured(campaign.selectedChatTargetId),
         narrationFailure: campaign.narrationFailure
-          ? { ...campaign.narrationFailure, canRetry: !!campaign.narrationFailure.payload && !campaign.dmStatus }
+          ? { ...failure, canRetry: !!payload && !campaign.dmStatus }
           : undefined
       });
     }
 
+    // A new TV must be able to take over even halfway through a slow call.
+    if (action === "claimHost") {
+      const token = String(body.hostToken || "").trim();
+      if (!token) return NextResponse.json({ error: "hostToken is required" }, { status: 400 });
+      await getCampaign(campaignId);
+      claimHostSession(campaignId, token);
+      return NextResponse.json({ ok: true });
+    }
+    // A second tap or a lost start acknowledgement can be answered from
+    // the running opening, without waiting behind the first provider call.
+    if (action === "start" || action === "retryFailedTurn") {
+      const campaign = await getCampaign(campaignId, "table");
+      const denied = authorize(campaign, action, body);
+      if (denied) return denied;
+      if (action === "start" && campaign.status === "active" && (!body.retryOpening || campaign.dmStatus || hasStory(campaign))) {
+        return NextResponse.json({ campaign });
+      }
+      if (action === "retryFailedTurn" && campaign.dmStatus) return NextResponse.json({ error: "The Weaver is already working." }, { status: 409 });
+    }
+
     // These must not wait for the storyteller either, so they stay outside the lock.
     if (action === "presenting" || action === "resolveRound") {
-      const campaign = ensureLocations(await getCampaign(campaignId));
+      const campaign = ensureLocations(await getCampaign(campaignId, "table"));
       const denied = authorize(campaign, action, body);
       if (denied) return denied;
       if (action === "presenting") {
         // What the TV still has to play. Phones in those places stay locked and their timers wait.
-        reportPlayback(campaignId, { active: !!body.active, locationIds: Array.isArray(body.locationIds) ? body.locationIds.map(String) : undefined });
+        const order = Number.isSafeInteger(body.sequence) ? { host: String(body.hostToken), sequence: Number(body.sequence) } : undefined;
+        reportPlayback(campaignId, { active: !!body.active, locationIds: Array.isArray(body.locationIds) ? body.locationIds.map(String) : undefined }, Date.now(), order);
         return NextResponse.json({ ok: true });
       }
       // Go with whoever has decided: the leader's "go now", or the TV when a round's time is up.
       const loc = campaign.locations!.find((l) => l.id === String(body.locationId || "")) || getPlayerLocation(campaign, String(body.playerId || ""));
       const due = Date.parse(projectLive(campaign).locations!.find((l) => l.id === loc.id)?.turnState?.deadlineAt || "");
-      if (campaign.status === "active" && turnMode(loc) === "exploration" && (!body.auto || Date.now() > due)) runRounds(campaignId, loc.id);
+      if (campaign.status === "active" && turnMode(loc) === "exploration" &&
+          (!body.auto || (Date.now() > due && (!body.deadlineAt || Date.parse(String(body.deadlineAt)) === due)))) runRounds(campaignId, loc.id);
       return NextResponse.json({ ok: true });
     }
 
-    let isReleased = false;
     const release = await getCampaignLock(campaignId).acquire();
-    const safeRelease = () => {
-      if (!isReleased) {
-        isReleased = true;
-        release();
-      }
+    let handedOff = false;
+    // Hand the currently held lock directly to background work. Releasing
+    // and queueing again allowed a second start/retry to slip between them.
+    const background = (task: () => Promise<void>) => {
+      handedOff = true;
+      void task().catch(err => serverError("API party background", `Failed to finish ${action} for ${campaignId}`, err))
+        .finally(() => { release(); runRounds(campaignId); });
     };
 
     try {
@@ -166,13 +199,22 @@ export async function POST(request: Request) {
       if (action === "start") {
         const campaign = await getCampaign(campaignId);
 
-        // Duplicate start guard: if campaign is already active, return immediately
-        if (campaign.status === "active") {
-          serverLog("API party", `Campaign ${campaignId} is already active, skipping start initialization.`);
-          return NextResponse.json({ campaign });
+        const resuming = campaign.status === "active" && body.retryOpening === true && !campaign.dmStatus && !hasStory(campaign)
+          && (body.failureAt || "") === (campaign.narrationFailure?.at || "");
+        if (campaign.status === "active" && !resuming) return NextResponse.json({ campaign });
+        if (campaign.status !== "lobby" && !resuming) return NextResponse.json({ error: "This adventure has ended." }, { status: 409 });
+        if (reconcilePresence(campaign)) await saveCampaign(campaign);
+        if (campaign.players.some(p => !p.away && p.status === "Generating profile...")) {
+          observeTable(campaign);
+          return NextResponse.json({ error: "Wait for the remaining character sheets to finish." }, { status: 409 });
         }
-
+        if (!campaign.players.some(p => !p.away)) return NextResponse.json({ error: "Wait for at least one player to reconnect." }, { status: 409 });
+        // Lobby seats that never entered the opening get a proper arrival,
+        // not a departure from a story they were never in.
+        for (const player of campaign.players) player.arrivalPending = player.away || undefined;
         campaign.status = "active";
+        campaign.dmStatus = "Preparing the initial scenario...";
+        campaign.dmPhase = "signal";
         campaign.overview = "The Dungeon Master is preparing the opening scene...";
         campaign.currentScene = "A quiet chamber where legends begin. The air is thick with anticipation.";
         await saveCampaign(campaign);
@@ -182,7 +224,7 @@ export async function POST(request: Request) {
           campaign.campaignType === "dnd"
             ? `Campaign type: Dungeons & Dragons (${campaign.rulesMode === "full" ? "full 5e rules" : "rules-light D&D"}).`
             : "Campaign type: standard tabletop RPG, not D&D. Preserve the setup's genre and do not add fantasy/D&D assumptions unless already present.",
-          "Do these steps in order:",
+          "Batch independent setup tools together. Read required results before finishing:",
           "1. Call generate_image for the opening background, and call update_location to seed the opening scene's objects, cover, exits, hazards, and a few useful narrative zones.",
           "2. Call write_campaign_file for quest_log.md with only the first active objective and immediate tasks, and write_campaign_file for storyline.md with your private arc (chapters, intended ending, 'Current: Chapter 1').",
           "3. If no ending/goal exists, decide hidden high-level win/loss conditions in storyline.md but do not put them in quest_log.md.",
@@ -194,23 +236,9 @@ export async function POST(request: Request) {
           campaign.startingStory.trim() ? `Starting background story to adapt: ${campaign.startingStory}` : "No starting story was provided; adapt the joined player backgrounds into an opening scene."
         ].filter(Boolean).join("\n");
 
-        // Release the HTTP request thread lock
-        safeRelease();
-
-        // Run campaign start narrative and image generation in the background
-        (async () => {
-          const bgRelease = await getCampaignLock(campaignId).acquire();
-          try {
-            serverLog("API party background", `Starting campaign setup narrative in background for campaign: ${campaignId}`);
-            await runDungeonMaster(campaignId, "Party Leader", opener, { hiddenUserMessage: true });
-            serverLog("API party background", `Campaign setup narrative completed successfully in background for campaign: ${campaignId}`);
-          } catch (err) {
-            serverError("API party background", `Failed to complete campaign setup narrative in background for campaign: ${campaignId}`, err);
-          } finally {
-            bgRelease();
-            runRounds(campaignId);
-          }
-        })();
+        background(async () => {
+          await runDungeonMaster(campaignId, "Party Leader", opener, { hiddenUserMessage: true });
+        });
 
         return NextResponse.json({ campaign });
       }
@@ -245,8 +273,18 @@ export async function POST(request: Request) {
         if (campaign.status !== "active" || turnMode(loc) !== "combat") {
           return NextResponse.json({ campaign });
         }
-        if (body.auto && !(Date.now() > Date.parse(effectiveDeadline(campaign, loc) || ""))) return NextResponse.json({ campaign });
-        if (loc.turnState?.telling || loc.turnState?.foes?.includes(loc.turnState.activeId || "")) {
+        if (reconcilePresence(campaign)) await saveCampaign(campaign);
+        if (!eligiblePlayerIdsInLocation(campaign, loc.id).length) return NextResponse.json({ campaign });
+        // A timeout from an earlier TV poll may cross an accepted move.
+        const latest = projectLive(campaign).locations?.find(place => place.id === loc.id);
+        if (latest?.pendingActions?.[loc.turnState?.activeId || ""]) {
+          runRounds(campaignId);
+          return NextResponse.json({ campaign });
+        }
+        if (body.auto && body.activeId && body.activeId !== loc.turnState?.activeId) return NextResponse.json({ campaign });
+        const due = effectiveDeadline(campaign, loc);
+        if (body.auto && (!(Date.now() > Date.parse(due || "")) || (body.deadlineAt && body.deadlineAt !== due))) return NextResponse.json({ campaign });
+        if (loc.turnState?.advancePending || loc.turnState?.telling || loc.turnState?.activeId === ENEMY_SLOT || loc.turnState?.foes?.includes(loc.turnState.activeId || "")) {
           // Not a player's turn: something was interrupted, so pick the fight up where it stopped.
           runRounds(campaignId);
           return NextResponse.json({ campaign });
@@ -262,7 +300,7 @@ export async function POST(request: Request) {
           await saveCampaign(campaign);
         }
         serverLog("API party", `Skipping combat turn for ${campaignId}/${loc.id} (active=${activeId}, auto=${!!body.auto})`);
-        const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id);
+        const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id, false);
         runRounds(campaignId);
         return NextResponse.json({ campaign: fresh });
       }
@@ -272,30 +310,15 @@ export async function POST(request: Request) {
         ensureLocations(campaign);
         const pid = String(body.playerId || "");
         const player = campaign.players.find((p) => p.id === pid);
-        if (!player) return NextResponse.json({ campaign });
-        player.away = true;
-        // Deliberate intent shouldn't wait out the accidental-disconnect
-        // grace: backdate so the departure weave's grace check is already
-        // satisfied and it narrates on the very next sweep, as before.
-        player.awaySince = Date.now() - DEPARTURE_WEAVE_GRACE_MS;
+        if (campaign.status === "completed" || !player || player.left) return NextResponse.json({ campaign });
+        leaveSeat(campaign, player, true);
         safePushDisplayEvent(campaign, {
-          type: "system",
-          speaker: "SYSTEM",
+          type: "system", speaker: "SYSTEM", about: [pid], locationId: player.locationId,
           content: `${player.characterName || player.name} steps away from the table.`
         });
-        const loc = getPlayerLocation(campaign, pid);
-        withdrawMove(campaignId, pid);
-        if (loc.pendingActions) delete loc.pendingActions[pid];
-        syncFocusedMirror(campaign);
         await saveCampaign(campaign);
-        // If it was their combat turn, pass initiative on in that location.
-        if (turnMode(loc) === "combat" && loc.turnState?.activeId === pid) {
-          const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id);
-          runRounds(campaignId);
-          return NextResponse.json({ campaign: fresh });
-        }
-        // Everyone still here may already have decided.
-        runRounds(campaignId);
+        if (campaign.status === "active") runRounds(campaignId);
+        observeTable(campaign);
         return NextResponse.json({ campaign });
       }
 
@@ -358,6 +381,7 @@ export async function POST(request: Request) {
         }
 
         await saveCampaign(campaign);
+        await archiveTomeEdit(campaign, event);
         return NextResponse.json({ campaign });
       }
 
@@ -380,118 +404,6 @@ export async function POST(request: Request) {
         });
         await saveCampaign(campaign);
         return NextResponse.json({ campaign });
-      }
-
-      if (action === "sweepPresence") {
-        // TV-driven presence backstop. Presence normally reconciles only when
-        // someone acts, so a quiet table never notices a vanished phone. The
-        // host sweeps every few seconds: flip timed-out players away, note the
-        // transitions in the chronicle, and — one hero per sweep, never while
-        // another turn runs — weave a departure out of (or a woven-out
-        // returner back into) the story as a background DM turn. The pause
-        // spinner on the TV keys off the dmStatus these turns set.
-        const campaign = await getCampaign(campaignId);
-        if (campaign.status !== "active") return NextResponse.json({ campaign });
-        const storyStarted = campaign.displayEvents.some((e) => e.type === "narration" || e.type === "dialogue");
-        const presenceChanged = notePresence(campaign);
-        // A round must not wait for someone who has gone.
-        if (presenceChanged) runRounds(campaignId);
-
-        const canWeave = storyStarted && !campaign.dmStatus;
-        // A return weave needs a LIVE heartbeat, not presence's never-seen
-        // grace — after a server restart every phone reads "present" for one
-        // beat, and weaving a still-absent hero back in would be a lie.
-        const beating = (playerId: string) => {
-          const seen = playerLastSeen(campaignId, playerId);
-          return seen !== undefined && Date.now() - seen < 15000;
-        };
-        const returning = canWeave ? campaign.players.find((p) => !p.away && p.wovenOut && beating(p.id)) : undefined;
-        // Grace period: don't narrate a departure the instant `away` flips —
-        // give a real wifi blip (or a table resuming while phones reconnect)
-        // time to resolve first. Explicit "leave" backdates awaySince so a
-        // deliberate exit still narrates promptly (see the `leave` action).
-        const departed = !returning && canWeave
-          ? campaign.players.find((p) => p.away && !p.wovenOut && p.awaySince && Date.now() - p.awaySince >= DEPARTURE_WEAVE_GRACE_MS)
-          : undefined;
-        if (returning) returning.wovenOut = false;
-        if (departed) departed.wovenOut = true;
-        if (presenceChanged || returning || departed) {
-          await saveCampaign(campaign);
-        }
-
-        const absenceBriefing = returning ? buildAbsenceBriefing(campaign, returning) : [];
-        const weaveMessage = returning
-          ? [
-              `Player ${returning.characterName || returning.name} has rejoined the game after being disconnected!`,
-              ...absenceBriefing,
-              "Do these steps in order:",
-              "1. Briefly weave their return into the current scene.",
-              "2. Set their status to Active or Ready.",
-              "3. Provide fresh playerActions for them and other active players.",
-              "4. Reuse the current background unless a new image is clearly needed."
-            ].join("\n")
-          : departed
-            ? [
-                `Player ${departed.name} has disconnected from the game and timed out.`,
-                `Their character${departed.characterName ? `, ${departed.characterName},` : ""} must gracefully exit the story for now.`,
-                "Do these steps in order:",
-                "1. Briefly weave their departure into the current scene (one or two in-world beats — no meta talk about phones or connections).",
-                "2. Park the character somewhere safe and recoverable. Do NOT kill them or strip their items; they may return.",
-                "3. Keep playerActions fresh for the remaining active players; give none to the departed hero.",
-                "4. Reuse the current background image."
-              ].join("\n")
-            : null;
-
-        if (returning) {
-          serverLog("API party", `Rejoin briefing for ${returning.name}: ${absenceBriefing.join(" | ")}`);
-        }
-
-        if (weaveMessage) {
-          const hero = (returning || departed)!;
-          const isReturn = !!returning;
-          safeRelease();
-          (async () => {
-            // Wait for the table to be genuinely idle — generation finished,
-            // the TV done playing out the previous turn's beats, no half-locked
-            // round — so the weave never talks over a story beat in flight.
-            await waitForDmIdle(campaignId);
-            const bgRelease = await getCampaignLock(campaignId).acquire();
-            try {
-              // The world may have moved while we waited on the lock: the
-              // hero may be back (or gone again), or another turn may be
-              // running. Re-check and, when skipping, revert the flag so a
-              // later sweep retries instead of losing the weave forever.
-              const fresh = await getCampaign(campaignId);
-              const live = fresh.players.find((p) => p.id === hero.id);
-              if (!live) return;
-              const stateFlipped = isReturn ? !!live.away : !live.away;
-              if (stateFlipped || fresh.dmStatus) {
-                live.wovenOut = isReturn;
-                await saveCampaign(fresh);
-                return;
-              }
-              serverLog("API party background", `Weaving ${isReturn ? "return" : "departure"} for ${hero.name} in campaign: ${campaignId}`);
-              await runDungeonMaster(campaignId, "SYSTEM", weaveMessage, { hiddenUserMessage: true });
-            } catch (err) {
-              serverError("API party background", `Failed to weave ${isReturn ? "return" : "departure"} for ${hero.name}`, err);
-            } finally {
-              bgRelease();
-            }
-          })();
-        }
-        return NextResponse.json({ campaign });
-      }
-
-      if (action === "claimHost") {
-        // Explicit takeover, only reached after the user confirms the
-        // "Already open on another screen — Take over?" prompt. Unconditionally
-        // installs this token as the live TV session; the previously-live tab
-        // detects the swap on its own next poll and goes silent.
-        const token = String(body.hostToken || "").trim();
-        if (!token) return NextResponse.json({ error: "hostToken is required" }, { status: 400 });
-        claimHostSession(campaignId, token);
-        serverLog("API party", `TV claimed host session for campaign: ${campaignId}`);
-        return NextResponse.json({ ok: true });
       }
 
       if (action === "setBackground") {
@@ -682,10 +594,17 @@ export async function POST(request: Request) {
         if (!failure?.payload) {
           return NextResponse.json({ error: "There is no failed turn to retry" }, { status: 400 });
         }
+        if (campaign.status !== "active" || (body.failureAt && body.failureAt !== failure.at)) {
+          return NextResponse.json({ error: "The table has moved on. Check the current turn." }, { status: 409 });
+        }
         if (campaign.dmStatus) {
           return NextResponse.json({ error: "The Weaver is already working — wait for this turn to finish" }, { status: 409 });
         }
         const { playerName, action: failedAction, playerIds, locationId } = failure.payload;
+        if (reconcilePresence(campaign)) await saveCampaign(campaign);
+        if (!campaign.players.some(p => !p.away && (!locationId || p.locationId === locationId))) {
+          return NextResponse.json({ error: "Wait for someone in this scene to reconnect." }, { status: 409 });
+        }
         const targetId = campaign.selectedChatTargetId || DEFAULT_CHAT_TARGET_ID;
         serverLog("API party", `Host ${playerId} retrying the failed turn for campaign ${campaignId} on target ${targetId}`);
         void logCampaignEvent(campaignId, "INFO", "Narration", "Failed turn retry requested", {
@@ -693,51 +612,29 @@ export async function POST(request: Request) {
           target: targetId,
           originalFailure: { at: failure.at, targetId: failure.targetId, code: failure.code, status: failure.status }
         });
-        // Claim the retry while the lock is STILL HELD by dropping the payload.
-        // The turn itself runs detached (a slow provider must not time the HTTP
-        // request out), so without a claim two quick taps — or a phone and the
-        // TV together — would both pass the checks above and run the same turn
-        // twice. If this retry fails too, runDungeonMaster's catch writes a
-        // fresh failure with a fresh payload, so the host can try again.
-        campaign.narrationFailure = { ...failure, payload: undefined };
-        await saveCampaign(campaign);
-        // hiddenUserMessage: the player's message was already pushed to the
-        // transcript by the attempt that failed — pushing it again would
-        // duplicate the beat on the TV.
-        safeRelease();
-        (async () => {
-          const bgRelease = await getCampaignLock(campaignId).acquire();
-          try {
-            // The world may have moved while we waited for the lock: another
-            // turn may have started (or finished) in between. Re-check rather
-            // than talking over it.
+        // The first attempt already recorded the action. Keep the failure
+        // until a successful commit so a restart cannot lose the retry.
+        background(async () => {
             const fresh = await getCampaign(campaignId);
-            if (fresh.dmStatus) {
-              serverLog("API party background", `Abandoned the failed-turn retry for ${campaignId} — another turn is already running`);
-              return;
-            }
             const place = ensureLocations(fresh).locations!.find((l) => l.id === locationId) || getFocusedLocation(fresh);
             if (place.id !== fresh.focusedLocationId) {
               applyFocus(fresh, place);
               await saveCampaign(fresh);
             }
-            await runDungeonMaster(campaignId, playerName, failedAction, { hiddenUserMessage: true, playerIds });
+            const actor = place.turnState?.activeId;
+            const combatActor = turnMode(place) === "combat" && actor &&
+              (playerIds?.includes(actor) || (actor === ENEMY_SLOT && playerName === "Enemies")) ? actor : undefined;
+            await runDungeonMaster(campaignId, playerName, failedAction, { hiddenUserMessage: true, playerIds, combatActor });
             // The turn is now truly over: pass it on, exactly as if it had worked the first time.
-            if (turnMode(place) === "combat" && playerIds?.includes(place.turnState?.activeId || "")) await advanceCombatAndRunEnemies(campaignId, place.id);
+            if (combatActor) await advanceCombatAndRunEnemies(campaignId, place.id);
             else await closeBeat(campaignId, place.id);
-            runRounds(campaignId);
-          } catch (err) {
-            serverError("API party background", `Retry of the failed turn also failed for campaign: ${campaignId}`, err);
-          } finally {
-            bgRelease();
-          }
-        })();
+        });
         return NextResponse.json({ retrying: true, target: targetId });
       }
 
       return NextResponse.json({ error: "Unknown party action" }, { status: 400 });
     } finally {
-      safeRelease();
+      if (!handedOff) release();
     }
   } catch (error) {
     serverError("API party", `Error processing party action '${action}' for campaign: ${campaignId}`, error);

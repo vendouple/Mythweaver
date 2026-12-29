@@ -103,13 +103,24 @@ export function fightState(campaign: Campaign, loc: Location): FightState {
 }
 
 /** Heroes who walked in during the fight take their place in the order. */
-function seatArrivals(campaign: Campaign, loc: Location) {
-  const ts = loc.turnState!;
+export function seatArrivals(campaign: Campaign, loc: Location): boolean {
+  const ts = loc.turnState;
+  if (ts?.mode !== "combat" || ts.telling === "end") return false;
+  let added = false;
   for (const hero of heroesHere(campaign, loc)) {
     if (ts.order?.includes(hero.id) || !isEligible(hero)) continue;
-    ts.rolls = { ...ts.rolls, [hero.id]: initiative(hero) };
-    ts.order = seat(ts.order || [], ts.rolls, hero.id);
+    if (ts.classic) {
+      ts.rolls = { ...ts.rolls, [hero.id]: initiative(hero) };
+      ts.order = seat(ts.order || [], ts.rolls, hero.id);
+    } else {
+      ts.order = [...(ts.order || []), hero.id];
+    }
+    // Never interrupt the current actor. If this slot already passed, the
+    // returning hero plays on the next lap, just like any other combatant.
+    ts.activeId ??= hero.id;
+    added = true;
   }
+  return added;
 }
 
 /**
@@ -146,6 +157,7 @@ export function passTurn(campaign: Campaign, loc: Location, later?: Blow[]) {
   for (let at = from + 1; at <= from + order.length * (book && anyone ? 12 : 1) && next === undefined; at++) {
     const id = order[at % order.length], one = findFighter(campaign, id);
     if (!one || one.locationId !== loc.id) continue;
+    if (anyone && !ts.foes?.includes(id) && ("away" in one && one.away || "wovenOut" in one && one.wovenOut)) continue;
     if (book && anyone && !standing(one, loc)) {
       const saved = "sheet" in one ? deathSave(campaign, loc, one as Player) : undefined;
       if (!saved) continue;
@@ -265,7 +277,7 @@ function foeTurn(campaign: Campaign, loc: Location, foe: StoryCharacter): Blow[]
     return line(`**${foe.name}** ${verb(foe, "gives", "give")} ground and ${verb(foe, "guards", "guard")}.`);
   }
   if (plan?.move === "other") return line(`**${foe.name}** ${verb(foe, "makes", "make")} a move: ${plan.text}.`.replace(/([.!?])\.$/, "$1"), `${foe.name} now does what it meant to do: ${plan.text}. NOT RESOLVED YET: decide in the story what comes of it, without changing anyone's HP.`);
-  const heroes = () => heroesHere(campaign, loc).filter((p) => standing(p, loc) && !p.away);
+  const heroes = () => heroesHere(campaign, loc).filter((p) => standing(p, loc) && isEligible(p));
   const pick = (from: Player[]) => from[Math.floor(Math.random() * from.length)];
   const blows: Blow[] = [], times = foe.isGroup ? Math.max(1, Math.min(3, foe.count ?? 1)) : 1;
   for (let i = 0; i < times; i++) {

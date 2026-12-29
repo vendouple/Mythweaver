@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { findFighter, nameOf, standing } from "@/lib/campaign/battlefield";
+import { findFighter, inInitiative, nameOf } from "@/lib/campaign/battlefield";
 import { accentColor } from "@/lib/client/api";
 import type { Campaign, Location } from "@/lib/campaign/types";
 import Token from "./Token";
@@ -16,14 +16,15 @@ export default function FightOrder({ campaign, loc, me, moving }: { campaign: Ca
   const mover = moving ? order.filter((id) => { const one = findFighter(campaign, id); return one && moving.replace(/^\*+/, "").startsWith(nameOf(one)); }).sort((a, b) => nameOf(findFighter(campaign, b)!).length - nameOf(findFighter(campaign, a)!).length)[0] : undefined;
   const shown = mover ? order.indexOf(mover) : -1;
   const at = shown < 0 ? active : shown, round = (ts?.round || 1) - (shown > active ? 1 : 0);
-  const ids = [...order.slice(at), ...order.slice(0, at)].filter((id) => standing(findFighter(campaign, id), loc!) || id === mover);
+  const ids = [...order.slice(at), ...order.slice(0, at)].filter((id) => inInitiative(campaign, loc!, id) || id === mover);
+  const paused = !!ts?.classic && !!loc && !mover && campaign.players.some(p => p.locationId === loc.id && p.away) && ids.every(id => ts.foes?.includes(id));
   // The TV shows who is coming up; the far end of a long order can wait.
   const seen = me ? ids : ids.slice(0, 7), line = seen.join();
 
   // When a turn passes, every piece slides up one place, and whoever just moved goes to the back.
   const track = useRef<HTMLOListElement>(null), was = useRef(new Map<string, number>());
   useLayoutEffect(() => {
-    const now = new Map<string, number>(), still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const now = new Map<string, number>(), still = track.current?.closest("[data-debug-reduced]") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     for (const li of Array.from(track.current?.children || []) as HTMLElement[]) {
       const id = li.dataset.id;
       if (!id) continue;
@@ -37,6 +38,9 @@ export default function FightOrder({ campaign, loc, me, moving }: { campaign: Ca
     was.current = now;
   }, [line]);
 
+  if (paused) return <section className={`turn-track ${me ? "on-phone" : ""}`} aria-label="Fight paused">
+    <strong className="turn-round">Round {round}<b>Paused</b></strong>
+  </section>;
   if (!seen.length) return null;
   return (
     <section className={`turn-track ${me ? "on-phone" : ""}`} aria-label={`Turn order, round ${round}`}>

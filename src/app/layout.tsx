@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import "./menus.css";
 import "./stage.css";
+import "./debug.css";
 import "./phone.css";
 import "./themes.css";
 

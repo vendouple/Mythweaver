@@ -2,7 +2,7 @@ import { fullRules } from "@/lib/rules/sheet";
 import { describeSheet } from "@/lib/tools/dnd";
 import { Campaign, Location } from "./types";
 import { getFocusedLocation } from "./store";
-import { getActiveLocation, occupiedLocations } from "./turns";
+import { awaitingEntry, getActiveLocation, occupiedLocations } from "./turns";
 import { describeFight } from "./fight";
 import { trimToBudget } from "@/lib/utils/inputBudget";
 import { aquaConfig } from "@/lib/aqua/client";
@@ -10,7 +10,7 @@ import { aquaConfig } from "@/lib/aqua/client";
 const RECENT_MESSAGE_COUNT = 24;
 const MAX_MESSAGE_CHARS = 3_000;
 
-export function buildCampaignContext(campaign: Campaign) {
+export function buildCampaignContext(campaign: Campaign, currentActionCount = 0) {
   const playerState = campaign.players.map((player) => ({
     id: player.id,
     name: player.name,
@@ -21,6 +21,7 @@ export function buildCampaignContext(campaign: Campaign) {
     canAct: player.canAct,
     conditions: player.conditions,
     away: player.away,
+    awaitingEntry: awaitingEntry(player) || undefined,
     locationId: player.locationId,
     zoneId: player.zoneId,
     portraitUrl: player.portraitUrl,
@@ -32,7 +33,11 @@ export function buildCampaignContext(campaign: Campaign) {
     ...(player.sheet ? { sheet: describeSheet(player, campaign) } : {})
   }));
 
-  const recentMessages = campaign.messages.slice(-RECENT_MESSAGE_COUNT);
+  // Current declarations already appear verbatim in the user prompt. Keep
+  // the saved transcript intact, including repeated actions on earlier turns.
+  const end = Math.max(0, campaign.messages.length - currentActionCount);
+  const recentMessages = campaign.messages.slice(Math.max(0, end - RECENT_MESSAGE_COUNT), end)
+    .filter(m => !(m.role === "user" && m.name === "Setup" && m.content === campaign.startingStory));
   const messageParts = recentMessages.map((message) => {
     const label = `${message.role.toUpperCase()}${message.name ? ` ${message.name}` : ""}`;
     return `${label}: ${summarizeMessage(message.content)}`;
@@ -43,6 +48,7 @@ export function buildCampaignContext(campaign: Campaign) {
   // What's actually on the TV right now, in plain words — so the DM can judge
   // whether the backdrop or the music needs to change, instead of firing tools
   // blind. Resolve the current image URL back to the prompt that painted it.
+  const request = campaign.backdropRequest;
   const currentBackground = describeCurrentBackground(campaign);
   const currentAmbience = describeCurrentAmbience(campaign);
 
@@ -64,9 +70,12 @@ export function buildCampaignContext(campaign: Campaign) {
     `PRIVATE CAST PLAN (DM-only; never reveal an unintroduced name, biography, motive, role, arrival, trigger, or existence in narration, dialogue, choices, quest_log.md, or other player-facing output): ${JSON.stringify(campaign.castPlan || [])}`,
     `Player-controlled characters that you must not speak or decide for: ${JSON.stringify(playerState.map((player) => player.characterName || player.name))}`,
     `Players (include stats/HP): ${JSON.stringify(playerState)}`,
+    playerState.some(p => p.away || p.awaitingEntry)
+      ? "Heroes marked away or awaitingEntry are outside play. Do not target, move, update, or offer them actions. Only a party arrival or departure request may introduce or set aside the heroes it names."
+      : "",
     `Current scene: ${campaign.currentScene}`,
     `Physical scene: ${campaign.sceneDescription || "Describe the actual place in direction.sceneDescription."}`,
-    `Backdrop request: ${JSON.stringify(campaign.backdropRequest || null)}. Pending work is already generating; do not duplicate it.`,
+    `Backdrop request: ${JSON.stringify(request ? { status: request.status, scene: request.scene, locationId: request.locationId } : null)}. Pending work is already generating; do not duplicate it.`,
     `Current location (AUTHORITATIVE — the only items/cover/exits that exist here; do NOT invent beyond these): ${describeLocation(getFocusedLocation(campaign))}`,
     `All locations (the party may be split; each is a separate place): ${describeAllLocations(campaign)}`,
     describeSplitDirective(campaign),
@@ -74,14 +83,13 @@ export function buildCampaignContext(campaign: Campaign) {
     `Turn mode: ${describeTurnState(campaign)}`,
     `Current per-player controller actions: ${JSON.stringify(campaign.playerActions)}`,
     `Current shared party actions: ${JSON.stringify(campaign.partyActions)}`,
-    `Long-term memory: ${campaign.memory || "None yet"}`,
+    campaign.memory && campaign.memory !== campaign.startingStory ? `Long-term memory: ${campaign.memory}` : "",
     describeStoryline(campaign),
     `Current TV background (what the party sees right now): ${currentBackground}`,
     `Current ambience/music playing on the TV: ${currentAmbience}`,
     `On-screen weather over the backdrop: ${campaign.ambience?.visuals?.length ? campaign.ambience.visuals.join(", ") : "none (light mood atmosphere only)"}`,
     `Current image URL: ${campaign.currentImageUrl || "None"}`,
     `Recent reusable backgrounds (older assets remain saved): ${JSON.stringify((campaign.images || []).slice(-12).map(img => ({ id: img.id, url: img.url, prompt: img.prompt.slice(0, 500) })))}`,
-    `Recent reusable character portraits (existing faces are already attached in the roster): ${JSON.stringify((campaign.portraits || []).slice(-12).map(p => ({ url: p.url, characterName: p.characterName })))}`,
     `Recent dice results (facts, never reroll a settled outcome): ${JSON.stringify(campaign.displayEvents.filter(event => event.type === "dice").slice(-6).map(event => ({ speaker: event.speaker, reason: event.content, dice: event.dice })))}`,
     storySummary
       ? `Story so far (housekeeping summary of everything before the recent transcript below): ${storySummary}`
@@ -98,7 +106,7 @@ export function buildCampaignContext(campaign: Campaign) {
  */
 function describeCurrentBackground(campaign: Campaign): string {
   const url = campaign.currentImageUrl;
-  if (!url) return "None yet (no backdrop painted — consider generate_image for the opening scene).";
+  if (!url) return "None yet. Supply direction.backdrop mode new unless already queued.";
   const match = (campaign.images || []).find((img) => img.url === url);
   if (match?.prompt) {
     const prompt = match.prompt.length > 260 ? `${match.prompt.slice(0, 260)}…` : match.prompt;
@@ -108,9 +116,9 @@ function describeCurrentBackground(campaign: Campaign): string {
     const nowScene = (campaign.currentScene || "").trim();
     const stale = depicts && nowScene && depicts !== nowScene;
     const staleNote = stale
-      ? ` ⚠️ This backdrop was painted for an EARLIER scene ("${depicts.slice(0, 120)}${depicts.length > 120 ? "…" : ""}"). If the party has moved somewhere it no longer depicts, CHANGE it this turn: reuse a listed background URL via update_campaign_state currentImageUrl, or generate_image (kind "scene").`
+      ? ` ⚠️ This backdrop was painted for an EARLIER scene ("${depicts.slice(0, 120)}${depicts.length > 120 ? "…" : ""}"). If the party has moved somewhere it no longer depicts, CHANGE it this turn: use direction.backdrop with a listed backgroundId or a new prompt.`
       : "";
-    return `"${prompt}" — change it (reuse a previous background URL or generate a new one) only if the scene has visibly moved somewhere this no longer depicts.${staleNote}`;
+    return `"${prompt}" — change it (reuse a previous background ID or generate a new one) only if the scene has visibly moved somewhere this no longer depicts.${staleNote}`;
   }
   return "A previously painted scene (prompt not found in the gallery).";
 }
@@ -131,15 +139,16 @@ function describeStoryline(campaign: Campaign): string {
 
 /**
  * Plain-language description of the current ambience/music, so the DM can tell
- * whether a set_ambience call is actually a *shift* or a redundant repeat of
- * the mood already playing.
+ * which layers to preserve when directing the next scene.
  */
 function describeCurrentAmbience(campaign: Campaign): string {
   const ambience = campaign.ambience;
-  if (!ambience) return "None set yet (default calm). Call set_ambience when the scene establishes an emotional register.";
+  if (!ambience) return "None set yet (default calm).";
   const parts = [`mood=${ambience.mood}`, `intensity=${ambience.intensity}`];
   if (ambience.note) parts.push(`note="${ambience.note}"`);
-  return `${parts.join(", ")}. This is ALREADY playing — only call set_ambience if the emotional register genuinely changes to a different mood; do not re-send the same mood.`;
+  if (ambience.sounds?.length) parts.push(`sounds=${ambience.sounds.join("+")}`);
+  if (ambience.acoustics?.length) parts.push(`acoustics=${ambience.acoustics.join("+")}`);
+  return parts.join(", ");
 }
 
 /** The focused location's authoritative contents, compact. */
@@ -167,7 +176,7 @@ function describeSplitDirective(campaign: Campaign): string {
   if (!active) return "";
   const groupOf = (locId: string) =>
     campaign.players
-      .filter((p) => p.locationId === locId && !p.away)
+      .filter((p) => p.locationId === locId && !p.away && !awaitingEntry(p))
       .map((p) => p.characterName || p.name)
       .join(", ") || "nobody";
   const others = occupied
@@ -191,7 +200,7 @@ function describeAllLocations(campaign: Campaign): string {
     id: loc.id,
     name: loc.name,
     focused: loc.id === campaign.focusedLocationId,
-    players: campaign.players.filter((p) => p.locationId === loc.id).map((p) => ({ name: p.characterName || p.name, zoneId: p.zoneId })),
+    players: campaign.players.filter((p) => p.locationId === loc.id && !p.away && !awaitingEntry(p)).map((p) => ({ name: p.characterName || p.name, zoneId: p.zoneId })),
     npcs: campaign.storyCharacters.filter((c) => c.locationId === loc.id).map((c) => ({ name: c.name, zoneId: c.zoneId }))
   }));
   return JSON.stringify(list);

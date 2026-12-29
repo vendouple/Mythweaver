@@ -14,7 +14,7 @@ import type { AquaToolDefinition } from "@/lib/aqua/client";
 import { AmbienceAcoustic, AmbienceMood, AmbienceSound, PlayerStat, SfxCue, StageEffectKind, StoryCharacter } from "@/lib/campaign/types";
 import type { Campaign, Location as CampaignLocation } from "@/lib/campaign/types";
 import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme";
-import { endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
+import { awaitingEntry, endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
 
 export const toolDefinitions: AquaToolDefinition[] = [
@@ -687,6 +687,13 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>,
         durationMs: Date.now() - startedAt,
         promptChars: prompt.length
       });
+      // A slow CDN has no reason to hold the turn lock. Resolve the live
+      // target again after downloading, as players may have joined meanwhile.
+      const owner = playerIdArg || (npcName
+        ? (await getCampaign(campaignId)).storyCharacters.find(c => c.name.toLowerCase() === npcName.toLowerCase())?.id || npcName
+        : undefined);
+      const localUrl = await downloadAndSaveImage(campaignId, image.url,
+        kind === "scene" ? "backgrounds" : playerIdArg ? "players" : "npcs", owner);
       const release = await getCampaignLock(campaignId).acquire();
       try {
         const campaign = await getCampaign(campaignId);
@@ -695,7 +702,6 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>,
             campaign.players.find((item) => item.id === playerIdArg) ||
             campaign.players.find((item) => (item.characterName || item.name).toLowerCase() === playerIdArg.toLowerCase());
           if (player) {
-            const localUrl = await downloadAndSaveImage(campaignId, image.url, "players", player.id);
             player.portraitUrl = localUrl;
             player.portraitPrompt = image.prompt;
             if (!campaign.portraits) campaign.portraits = [];
@@ -713,7 +719,6 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>,
 
           const npc = campaign.storyCharacters.find((character) => character.name.toLowerCase() === npcName.toLowerCase());
           if (!npc) throw new Error(`No introduced NPC '${npcName}'. Add them with npcUpdates before requesting a portrait.`);
-          const localUrl = await downloadAndSaveImage(campaignId, image.url, "npcs", npc.id);
           npc.portraitUrl = localUrl;
           if (!campaign.portraits) campaign.portraits = [];
           campaign.portraits.push({
@@ -728,7 +733,6 @@ function queueImageGeneration(campaignId: string, args: Record<string, unknown>,
           return;
         }
 
-        const localUrl = await downloadAndSaveImage(campaignId, image.url, "backgrounds");
         const entry = { id: createId("image"), url: localUrl, prompt: image.prompt, createdAt: new Date().toISOString() };
         campaign.images.push(entry);
         // A slow provider can hand back a backdrop minutes later (observed:
@@ -998,7 +1002,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
         const p = campaign.players.find(
           (pl) => pl.id === tok || (pl.characterName || pl.name).toLowerCase() === tok.toLowerCase()
         );
-        if (!p) continue;
+        if (!p || p.away || awaitingEntry(p)) continue;
         for (const other of campaign.locations!) {
           if (other.id !== loc.id && other.pendingActions) delete other.pendingActions[p.id];
         }
@@ -1025,6 +1029,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       if (playerTok) {
         const p = campaign.players.find((pl) => pl.id === playerTok || (pl.characterName || pl.name).toLowerCase() === playerTok.toLowerCase());
         if (!p) return { error: `No player '${playerTok}'.` };
+        if (p.away || awaitingEntry(p)) return { error: "This hero is outside the scene." };
         targetLoc = campaign.locations!.find((l) => l.id === p.locationId);
         p.zoneId = zoneId;
         movedName = p.characterName || p.name;
@@ -1200,7 +1205,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           const player =
             campaign.players.find((p) => p.id === token) ||
             campaign.players.find((p) => (p.characterName || p.name).toLowerCase() === token.toLowerCase());
-          if (!player) continue;
+          if (!player || player.away || awaitingEntry(player)) continue;
           campaign.playerActions[player.id] = normalizeActions(update.actions).slice(0, 4);
         }
       }
@@ -1210,7 +1215,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           const player =
             campaign.players.find((item) => item.id === String(update.playerId || "")) ||
             campaign.players.find((item) => (item.characterName || item.name).toLowerCase() === nameToken);
-          if (!player) continue;
+          if (!player || player.away || awaitingEntry(player)) continue;
           if (Array.isArray(update.inventory)) player.inventory = update.inventory.map(String);
           if (Array.isArray(update.abilities)) player.abilities = update.abilities.map(String);
           if (typeof update.notes === "string") player.notes = update.notes;

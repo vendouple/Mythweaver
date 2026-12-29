@@ -8,7 +8,15 @@ export function isSideNotification(event: DisplayEvent): boolean {
 
 export function notificationTitle(event: DisplayEvent): string {
   if (event.type === "scene") return "Backdrop updated";
-  if (/disconnected|steps away/i.test(event.content || "")) return "Player away";
-  if (/returns to the table|reconnected|rejoined/i.test(event.content || "")) return "Player returned";
+  const group = (event.about?.length || 0) > 1;
+  if (/disconnected|steps away|out of the fight for now|resting out of harm/i.test(event.content || "")) return group ? "Players away" : "Player away";
+  if (/returns to the table|reconnected|rejoined|back with the party/i.test(event.content || "")) return group ? "Players returned" : "Player returned";
   return event.speaker === "DM Error" ? "Story update failed" : "Table update";
+}
+
+/** Drop a superseded toast, never the corresponding entry in the Tome. */
+export function supersedesNotice(event: DisplayEvent, earlier: DisplayEvent) {
+  const presence = (e: DisplayEvent) => e.type === "system" && e.speaker === "SYSTEM" &&
+    (notificationTitle(e).startsWith("Player") || e.content?.startsWith("Joining the fight"));
+  return presence(event) && presence(earlier) && event.about?.some(id => earlier.about?.includes(id));
 }

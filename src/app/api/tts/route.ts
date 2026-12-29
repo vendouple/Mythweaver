@@ -76,7 +76,9 @@ export async function GET(request: Request) {
     if (!clip) {
       const meta = getClip(campaignId, batchId, clipId);
       if (!meta) return NextResponse.json({ error: "clip not found" }, { status: 404 });
-      return NextResponse.json({ error: `clip not ready (status: ${meta.status})` }, { status: 409 });
+      // Only pending clips can become playable. A 409 keeps the TV polling.
+      if (meta.status !== "pending") return NextResponse.json({ error: "clip unavailable" }, { status: 410 });
+      return NextResponse.json({ error: "clip pending" }, { status: 409 });
     }
 
     const headers = new Headers({
