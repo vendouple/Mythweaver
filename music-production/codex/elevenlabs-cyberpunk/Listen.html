@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mythweaver • Cyberpunk</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 5% 80px;max-width:880px;background:#0b0c13;color:#f5f2ff;font:16px system-ui;color-scheme:dark}
+header{position:sticky;top:0;background:#0b0c13f7;padding:24px 0 16px;border-bottom:1px solid #465063}em,small{font:13px monospace;color:#76f4da}em{letter-spacing:.12em}h1{font-size:clamp(24px,6vw,42px);letter-spacing:-.04em;margin:12px 0}audio{width:100%}
+button{width:100%;display:grid;grid-template-columns:26px 1fr 30% 44px;align-items:center;gap:8px;text-align:left;background:none;color:inherit;font:inherit;cursor:pointer;border:none;border-bottom:1px solid #242538;padding:17px 8px}
+button:hover{background:#1d1d33}button[aria-current=true]{background:#193337;color:#99ffe7}span{font-size:14px;color:#bbb9d6}
+@media(max-width:580px){button{grid-template-columns:22px 1fr 42px}span{grid-column:2;grid-row:2}button small:last-child{grid-column:3;grid-row:1}}
+</style><header><em>MYTHWEAVER / CYBERPUNK · 19 CUES</em><h1>Choose a track</h1><audio controls preload="metadata"></audio></header>
+<button data-src="lobby.mp3"><small>01</small><b>Last Call at Neon Nine</b><span>Lobby</span><small>4:00</small></button>
+<button data-src="weaving.mp3"><small>02</small><b>City Loading</b><span>Weaving</span><small>3:30</small></button>
+<button data-src="main.mp3"><small>03</small><b>Street Level</b><span>Main</span><small>3:30</small></button>
+<button data-src="calm.mp3"><small>04</small><b>Window Seat</b><span>Calm</span><small>3:30</small></button>
+<button data-src="tense.mp3"><small>05</small><b>Trace Route</b><span>Tense</span><small>3:30</small></button>
+<button data-src="adrenaline.mp3"><small>06</small><b>Between Towers</b><span>Adrenaline</span><small>3:30</small></button>
+<button data-src="battle.mp3"><small>07</small><b>Chrome Knuckles</b><span>Battle</span><small>3:30</small></button>
+<button data-src="mystery.mp3"><small>08</small><b>Borrowed Memory</b><span>Mystery</span><small>3:20</small></button>
+<button data-src="dread.mp3"><small>09</small><b>Camera Zero</b><span>Dread</span><small>4:00</small></button>
+<button data-src="triumph.mp3"><small>10</small><b>Paid in Full</b><span>Triumph</span><small>3:30</small></button>
+<button data-src="wonder.mp3"><small>11</small><b>Light Garden</b><span>Wonder</span><small>3:30</small></button>
+<button data-src="somber.mp3"><small>12</small><b>Empty Chair</b><span>Somber</span><small>3:30</small></button>
+<button data-src="outro.mp3"><small>13</small><b>After the Rain</b><span>End Credits</span><small>4:00</small></button>
+<button data-src="outro-victory.mp3"><small>14</small><b>Daybreak Protocol</b><span>Ending / Victory</span><small>3:30</small></button>
+<button data-src="outro-defeat.mp3"><small>15</small><b>Company Property</b><span>Ending / Defeat</span><small>4:00</small></button>
+<button data-src="outro-bittersweet.mp3"><small>16</small><b>Last Seen Online</b><span>Ending / Bittersweet</span><small>3:15</small></button>
+<button data-src="outro-escape.mp3"><small>17</small><b>Outside the Sweep</b><span>Ending / Escape</span><small>3:30</small></button>
+<button data-src="outro-draw.mp3"><small>18</small><b>Terms of Silence</b><span>Ending / Draw</span><small>3:30</small></button>
+<button data-src="outro-cliffhanger.mp3"><small>19</small><b>Sent From Myself</b><span>Ending / Cliffhanger</span><small>3:30</small></button>
+<script>
+const tracks=[...document.querySelectorAll('button')], player=document.querySelector('audio')
+let current=0
+function select(i,play=true){
+ tracks[current].removeAttribute('aria-current')
+ current=i
+ const row=tracks[i]
+ row.setAttribute('aria-current','true')
+ document.querySelector('h1').textContent=row.querySelector('b').textContent
+ player.src=row.dataset.src
+ if(play)player.play()
+}
+tracks.forEach((row,i)=>row.onclick=()=>select(i))
+player.onended=()=>{if(current+1<tracks.length)select(current+1)}
+select(0,false)
+</script></html>

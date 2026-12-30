@@ -56,11 +56,12 @@ test("checks share one throw until a natural 20 or 1, or until the tray is full"
   const plain = roll("a", [12], "success");
   assert.equal(diceGroup([plain, plain, roll("b", [20], "critical-success"), plain]), 2);
   assert.equal(diceGroup([roll("b", [1], "critical-failure"), plain]), 0);
-  assert.equal(diceGroup(Array(8).fill(plain)), 5);
+  assert.equal(diceGroup(Array(8).fill(plain)), 3);
   assert.equal(diceGroup([plain, roll("a", [4, 9], "failure", { d20Mode: "advantage", total: 9 }), roll("a", [6], undefined, { notation: "2d6" })]), 2);
 });
 
 test("bigger tables do not get longer stories", () => {
   assert.equal(pacingDirective(2), "");
   assert.match(pacingDirective(8), /at most 5 story/);
+  assert.match(pacingDirective(12), /at most 7 story.*about 210 words/);
 });

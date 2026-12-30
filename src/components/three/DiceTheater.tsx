@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { isJustANumber } from "@/lib/campaign/seats";
+import Icon from "@/components/Icon";
+import { MARKS } from "@/components/PartySeats";
+import { isJustANumber, seatOutcome } from "@/lib/campaign/seats";
 import { playSfx } from "@/lib/client/sfx";
 import { handOf } from "./forge/hand";
 import { themeVisual } from "./themeVisuals";
@@ -18,6 +20,8 @@ export type DiceRollData = {
   dc?: number;
   outcome?: DiceOutcome;
   speaker?: string;
+  /** The hero who rolls, so the TV can light their seat. */
+  playerId?: string;
   color?: string;
   /** True when this roll is for an NPC/enemy. */
   isNpc?: boolean;
@@ -220,11 +224,12 @@ export default function DiceTheater({
         {roll.group ? (
           <ul className="dice-group">
             {roll.group.map((one) => (
-              <li key={one.id} className={one.outcome ? `verdict-${one.outcome}` : ""}>
-                <span className="dice-group-who" style={{ color: one.color || accent }}>{one.speaker || "Fate"}</span>
+              <li key={one.id} className={one.outcome ? `verdict-${one.outcome}` : ""} style={{ ["--seat" as string]: one.color || accent }}>
+                <span className="dice-group-who">{one.speaker || "Fate"}</span>
                 <span className="dice-group-why">{one.reason}</span>
                 <span className="dice-group-total">{one.total}</span>
-                <span className="dice-group-verdict">{one.outcome ? OUTCOME_LABELS[one.outcome] : ""}</span>
+                {one.dc ? <span className="dice-group-need">Needs {one.dc}</span> : null}
+                {one.outcome ? <span className="dice-group-verdict"><Icon name={MARKS[seatOutcome(one.outcome)!]} />{OUTCOME_LABELS[one.outcome]}</span> : null}
               </li>
             ))}
           </ul>

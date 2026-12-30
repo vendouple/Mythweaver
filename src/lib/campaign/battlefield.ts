@@ -2,7 +2,7 @@ import { remediesOf, splitEntry, weaponsOf } from "./kit";
 import { heroName } from "./seats";
 import { isEligible } from "./turns";
 import { FEATURES } from "@/lib/rules/classes";
-import { armorClass, attacksOf, featuresOf, isDead, slotsFor, usesLeft } from "@/lib/rules/sheet";
+import { armorClass, attacksOf, featuresOf, fullRules, isDead, slotsFor, usesLeft } from "@/lib/rules/sheet";
 import { effectRules, spellOf } from "@/lib/rules/spells";
 import type { Attack, Campaign, DisplayEvent, FightMove, Location, Player, StoryCharacter } from "./types";
 
@@ -61,6 +61,17 @@ export function inInitiative(campaign: Pick<Campaign, "players" | "storyCharacte
   return hero ? standing(hero, loc) && isEligible(hero) : standing(campaign.storyCharacters.find(npc => npc.id === id), loc);
 }
 
+const FAST = /\b(?:instant(?:aneous)?|super|god|light(?:ning)?|sonic|hyper)[\s-]?(?:speed|reflex(?:es)?)\b|\bspeedster\b|\btime[\s-]?stop/i;
+/** Whether somebody is fast enough to act out of turn: as the storyteller says, else by what they can do. */
+export const isSwift = (one: Pick<Fighter, "swift" | "abilities">) => one.swift ?? !!one.abilities?.some((ability) => FAST.test(ability));
+
+/** Somebody with instant speed may act on another's turn, once, and then misses their own next one. The rule book of full D&D has no such thing. */
+export function canJumpIn(campaign: Campaign, loc: Location | undefined, id: string): boolean {
+  const ts = loc?.turnState, one = findFighter(campaign, id);
+  if (!loc || ts?.mode !== "combat" || !ts.classic || ts.telling || ts.advancePending || ts.activeId === id || ts.jumped?.includes(id) || !ts.order?.includes(id)) return false;
+  return !!one && !fullRules(campaign) && isSwift(one) && inInitiative(campaign, loc, id);
+}
+
 /** Who moves after the active one, for "you're next". */
 export function nextUp(campaign: Pick<Campaign, "players" | "storyCharacters">, loc: Location | undefined): string | undefined {
   const ts = loc?.turnState;
@@ -68,7 +79,7 @@ export function nextUp(campaign: Pick<Campaign, "players" | "storyCharacters">, 
   const from = ts.order.indexOf(ts.activeId || "");
   for (let i = 1; i < ts.order.length; i++) {
     const id = ts.order[(from + i) % ts.order.length];
-    if (inInitiative(campaign, loc, id)) return id;
+    if (inInitiative(campaign, loc, id) && !ts.jumped?.includes(id)) return id;
   }
   return undefined;
 }
@@ -76,13 +87,14 @@ export function nextUp(campaign: Pick<Campaign, "players" | "storyCharacters">, 
 export function readFightMove(raw: unknown): FightMove | undefined {
   const m = raw as Partial<FightMove> | undefined;
   if (!m || typeof m !== "object" || !["attack", "item", "defend", "help", "move", "spell", "feature"].includes(String(m.kind))) return undefined;
-  return { kind: m.kind!, ...(typeof m.targetId === "string" ? { targetId: m.targetId } : {}), ...(typeof m.with === "string" ? { with: m.with.slice(0, 200) } : {}), ...(Number.isInteger(m.slot) ? { slot: m.slot } : {}) };
+  return { kind: m.kind!, ...(typeof m.targetId === "string" ? { targetId: m.targetId } : {}), ...(typeof m.with === "string" ? { with: m.with.slice(0, 200) } : {}), ...(Number.isInteger(m.slot) ? { slot: m.slot } : {}), ...(m.jump === true ? { jump: true } : {}) };
 }
 
 /** Why this move cannot be made right now, or nothing when it can. */
 export function fightMoveProblem(campaign: Campaign, loc: Location, heroId: string, move: FightMove): string | undefined {
   const hero = campaign.players.find((p) => p.id === heroId), target = findFighter(campaign, move.targetId);
   if (!hero || !loc.turnState?.classic) return "not-a-fight";
+  if (move.jump && loc.turnState.activeId !== heroId && !canJumpIn(campaign, loc, heroId)) return "not-your-turn";
   if (move.kind === "defend") return undefined;
   if (move.kind === "spell" || move.kind === "feature") return magicProblem(loc, hero, target, move);
   if (!target || target.locationId !== loc.id) return "no-target";

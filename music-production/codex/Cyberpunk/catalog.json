@@ -1,0 +1,602 @@
+[
+  {
+    "title": "Afterimage",
+    "slot": 1,
+    "bpm": 110,
+    "bars": 72,
+    "mood": "lobby",
+    "length": 157.27090909090907,
+    "key": "Bm",
+    "file": "01-afterimage.mp3"
+  },
+  {
+    "title": "Black Envelope",
+    "slot": 2,
+    "bpm": 98,
+    "bars": 64,
+    "mood": "lobby",
+    "length": 156.91469387755103,
+    "key": "Gm",
+    "file": "02-black-envelope.mp3"
+  },
+  {
+    "title": "Helix Interchange",
+    "slot": 3,
+    "bpm": 124,
+    "bars": 80,
+    "mood": "lobby",
+    "length": 155.01870967741937,
+    "key": "Em",
+    "file": "03-helix-interchange.mp3"
+  },
+  {
+    "title": "City Compiler",
+    "slot": 1,
+    "bpm": 80,
+    "bars": 44,
+    "mood": "weaving",
+    "length": 132.18,
+    "key": "Dm",
+    "file": "01-city-compiler.mp3"
+  },
+  {
+    "title": "Renew Your Name",
+    "slot": 2,
+    "bpm": 68,
+    "bars": 40,
+    "mood": "weaving",
+    "length": 141.3564705882353,
+    "key": "Gm",
+    "file": "02-renew-your-name.mp3"
+  },
+  {
+    "title": "Steel Nursery",
+    "slot": 3,
+    "bpm": 116,
+    "bars": 64,
+    "mood": "weaving",
+    "length": 132.5937931034483,
+    "key": "Am",
+    "file": "03-steel-nursery.mp3"
+  },
+  {
+    "title": "Streetlight Ghosts",
+    "slot": 1,
+    "bpm": 92,
+    "bars": 56,
+    "mood": "main",
+    "length": 146.26695652173913,
+    "key": "Fm",
+    "file": "01-streetlight-ghosts.mp3"
+  },
+  {
+    "title": "Steam District",
+    "slot": 2,
+    "bpm": 100,
+    "bars": 64,
+    "mood": "main",
+    "length": 153.78,
+    "key": "Cm",
+    "file": "02-steam-district.mp3"
+  },
+  {
+    "title": "Mirror Access",
+    "slot": 3,
+    "bpm": 112,
+    "bars": 68,
+    "mood": "main",
+    "length": 145.89428571428573,
+    "key": "Ebm",
+    "file": "03-mirror-access.mp3"
+  },
+  {
+    "title": "Window Seat",
+    "slot": 1,
+    "bpm": 72,
+    "bars": 44,
+    "mood": "calm",
+    "length": 146.8466666666667,
+    "key": "Am",
+    "file": "01-window-seat.mp3"
+  },
+  {
+    "title": "One More Bowl",
+    "slot": 2,
+    "bpm": 84,
+    "bars": 48,
+    "mood": "calm",
+    "length": 137.32285714285715,
+    "key": "Dm",
+    "file": "02-one-more-bowl.mp3"
+  },
+  {
+    "title": "Airplane Mode",
+    "slot": 3,
+    "bpm": 60,
+    "bars": 36,
+    "mood": "calm",
+    "length": 144.18,
+    "key": "F",
+    "file": "03-airplane-mode.mp3"
+  },
+  {
+    "title": "Trace Route",
+    "slot": 1,
+    "bpm": 96,
+    "bars": 56,
+    "mood": "tense",
+    "length": 140.18,
+    "key": "C#m",
+    "file": "01-trace-route.mp3"
+  },
+  {
+    "title": "Floor Zero",
+    "slot": 2,
+    "bpm": 72,
+    "bars": 40,
+    "mood": "tense",
+    "length": 133.51333333333335,
+    "key": "Em",
+    "file": "02-floor-zero.mp3"
+  },
+  {
+    "title": "Sweep Cone",
+    "slot": 3,
+    "bpm": 108,
+    "bars": 60,
+    "mood": "tense",
+    "length": 133.51333333333335,
+    "key": "Bbm",
+    "file": "03-sweep-cone.mp3"
+  },
+  {
+    "title": "No Ground Below",
+    "slot": 1,
+    "bpm": 142,
+    "bars": 88,
+    "mood": "adrenaline",
+    "length": 148.9123943661972,
+    "key": "Fm",
+    "file": "01-no-ground-below.mp3"
+  },
+  {
+    "title": "Lean Angle",
+    "slot": 2,
+    "bpm": 128,
+    "bars": 80,
+    "mood": "adrenaline",
+    "length": 150.18,
+    "key": "Dm",
+    "file": "02-lean-angle.mp3"
+  },
+  {
+    "title": "Fall Through",
+    "slot": 3,
+    "bpm": 170,
+    "bars": 104,
+    "mood": "adrenaline",
+    "length": 147.00352941176473,
+    "key": "Am",
+    "file": "03-fall-through.mp3"
+  },
+  {
+    "title": "Strobe Bruise",
+    "slot": 1,
+    "bpm": 142,
+    "bars": 84,
+    "mood": "battle",
+    "length": 142.1518309859155,
+    "key": "Fm",
+    "file": "01-strobe-bruise.mp3"
+  },
+  {
+    "title": "Inside Job",
+    "slot": 2,
+    "bpm": 110,
+    "bars": 68,
+    "mood": "battle",
+    "length": 148.54363636363635,
+    "key": "Bm",
+    "file": "02-inside-job.mp3"
+  },
+  {
+    "title": "Underpass Kings",
+    "slot": 3,
+    "bpm": 98,
+    "bars": 60,
+    "mood": "battle",
+    "length": 147.1187755102041,
+    "key": "Dm",
+    "file": "03-underpass-kings.mp3"
+  },
+  {
+    "title": "All Screens One Face",
+    "slot": 1,
+    "bpm": 120,
+    "bars": 80,
+    "mood": "boss",
+    "length": 160.18,
+    "key": "Fm",
+    "file": "01-all-screens-one-face.mp3"
+  },
+  {
+    "title": "Monofilament",
+    "slot": 2,
+    "bpm": 138,
+    "bars": 88,
+    "mood": "boss",
+    "length": 153.22347826086957,
+    "key": "Dm",
+    "file": "02-monofilament.mp3"
+  },
+  {
+    "title": "Skyhook",
+    "slot": 3,
+    "bpm": 94,
+    "bars": 64,
+    "mood": "boss",
+    "length": 163.58425531914895,
+    "key": "Bbm",
+    "file": "03-skyhook.mp3"
+  },
+  {
+    "title": "Foreign Childhood",
+    "slot": 1,
+    "bpm": 74,
+    "bars": 44,
+    "mood": "mystery",
+    "length": 142.88270270270272,
+    "key": "F#m",
+    "file": "01-foreign-childhood.mp3"
+  },
+  {
+    "title": "The Second City",
+    "slot": 2,
+    "bpm": 62,
+    "bars": 36,
+    "mood": "mystery",
+    "length": 139.53483870967744,
+    "key": "Cm",
+    "file": "02-the-second-city.mp3"
+  },
+  {
+    "title": "Answer in Verse",
+    "slot": 3,
+    "bpm": 94,
+    "bars": 52,
+    "mood": "mystery",
+    "length": 132.94595744680853,
+    "key": "Bbm",
+    "file": "03-answer-in-verse.mp3"
+  },
+  {
+    "title": "Room Minus One",
+    "slot": 1,
+    "bpm": 54,
+    "bars": 32,
+    "mood": "dread",
+    "length": 142.40222222222224,
+    "key": "Dm",
+    "file": "01-room-minus-one.mp3"
+  },
+  {
+    "title": "Somnolink",
+    "slot": 2,
+    "bpm": 60,
+    "bars": 36,
+    "mood": "dread",
+    "length": 144.18,
+    "key": "C#m",
+    "file": "02-somnolink.mp3"
+  },
+  {
+    "title": "Cold Storage",
+    "slot": 3,
+    "bpm": 72,
+    "bars": 40,
+    "mood": "dread",
+    "length": 133.51333333333335,
+    "key": "Ebm",
+    "file": "03-cold-storage.mp3"
+  },
+  {
+    "title": "Even Money",
+    "slot": 1,
+    "bpm": 118,
+    "bars": 64,
+    "mood": "triumph",
+    "length": 130.34949152542373,
+    "key": "A",
+    "file": "01-even-money.mp3"
+  },
+  {
+    "title": "Uncensored",
+    "slot": 2,
+    "bpm": 128,
+    "bars": 72,
+    "mood": "triumph",
+    "length": 135.18,
+    "key": "F",
+    "file": "02-uncensored.mp3"
+  },
+  {
+    "title": "First Orange",
+    "slot": 3,
+    "bpm": 84,
+    "bars": 48,
+    "mood": "triumph",
+    "length": 137.32285714285715,
+    "key": "C",
+    "file": "03-first-orange.mp3"
+  },
+  {
+    "title": "Flowers of Light",
+    "slot": 1,
+    "bpm": 70,
+    "bars": 44,
+    "mood": "wonder",
+    "length": 151.03714285714287,
+    "key": "F",
+    "file": "01-flowers-of-light.mp3"
+  },
+  {
+    "title": "First Sky",
+    "slot": 2,
+    "bpm": 60,
+    "bars": 36,
+    "mood": "wonder",
+    "length": 144.18,
+    "key": "A",
+    "file": "02-first-sky.mp3"
+  },
+  {
+    "title": "Canopy Protocol",
+    "slot": 3,
+    "bpm": 86,
+    "bars": 48,
+    "mood": "wonder",
+    "length": 134.13348837209304,
+    "key": "DL",
+    "file": "03-canopy-protocol.mp3"
+  },
+  {
+    "title": "Empty Chair",
+    "slot": 1,
+    "bpm": 58,
+    "bars": 36,
+    "mood": "somber",
+    "length": 149.14551724137934,
+    "key": "Bm",
+    "file": "01-empty-chair.mp3"
+  },
+  {
+    "title": "Last Voicemail",
+    "slot": 2,
+    "bpm": 50,
+    "bars": 32,
+    "mood": "somber",
+    "length": 153.78,
+    "key": "Fm",
+    "file": "02-last-voicemail.mp3"
+  },
+  {
+    "title": "Helmet Shrine",
+    "slot": 3,
+    "bpm": 64,
+    "bars": 40,
+    "mood": "somber",
+    "length": 150.18,
+    "key": "Dm",
+    "file": "03-helmet-shrine.mp3"
+  },
+  {
+    "title": "Blue Hour",
+    "slot": 1,
+    "bpm": 84,
+    "bars": 56,
+    "mood": "outro",
+    "length": 162.4,
+    "key": "Dm",
+    "file": "01-blue-hour.mp3"
+  },
+  {
+    "title": "Signs in Reverse",
+    "slot": 2,
+    "bpm": 108,
+    "bars": 68,
+    "mood": "outro",
+    "length": 153.51111111111112,
+    "key": "Am",
+    "file": "02-signs-in-reverse.mp3"
+  },
+  {
+    "title": "Blink Twice",
+    "slot": 3,
+    "bpm": 60,
+    "bars": 36,
+    "mood": "outro",
+    "length": 146.4,
+    "key": "F",
+    "file": "03-blink-twice.mp3"
+  },
+  {
+    "title": "Corporate Sunset",
+    "slot": 1,
+    "bpm": 122,
+    "bars": 76,
+    "mood": "outro-victory",
+    "length": 151.90819672131147,
+    "key": "Em",
+    "file": "01-corporate-sunset.mp3"
+  },
+  {
+    "title": "Chrome and Sand",
+    "slot": 2,
+    "bpm": 92,
+    "bars": 56,
+    "mood": "outro-victory",
+    "length": 148.48695652173913,
+    "key": "F",
+    "file": "02-chrome-and-sand.mp3"
+  },
+  {
+    "title": "Open Source",
+    "slot": 3,
+    "bpm": 130,
+    "bars": 80,
+    "mood": "outro-victory",
+    "length": 150.0923076923077,
+    "key": "C",
+    "file": "03-open-source.mp3"
+  },
+  {
+    "title": "Company Property",
+    "slot": 1,
+    "bpm": 60,
+    "bars": 36,
+    "mood": "outro-defeat",
+    "length": 146.4,
+    "key": "Ebm",
+    "file": "01-company-property.mp3"
+  },
+  {
+    "title": "Factory Reset",
+    "slot": 2,
+    "bpm": 54,
+    "bars": 32,
+    "mood": "outro-defeat",
+    "length": 144.62222222222223,
+    "key": "Am",
+    "file": "02-factory-reset.mp3"
+  },
+  {
+    "title": "Now Available",
+    "slot": 3,
+    "bpm": 88,
+    "bars": 52,
+    "mood": "outro-defeat",
+    "length": 144.21818181818182,
+    "key": "Cm",
+    "file": "03-now-available.mp3"
+  },
+  {
+    "title": "Username Offline",
+    "slot": 1,
+    "bpm": 80,
+    "bars": 48,
+    "mood": "outro-bittersweet",
+    "length": 146.4,
+    "key": "Am",
+    "file": "01-username-offline.mp3"
+  },
+  {
+    "title": "Second Seat",
+    "slot": 2,
+    "bpm": 64,
+    "bars": 40,
+    "mood": "outro-bittersweet",
+    "length": 152.4,
+    "key": "F",
+    "file": "02-second-seat.mp3"
+  },
+  {
+    "title": "Echo Backup",
+    "slot": 3,
+    "bpm": 72,
+    "bars": 44,
+    "mood": "outro-bittersweet",
+    "length": 149.0666666666667,
+    "key": "C#m",
+    "file": "03-echo-backup.mp3"
+  },
+  {
+    "title": "Still Sweeping",
+    "slot": 1,
+    "bpm": 112,
+    "bars": 64,
+    "mood": "outro-escape",
+    "length": 139.54285714285714,
+    "key": "Cm",
+    "file": "01-still-sweeping.mp3"
+  },
+  {
+    "title": "Last Freight",
+    "slot": 2,
+    "bpm": 90,
+    "bars": 56,
+    "mood": "outro-escape",
+    "length": 151.73333333333332,
+    "key": "Am",
+    "file": "02-last-freight.mp3"
+  },
+  {
+    "title": "New Face",
+    "slot": 3,
+    "bpm": 76,
+    "bars": 44,
+    "mood": "outro-escape",
+    "length": 141.34736842105264,
+    "key": "Ebm",
+    "file": "03-new-face.mp3"
+  },
+  {
+    "title": "Scaffolds",
+    "slot": 1,
+    "bpm": 88,
+    "bars": 52,
+    "mood": "outro-draw",
+    "length": 144.21818181818182,
+    "key": "Fm",
+    "file": "01-scaffolds.mp3"
+  },
+  {
+    "title": "One Second Left",
+    "slot": 2,
+    "bpm": 74,
+    "bars": 44,
+    "mood": "outro-draw",
+    "length": 145.10270270270271,
+    "key": "C#m",
+    "file": "02-one-second-left.mp3"
+  },
+  {
+    "title": "Equal Bounty",
+    "slot": 3,
+    "bpm": 110,
+    "bars": 64,
+    "mood": "outro-draw",
+    "length": 142.03636363636363,
+    "key": "Dm",
+    "file": "03-equal-bounty.mp3"
+  },
+  {
+    "title": "From Yourself",
+    "slot": 1,
+    "bpm": 90,
+    "bars": 52,
+    "mood": "outro-cliffhanger",
+    "length": 141.06666666666666,
+    "key": "Cm",
+    "file": "01-from-yourself.mp3"
+  },
+  {
+    "title": "The Red Point",
+    "slot": 2,
+    "bpm": 72,
+    "bars": 44,
+    "mood": "outro-cliffhanger",
+    "length": 149.0666666666667,
+    "key": "F#m",
+    "file": "02-the-red-point.mp3"
+  },
+  {
+    "title": "Next Contract",
+    "slot": 3,
+    "bpm": 124,
+    "bars": 72,
+    "mood": "outro-cliffhanger",
+    "length": 141.75483870967744,
+    "key": "Am",
+    "file": "03-next-contract.mp3"
+  }
+]

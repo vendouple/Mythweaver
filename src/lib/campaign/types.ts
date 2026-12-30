@@ -100,6 +100,8 @@ export type Player = {
   /** Full D&D only. */
   sheet?: Sheet;
   effects?: Effect[];
+  /** Fast enough to act out of turn in a fight, at the price of their next turn. */
+  swift?: boolean;
 };
 
 /** One way to hurt somebody, settled by the app without asking the storyteller. */
@@ -134,6 +136,8 @@ export type FightMove = {
   with?: string;
   /** Level of the spell slot used. The lowest that is left when not given. */
   slot?: number;
+  /** Made out of turn by somebody with instant speed. */
+  jump?: boolean;
 };
 
 export type StoryCharacter = {
@@ -180,6 +184,12 @@ export type StoryCharacter = {
   /** Full D&D only: person, beast, undead, fiend and so on. */
   creature?: string;
   effects?: Effect[];
+  /** Fights and travels on the heroes' side. Shown on the left of the TV. */
+  ally?: boolean;
+  /** Fast enough to act out of turn in a fight, at the price of their next turn. */
+  swift?: boolean;
+  /** One unit of a bigger army: the id that army had. */
+  unitOf?: string;
 };
 
 export type PlannedNpcDisposition = "friendly" | "neutral" | "suspicious" | "hostile" | "conflicted";
@@ -262,6 +272,8 @@ export type TurnState = {
   braced?: string[];
   /** Who has help with their next attack. */
   aided?: string[];
+  /** Who already acted out of turn, and so misses their next one. */
+  jumped?: string[];
   /** Full D&D only: what the active hero has already used this turn. `extra` is a second action still to come. */
   spent?: { quick?: boolean; slot?: boolean; extra?: boolean };
 };

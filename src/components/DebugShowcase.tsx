@@ -94,8 +94,18 @@ const SAMPLE: Array<[string, string, string, number, SeatOutcome, string]> = [
   ["Fenn", "#8fe3e8", "Sings to keep everyone steady", 15, "success", "The crew stops shaking"],
   ["Greta Holt", "#ff7a8a", "Shoots at the shape in the water", 4, "failure", "The bolt sinks"],
   ["Hob", "#c9d36a", "Hides under the table", 14, "success", "Nobody looks down"],
+  ["Isolde", "#d8dcef", "Reads the runes on the anchor", 16, "success", "They are a warning"],
+  ["Jory", "#a98bff", "Bribes the ferryman with the last silver", 11, "partial", "He wants more"],
+  ["Kestrel", "#c99a63", "Races along the rail to cut the second rope", 19, "success", "Both ropes are gone"],
+  ["Lune", "#7f95ff", "Holds the ward against the cold", 6, "failure", "Frost creeps in"],
 ];
 const ROLLED: Record<SeatOutcome, DiceOutcome> = { success: "success", partial: "partial-success", failure: "failure" };
+
+/** Health, conditions and everything else worth looking at on the sample heroes. */
+const HEALTH = [18, 9, 5, 22, 14, 20, 2, 11, 24, 16, 7, 19];
+const STATES: Record<number, string[]> = { 1: ["poisoned"], 3: ["raging"], 5: ["blessed"], 8: ["shielded"], 9: ["stunned"], 11: ["frozen"] };
+const bars = (i: number) => [{ name: "HP", value: HEALTH[i], maxValue: 24 }, ...[["Stamina", "#e0c04a"], ["Focus", "#8f7bff"], ["Resolve", "#5bc0d8"]].slice(0, [1, 1, 2, 1, 1, 3][i % 6]).map(([name, color], n) => ({ name, color, value: 4 + ((i * 3 + n * 2) % 7), maxValue: 10 }))];
+const KNOWS = ["Steady hands: never drops what matters", "Second wind (once a day, gets back up)"];
 
 /** A party in the middle of a round, with nothing saved and no storyteller asked. */
 function sampleTable({ heroes, phase, split, connection }: DebugTable, round: number): Partial<Campaign> {
@@ -137,8 +147,7 @@ function sampleTable({ heroes, phase, split, connection }: DebugTable, round: nu
     locations: split ? [{ ...spot, id: "bridge", name: "The Black Bridge" }, { ...spot, id: "cellar", name: "The Smugglers' Cellar", ambience: { mood: "mystery", intensity: 0.6, updatedAt: at } }] : undefined,
     players: cast.map(([characterName, color], i) => ({
       locationId: split ? place(i) : undefined,
-      id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: [], notes: "",
-      stats: [{ name: "HP", value: [18, 9, 5, 22, 14, 20, 2, 11][i], maxValue: 24 }],
+      id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: KNOWS, notes: "", stats: bars(i), conditions: STATES[i],
     })),
     pendingActions: phase === "choosing"
       ? Object.fromEntries(cast.flatMap(([, , action], i) => (i % 3 === 2 ? [] : [[id(i), { action, lockedAt: at }]])))
@@ -169,26 +178,28 @@ function sampleFight(heroes: number, round: number): Partial<Campaign> {
   const event = (e: Partial<DisplayEvent> & Pick<DisplayEvent, "type">, n: string): DisplayEvent => ({ id: `debug-${round}-${n}`, createdAt: at, locationId: "bridge", ...e });
   const roll = (speaker: string, reason: string, face: number, outcome: DiceOutcome, playerId?: string) => event({ type: "dice", speaker, playerId, content: reason, dice: { notation: "1d20", reason, rolls: [face], modifier: 0, total: face, dc: 10, outcome, isNpc: !playerId } }, `roll-${speaker}`);
   const foe = (key: string, name: string, value: number, maxValue: number, plan: string) => ({ id: key, name, description: "", locationId: "bridge", stats: [{ name: "HP", value, maxValue }], defense: 12, attacks: [{ name: "Hooked blade", damage: "1d8" }], plan: { text: plan, move: "attack" as const } });
-  const order = [id(0), "captain", ...cast.slice(1, 4).map((_, i) => id(i + 1)), "raiders", ...cast.slice(4).map((_, i) => id(i + 4))];
+  const foes = ["captain", "raiders", "shots", "flankers"], order = [id(0), "captain", ...cast.slice(1, 4).map((_, i) => id(i + 1)), "raiders", "shots", ...cast.slice(4).map((_, i) => id(i + 4)), "flankers"];
+  const unit = (key: string, name: string, count: number, maxCount: number, plan: string) => ({ ...foe(key, name, count, maxCount, plan), isGroup: true, count, maxCount });
   return {
     ambience: { mood: "battle", intensity: 0.8, updatedAt: at },
     focusedLocationId: "bridge",
-    locations: [{ id: "bridge", name: "The Black Bridge", objects: [], cover: [], exits: [], createdAt: at, turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes: ["captain", "raiders"] } }],
-    turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes: ["captain", "raiders"] },
+    locations: [{ id: "bridge", name: "The Black Bridge", objects: [], cover: [], exits: [], createdAt: at, turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes } }],
+    turnState: { mode: "combat", classic: true, round: 2, order, activeId: id(0), foes },
     players: cast.map(([characterName, color], i) => ({
-      locationId: "bridge", id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: [], notes: "",
-      stats: [{ name: "HP", value: [11, 9, 5, 22, 14, 20, 2, 11][i], maxValue: 24 }],
+      locationId: "bridge", id: id(i), name: `Player ${i + 1}`, characterName, color, inventory: [], abilities: i === 5 ? ["Instant speed: moves before thought", ...KNOWS] : KNOWS, notes: "", stats: bars(i).map((s) => (s.name === "HP" && !i ? { ...s, value: 11 } : s)), conditions: STATES[i],
     })),
-    storyCharacters: [foe("captain", "Captain Rusk", 9, 26, `Aims at ${names[0]}`), { ...foe("raiders", "Bridge raiders", 14, 24, "Spread out to cut you off"), isGroup: true, count: 3, maxCount: 5 }],
+    storyCharacters: [{ ...foe("captain", "Captain Rusk", 9, 26, `Aims at ${names[0]}`), description: "A broad woman in a dented breastplate, one eye gone white.", conditions: ["enraged"] },
+      unit("raiders", "Raider front ranks", 25, 40, "Push across the bridge"), unit("shots", "Raider sharpshooters", 20, 20, "Take aim from the rocks"), unit("flankers", "Raider flankers", 3, 8, "Circle behind you"),
+      { ...foe("ally", "Old Maren", 12, 16, ""), plan: undefined, ally: true, color: "#8fd6c0", status: "Guards the wounded" }],
     seatMoves: { [id(last)]: { text: "Attacks Captain Rusk with crossbow", at, outcome: "success", note: "8 damage", told: true } },
     displayEvents: [
       ...debugCampaign.displayEvents,
       roll(names[last], "Crossbow at Captain Rusk", 16, "strong-success", id(last)),
       event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**${names[last]}** hits Captain Rusk with crossbow for **8**.`, about: [id(last)], facts: [{ kind: "hit", id: "captain", at: 0, share: 0.3, from: 17 }] }, "blow-1"),
       roll("Captain Rusk", `Hooked blade at ${names[0]}`, 14, "success"),
-      roll("Bridge raiders", `Hooked blade at ${names[last]}`, 6, "failure"),
+      roll("Raider front ranks", `Hooked blade at ${names[last]}`, 6, "failure"),
       event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**Captain Rusk** hits ${names[0]} with hooked blade for **7**.`, about: [id(0)], facts: [{ kind: "hit", id: id(0), at: 0, share: 0.3, from: 18 }] }, "blow-2"),
-      event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**Bridge raiders** miss ${names[last]} with hooked blade.`, about: [id(last)], facts: [{ kind: "miss", id: id(last), at: 0, share: 0 }] }, "blow-3"),
+      event({ type: "narration", speaker: "NARRATOR", quick: true, content: `**Raider front ranks** miss ${names[last]} with hooked blade.`, about: [id(last)], facts: [{ kind: "miss", id: id(last), at: 0, share: 0 }] }, "blow-3"),
     ],
   };
 }

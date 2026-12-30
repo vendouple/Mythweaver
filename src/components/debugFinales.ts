@@ -74,7 +74,11 @@ const NAMES = [
   { characterName: "Hesper Vane", name: "Rue", color: "#4fd8a8" },
   { characterName: "Tal Vane", name: "Alex", color: "blue" },
   { characterName: "Magpie", name: "Riley", color: "#ffa389" },
-  { characterName: "Dagny Stormborn-Ravensworth", name: "Ash", color: "#ade799" }
+  { characterName: "Dagny Stormborn-Ravensworth", name: "Ash", color: "#ade799" },
+  { characterName: "Isolde Marsh", name: "Kit", color: "#d8dcef" },
+  { characterName: "Jory", name: "Lee", color: "#a98bff" },
+  { characterName: "Kestrel", name: "Pat", color: "#c99a63" },
+  { characterName: "Lune", name: "Sky", color: "#7f95ff" }
 ];
 
 const FATES = [

@@ -1,0 +1,118 @@
+<REAPER_PROJECT 0.1 "7.0"
+  TEMPO 138 6 8
+  SAMPLERATE 44100 1 0
+  MARKER 1 0 "Belfry" 0 0 1
+  MARKER 2 10.434782608695652 "Procession" 0 0 1
+  MARKER 3 31.304347826086957 "The first gate" 0 0 1
+  MARKER 4 41.73913043478261 "Lament" 0 0 1
+  MARKER 5 52.17391304347826 "The black crown" 0 0 1
+  MARKER 6 73.04347826086956 "The last toll" 0 0 1
+  <TRACK
+    NAME "Bells"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Bells"
+      <SOURCE FLAC
+        FILE "Bells.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Low strings"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Low strings"
+      <SOURCE FLAC
+        FILE "Low strings.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Spiccato"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Spiccato"
+      <SOURCE FLAC
+        FILE "Spiccato.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Horns"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Horns"
+      <SOURCE FLAC
+        FILE "Horns.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Choir"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Choir"
+      <SOURCE FLAC
+        FILE "Choir.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Violins"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Violins"
+      <SOURCE FLAC
+        FILE "Violins.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Organ"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Organ"
+      <SOURCE FLAC
+        FILE "Organ.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "War drums"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "War drums"
+      <SOURCE FLAC
+        FILE "War drums.flac"
+      >
+    >
+  >
+  <TRACK
+    NAME "Cymbals"
+    VOLPAN 0.65 0 -1 -1 1
+    <ITEM
+      POSITION 0
+      LENGTH 88.47826086956522
+      NAME "Cymbals"
+      <SOURCE FLAC
+        FILE "Cymbals.flac"
+      >
+    >
+  >
+>

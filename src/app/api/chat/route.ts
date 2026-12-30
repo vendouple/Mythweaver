@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     // This group's story is being written, so the player has not seen what they would be answering.
     if (campaign.telling === loc.id || (campaign.dmStatus && campaign.focusedLocationId === loc.id)) return refuse("telling");
     if (loc.turnState?.telling || loc.turnState?.advancePending) return refuse("telling");
-    if (turnMode(loc) === "combat" && loc.turnState?.activeId !== playerId) return refuse("not-your-turn");
+    if (turnMode(loc) === "combat" && loc.turnState?.activeId !== playerId && !fight?.jump) return refuse("not-your-turn");
 
     const display = body.displayAction ? String(body.displayAction) : say ? text : undefined;
     postMove(campaignId, playerId, {

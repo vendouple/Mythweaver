@@ -67,6 +67,7 @@ PROMPT = """
 [INSTRUMENTAL, NO LYRICS SHOULD BE SUNG]
 [INSTRUMENTAL, NO LYRICS SHOULD BE SUNG]
 """
+# Set this to the newest model name your API accepts before a big regeneration.
 MODEL = "V5_5"
 API_URL = "https://api.paxsenix.org/ai-music/suno-music"
 
@@ -188,7 +189,8 @@ THEME_FLAVORS = {
 class Shelf:
     path: Path
     relative_path: str  # e.g. "calm" or "calm/fantasy"
-    style: str
+    styles: tuple[str, ...]  # one per pair of slots: 1-2, 3-4, 5-6
+    exclude: str
 
 
 @dataclass(frozen=True)
@@ -485,42 +487,68 @@ def plan_pairs(surviving: dict[int, Path], target: int) -> list[int]:
 # SOUND_DESIGN.md style parsing
 # ---------------------------------------------------------------------------
 
-def parse_styles(sound_design: Path) -> dict[str, str]:
-    """Extract quoted BGM styles from SOUND_DESIGN.md.
+@dataclass(frozen=True)
+class PromptBook:
+    styles: dict[str, tuple[str, ...]]  # "BGM/calm/fantasy" -> its numbered prompts
+    exclude: dict[str, str]  # "" (always), a mood, or a theme -> its Exclude list
 
-    Accepts headings whose backtick path starts with ``BGM/`` or ``outro-``.
+
+def parse_prompt_book(sound_design: Path) -> PromptBook:
+    """Read the numbered prompts and the Exclude lists from SOUND_DESIGN.md.
+
+    A shelf is a bold line with its ``BGM/...`` path in backticks, followed by
+    prompts numbered 1., 2., 3. Exclude lists belong to the ``mood/`` heading
+    above them, or to the genre palette they close.
     """
-    styles: dict[str, str] = {}
-    current_target: str | None = None
+    styles: dict[str, list[str]] = {}
+    exclude: dict[str, str] = {}
+    shelf: str | None = None
+    mood = ""
     for line in sound_design.read_text(encoding="utf-8").splitlines():
-        target = re.search(r"`([^`]+)`", line)
-        if target and line.startswith("**"):
-            path = target.group(1).rstrip("/")
-            if path.startswith("BGM/"):
-                current_target = path
-            elif path.startswith("outro-"):
-                current_target = f"BGM/{path}"
-            continue
-        if current_target and line.startswith("> "):
-            styles[current_target] = line[2:].strip()
-            current_target = None
-    return styles
+        if line.startswith("#"):
+            heading = re.match(r"#+ `([a-z-]+)/`", line)
+            mood = heading.group(1) if heading else ""
+            shelf = None
+        elif line.startswith("**Exclude, always:**"):
+            exclude[""] = line.split(":**", 1)[1].strip()
+        elif line.startswith("**Exclude:**") and mood in MOODS:
+            exclude[mood] = line.split(":**", 1)[1].strip()
+        elif palette := re.match(r"- \*\*([a-z]+)\*\* — .*Exclude: (.+?)\.?$", line):
+            exclude[palette.group(1)] = palette.group(2)
+        elif line.startswith("**"):
+            target = re.search(r"`(BGM/[^`]+)`", line)
+            shelf = target.group(1).rstrip("/") if target else None
+        elif shelf and (prompt := re.match(r"\d+\. (.+)", line)):
+            styles.setdefault(shelf, []).append(prompt.group(1).strip())
+    return PromptBook({path: tuple(prompts) for path, prompts in styles.items()}, exclude)
 
 
-def style_for(relative_path: str, styles: dict[str, str]) -> str:
-    direct = styles.get(f"BGM/{relative_path}")
+def styles_for(relative_path: str, book: PromptBook) -> tuple[str, ...]:
+    direct = book.styles.get(f"BGM/{relative_path}")
     if direct:
         return direct
 
     mood, _, theme = relative_path.partition("/")
-    root_style = styles.get(f"BGM/{mood}")
-    if root_style and theme in THEME_FLAVORS:
-        return f"{root_style}, {THEME_FLAVORS[theme]}"
+    root_styles = book.styles.get(f"BGM/{mood}")
+    if root_styles and theme in THEME_FLAVORS:
+        return tuple(f"{style}, {THEME_FLAVORS[theme]}" for style in root_styles)
     raise ValueError(f"No SOUND_DESIGN style found for BGM/{relative_path}")
 
 
-def discover_shelves(styles: dict[str, str], create_missing: bool) -> list[Shelf]:
-    """Return the full BGM catalog (neutral + every theme per mood).
+def exclude_for(relative_path: str, book: PromptBook) -> str:
+    mood, _, theme = relative_path.partition("/")
+    lists = [book.exclude.get(""), book.exclude.get(mood), book.exclude.get(theme) if theme else None]
+    terms = [term.strip() for terms in lists if terms for term in terms.split(",")]
+    return ", ".join(dict.fromkeys(terms))
+
+
+def style_for_pair(shelf: Shelf, start_slot: int) -> str:
+    """Slots 1-2 use the first prompt, 3-4 the second, and so on, starting over after the last."""
+    return shelf.styles[(start_slot // 2) % len(shelf.styles)]
+
+
+def discover_shelves(book: PromptBook, create_missing: bool) -> list[Shelf]:
+    """Return only shelves managed by the pair-based generator.
 
     Fill order: every neutral mood root first (the universal fallback), then
     one genre at a time in THEMES order — each group ordered by FILL_PRIORITY.
@@ -528,6 +556,9 @@ def discover_shelves(styles: dict[str, str], create_missing: bool) -> list[Shelf
     shelves: list[Shelf] = []
     for mood in MOODS:
         for theme in (None, *THEMES):
+            # Cyberpunk has a curated set of 22 tracks. Never backfill pairs there.
+            if theme == "cyberpunk":
+                continue
             relative_path = mood if theme is None else f"{mood}/{theme}"
             shelf_path = BGM_ROOT / relative_path
             if not shelf_path.exists():
@@ -539,11 +570,11 @@ def discover_shelves(styles: dict[str, str], create_missing: bool) -> list[Shelf
             if not shelf_path.exists():
                 continue
             try:
-                style = style_for(relative_path, styles)
+                styles = styles_for(relative_path, book)
             except ValueError as error:
                 print(f"SKIP {relative_path}: {error}")
                 continue
-            shelves.append(Shelf(shelf_path, relative_path, style))
+            shelves.append(Shelf(shelf_path, relative_path, styles, exclude_for(relative_path, book)))
 
     priority = {mood: index for index, mood in enumerate(FILL_PRIORITY)}
     theme_rank = {theme: index for index, theme in enumerate(THEMES)}
@@ -643,10 +674,10 @@ def submit_job(shelf: Shelf, start_slot: int) -> Job:
         "customMode": True,
         "instrumental": True,
         "title": title,
-        "style": shelf.style[:1000],
+        "style": style_for_pair(shelf, start_slot)[:1000],
         "prompt": PROMPT,
         "model": MODEL,
-        "negativeTags": "",
+        "negativeTags": shelf.exclude[:1000],
     }
     response = api_request(API_URL, payload)
     if not response.get("ok") or not response.get("task_url"):
@@ -927,10 +958,11 @@ def main() -> int:
     print(f"Mode     : {'DRY RUN' if args.dry_run else 'LIVE'}")
     print("-" * 72)
 
-    styles = parse_styles(SOUND_DESIGN)
-    print(f"Loaded {len(styles)} style prompt(s) from SOUND_DESIGN.md")
+    book = parse_prompt_book(SOUND_DESIGN)
+    prompt_count = sum(len(prompts) for prompts in book.styles.values())
+    print(f"Loaded {prompt_count} prompt(s) for {len(book.styles)} shelves from SOUND_DESIGN.md")
 
-    shelves = discover_shelves(styles, create_missing=not args.dry_run and not args.no_create)
+    shelves = discover_shelves(book, create_missing=not args.dry_run and not args.no_create)
     print(f"Scanning {len(shelves)} shelf(s)...")
     print("-" * 72)
 
@@ -972,7 +1004,8 @@ def main() -> int:
         return 0
 
     for shelf, slot in planned:
-        print(f"PLAN {shelf.relative_path} slots {slot}-{slot + 1}")
+        prompt_number = (slot // 2) % len(shelf.styles) + 1
+        print(f"PLAN {shelf.relative_path} slots {slot}-{slot + 1} (prompt {prompt_number})")
 
     if args.dry_run:
         print("Dry run complete - no API calls made.")

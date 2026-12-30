@@ -194,6 +194,11 @@
   .lobby-party-grid:has(> :nth-child(7)) :is(.hero-player, .hero-status) { font-size: 0.86rem; line-height: 1.25; }
   .lobby-party-grid:has(> :nth-child(7)) :is(.hero-name, .hero-status) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+/* Nine or more sit in two columns. */
+@media (min-width: 901px) {
+  .lobby-party:has(.lobby-party-grid > :nth-child(9)) { width: clamp(26rem, 38vw, 44rem); }
+  .lobby-party-grid:has(> :nth-child(9)) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+}
 .lobby-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.7rem 1.2rem; padding: 0.4rem 5rem clamp(1rem, 3vh, 2rem); }
 .lobby-foot-hint { font-size: 1.05rem; text-shadow: 0 1px 6px #010415; }
 .lobby-foot .ghost-button { background: var(--plate); }

@@ -20,7 +20,7 @@ export function SceneControls({ options, change, scene, onScene }: ViewProps) {
       <button className="chip-toggle" aria-pressed={scene === "forge-lobby"} onClick={() => onScene("forge-lobby")}>Bare lobby</button>
       <button className="chip-toggle" aria-pressed={scene === "still"} onClick={() => onScene("still")}>Still picture</button>
     </div>
-    <label className="debug-range">Lobby heroes <input type="range" min={0} max={8} value={options.players} onChange={(e) => change({ players: +e.target.value })} /><output>{options.players}</output></label>
+    <label className="debug-range">Lobby heroes <input type="range" min={0} max={12} value={options.players} onChange={(e) => change({ players: +e.target.value })} /><output>{options.players}</output></label>
     <h3 className="director-label">Worldforge intro</h3>
     <div className="debug-grid two">
       <button className="chip-toggle" aria-pressed={scene === "loom"} onClick={() => onScene("loom")}>Play intro</button>
@@ -168,7 +168,7 @@ export function FinaleControls({ onFinale, onTheme, active, stopCount }: {
     } finally { window.clearTimeout(timer); }
   };
   return <>
-    <label className="debug-range">Cast size<input type="range" min={0} max={8} value={count} onChange={(e) => setCount(+e.target.value)} /><output>{count}</output></label>
+    <label className="debug-range">Cast size<input type="range" min={0} max={12} value={count} onChange={(e) => setCount(+e.target.value)} /><output>{count}</output></label>
     <div className="debug-checks">
       <label className="debug-check"><input type="checkbox" checked={long} onChange={(e) => setLong(e.target.checked)} />Long text</label>
       <label className="debug-check"><input type="checkbox" checked={bare} onChange={(e) => setBare(e.target.checked)} />Minimal details</label>

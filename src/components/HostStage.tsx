@@ -12,6 +12,7 @@ import type {
   EndingKind,
   EndingStat,
   Player,
+  SeatOutcome,
   SfxCue,
   StageEffectKind,
   StoryCharacter
@@ -30,13 +31,15 @@ import PartySeats from "./PartySeats";
 import FightOrder from "./FightOrder";
 import FoePlates from "./FoePlates";
 import Icon from "./Icon";
-import { holdHealth } from "@/lib/campaign/battlefield";
+import Profile, { type Peek } from "./Profile";
+import { findFighter, holdHealth } from "@/lib/campaign/battlefield";
+import { looksOf, streaksOf } from "@/lib/campaign/looks";
 import SideNotifications from "./SideNotifications";
 import { isSideNotification } from "@/lib/campaign/notifications";
 import { ACCENT_THEMES, applyAccent, currentAccent, initAccent } from "@/lib/client/theme";
 import { expandPlaybackEvent, remainingReadMs } from "@/lib/campaign/beats";
 import { sceneAt } from "@/lib/campaign/scene";
-import { diceGroup, isSave } from "@/lib/campaign/seats";
+import { diceGroup, isSave, seatOutcome, seatView } from "@/lib/campaign/seats";
 import { isEligible } from "@/lib/campaign/turns";
 import { charAtLetter, HUSH, lettersIn, soundsOf, strikeOf, type Strike } from "@/lib/campaign/cues";
 import { settingOf } from "@/lib/campaign/setting";
@@ -321,6 +324,7 @@ export default function HostStage({
           dc: dice.dc,
           outcome: dice.outcome,
           speaker: event.speaker !== "Dice" ? event.speaker : undefined,
+          playerId: dice.isNpc ? undefined : event.playerId,
           isNpc: dice.isNpc,
           brisk: fighting,
           color: roller ? accentColor(roller.color) : (dice.isNpc ? "#c48a8a" : undefined)
@@ -443,6 +447,42 @@ export default function HostStage({
   }, [busy, live.focusedLocationId, place, cutTo]);
   const revealed = useMemo(() => new Set(moveKeys.filter((key) => told.has(key)).map((key) => key.split(" ")[0])), [moveKeys, told]);
 
+  // How this round's dice fell, once the table has seen them land.
+  const [rolled, setRolled] = useState<ReadonlyMap<string, SeatOutcome>>(new Map());
+  const landed = useCallback((roll: DiceRollData | null) => {
+    const fell = (roll?.group || (roll ? [roll] : [])).flatMap((one) => { const how = seatOutcome(one.outcome); return one.playerId && how ? [[one.playerId, how] as const] : []; });
+    if (fell.length) setRolled((now) => new Map([...now, ...fell]));
+  }, []);
+  useEffect(() => { if (!busy) setRolled(new Map()); }, [busy]);
+  const rolling = useMemo(() => (activeDice?.group || (activeDice ? [activeDice] : [])).flatMap((one) => one.playerId || []), [activeDice]);
+
+  // The state each portrait shows. A condition the storyteller has only just
+  // written waits, like health does, until the story reaches whoever has it.
+  const steady = useRef(new Map<string, Pick<Player, "conditions" | "effects" | "canAct">>());
+  const speakingKey = currentBeat?.about?.join() || "";
+  const looks = useMemo(() => {
+    const unseen = new Set([...queueRef.current, ...(activeDice?.group || (activeDice ? [activeDice] : []))].map((e) => e.id));
+    const runs = streaksOf(campaign.displayEvents.filter((e) => e.type === "dice" && seenRef.current?.has(e.id)), unseen), about = speakingKey.split(",");
+    return new Map([...campaign.players, ...campaign.storyCharacters].map((one) => {
+      if (!busy || fighting || about.includes(one.id) || !steady.current.has(one.id)) steady.current.set(one.id, { conditions: one.conditions, effects: one.effects, canAct: one.canAct });
+      return [one.id, looksOf({ ...one, ...steady.current.get(one.id) }, runs.get(one.id))];
+    }));
+    // The queue is a ref; `pump` says when it moved.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [campaign.players, campaign.storyCharacters, campaign.displayEvents, activeDice, pump, busy, fighting, speakingKey]);
+
+  // Pointing at anybody opens who they are. P opens everybody's plan.
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const [plansOpen, setPlansOpen] = useState(false);
+  const pointAt = useCallback((event: { target: EventTarget; currentTarget: HTMLElement }) => {
+    const el = (event.target as HTMLElement).closest?.<HTMLElement>("[data-player], [data-npc]");
+    if (!el) return setPeek(null);
+    const id = el.dataset.player || el.dataset.npc!, stage = event.currentTarget.getBoundingClientRect(), box = el.getBoundingClientRect();
+    const middle = ((box.top + box.height / 2 - stage.top) / stage.height) * 100;
+    setPeek((was) => was?.id === id ? was : el.dataset.player ? { id, at: "party", x: ((box.left + box.width / 2 - stage.left) / stage.width) * 100, y: ((stage.bottom - box.top) / stage.height) * 100 }
+      : el.closest(".is-allies") ? { id, at: "left", x: ((box.right - stage.left) / stage.width) * 100, y: middle } : { id, at: "right", x: ((stage.right - Math.min(box.left, el.firstElementChild!.getBoundingClientRect().left)) / stage.width) * 100, y: middle });
+  }, []);
+
   // Space / click skips typing, then skips the hold.
   const skip = useCallback(() => {
     if (!currentBeat) return;
@@ -519,6 +559,7 @@ export default function HostStage({
         if (debugMode) setDebugOpen((open) => tomeOpen || !open);
         else setDrawerOpen((open) => !open);
       }
+      if (event.key.toLowerCase() === "p") setPlansOpen((open) => !open);
       if (event.key.toLowerCase() === "t") {
         setDrawerOpen(false);
         setTomeOpen((open) => !open);
@@ -1022,18 +1063,23 @@ export default function HostStage({
   const foes = campaign.turnState?.classic ? campaign.turnState.foes?.join() : undefined;
   const fightPaused = campaign.turnState?.mode === "combat" && railPlayers.some(p => p.away) && !railPlayers.some(isEligible);
   const rank = (npc: StoryCharacter) => (!foes ? 0 : !foes.split(",").includes(npc.id) ? 2 : npc.canAct === false ? 1 : 0);
-  const npcsOnStage = useMemo(
-    () =>
-      campaign.storyCharacters
+  const speakerName = currentBeat?.speaker?.trim().toLowerCase();
+  const { friends, others, unseen } = useMemo(
+    () => {
+      const present = campaign.storyCharacters
         // Show a foe the moment it appears — a portrait OR any tracked stat
         // (HP) is enough; enemies shouldn't be invisible until art is painted.
         .filter((npc) => !npc.claimedByPlayerId && npc.status !== "Future NPC" && (npc.portraitUrl || (npc.stats && npc.stats.length > 0) || npc.status))
         .filter((npc) => !focusHasPlayers || !focusedId || !npc.locationId || npc.locationId === focusedId)
         // In a fight the foes come first, those still standing above those who fell.
-        .sort((a, b) => rank(a) - rank(b))
-        .slice(foes ? 0 : -4, foes ? 5 : undefined),
+        .sort((a, b) => rank(a) - rank(b));
+      const side = present.filter((npc) => npc.ally && !foes?.split(",").includes(npc.id)), rest = present.filter((npc) => !side.includes(npc));
+      // Bystanders leave the screen to a fight, except while one of them speaks.
+      const shown = foes ? rest.filter((npc) => foes.split(",").includes(npc.id) || npc.name.toLowerCase() === speakerName) : rest.slice(-4);
+      return { friends: side.slice(-4), others: shown.slice(0, 6), unseen: Math.max(0, shown.length - 6) };
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [campaign.storyCharacters, focusedId, focusHasPlayers, foes]
+    [campaign.storyCharacters, focusedId, focusHasPlayers, foes, foes ? speakerName : ""]
   );
 
   // Heroes whose scene is somewhere else sit at the end of the row, smaller.
@@ -1137,6 +1183,7 @@ export default function HostStage({
     return campaign.ending.stats?.length ? campaign.ending : { ...campaign.ending, stats: derivedStats };
   }, [finale, campaign.status, campaign.ending, campaign.dmStatus, beatsPending, derivedStats]);
 
+  const peeked = peek ? findFighter(campaign, peek.id) : undefined;
   const tome = tomeOpen ? <Tome campaign={debugMode ? { ...live, displayEvents: [...live.displayEvents, ...extraEntries] } : live}
     hostToken={debugMode ? undefined : tvToken} speakerColor={speakerColor} onClose={() => setTomeOpen(false)} /> : null;
 
@@ -1145,6 +1192,10 @@ export default function HostStage({
       className={`stage screen ${debugMode ? "stage-debug" : ""} ${shaking ? "stage-shake" : ""} ${rattling ? "stage-rattle" : ""} ${pulsing ? "stage-pulse" : ""} ${campaign.status === "completed" ? "stage-completed" : ""}`}
       data-music-theme={visual.key}
       onClick={skip}
+      onMouseOver={pointAt}
+      onMouseLeave={() => setPeek(null)}
+      onFocus={pointAt}
+      onBlur={() => setPeek(null)}
     >
       {/* Painted backdrop with Ken Burns crossfade */}
       <SideNotifications key={campaign.id} events={campaign.displayEvents} />
@@ -1194,6 +1245,7 @@ export default function HostStage({
         ) : campaign.backdropRequest?.scene === campaign.currentScene && campaign.backdropRequest.status === "failed" ? (
           <span className="stage-note" role="status">Scene painting paused · use Nudge to retry</span>
         ) : campaign.ambience?.note && !foes ? <span className="stage-note">{campaign.ambience.note}</span> : null}
+        <FoePlates allies cast={friends} foes={NOBODY} speaker={currentBeat?.speaker} struck={struck} looks={looks} />
       </header>
       {campaign.turnState?.mode === "combat" && !campaign.turnState.classic ? (
         <p className="stage-combat" role="status">
@@ -1212,9 +1264,13 @@ export default function HostStage({
         </div>
       ) : null}
 
-      <PartySeats campaign={campaign} here={railPlayers} elsewhere={elsewherePlayers} busy={busy} lingering={lingering} revealed={revealed} speaking={currentBeat?.about || NOBODY} struck={struck} />
+      <PartySeats campaign={campaign} here={railPlayers} elsewhere={elsewherePlayers} busy={busy} lingering={lingering} revealed={revealed} speaking={currentBeat?.about || NOBODY} struck={struck}
+        looks={looks} rolling={rolling} rolled={rolled} telling={!!currentBeat} open={plansOpen} />
 
-      <FoePlates cast={npcsOnStage} foes={foes?.split(",") || NOBODY} activeId={campaign.turnState?.activeId} speaker={currentBeat?.speaker} struck={struck} />
+      <FoePlates cast={others} more={unseen} foes={foes?.split(",") || NOBODY} activeId={campaign.turnState?.activeId} speaker={currentBeat?.speaker} struck={struck} looks={looks} />
+
+      {peeked && peek ? <Profile campaign={campaign} one={peeked} peek={peek} looks={looks.get(peeked.id) || []}
+        view={"characterName" in peeked || "notes" in peeked ? seatView(campaign, peeked as Player, { busy, lingering: true, revealed, most: 400 }) : undefined} /> : null}
 
       {/* The Chronicle — one beat at a time */}
       <section className="chronicle">
@@ -1280,7 +1336,7 @@ export default function HostStage({
       {activeDice ? (
         <DiceTheater theme={visual.key} key={activeDice.id} roll={activeDice} muted={muted} compact={dicePreview?.compact} onDone={() => {
           if (dicePreview?.repeat) setActiveDice({ ...activeDice, id: `roll-${Date.now()}` });
-          else { setDicePreview(undefined); setActiveDice(null); }
+          else { landed(activeDice); setDicePreview(undefined); setActiveDice(null); }
         }} />
       ) : null}
 
@@ -1288,6 +1344,7 @@ export default function HostStage({
       {!debugMode ? <>
         <div className="stage-tools" onClick={(event) => event.stopPropagation()}>
           <span className="stage-join" title="New heroes can join any time">Join with <strong>{campaign.joinCode}</strong></span>
+          <button className="tool-chip" aria-expanded={plansOpen} title="Everyone’s plans (P)" onClick={() => setPlansOpen((open) => !open)}><Icon name="party" />Plans</button>
           <button className="tool-chip" aria-expanded={tomeOpen} aria-controls={tomeOpen ? "tome" : undefined} onClick={() => { setDrawerOpen(false); setTomeOpen((open) => !open); }}><Icon name="book" />Tome</button>
           <button className="tool-chip" aria-expanded={drawerOpen} aria-controls="director-drawer" onClick={() => { setTomeOpen(false); setDrawerOpen((open) => !open); }}><Icon name="host" />Director</button>
         </div>

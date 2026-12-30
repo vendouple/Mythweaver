@@ -139,8 +139,8 @@ export function advanceCombat(campaign: Campaign, loc: Location): string | undef
  * group that has not decided yet is passed over, never waited for.
  */
 
-/** Most heroes at one table. Eight seats is what still reads across a room. */
-export const MAX_HEROES = 8;
+/** Most heroes at one table. Twelve seats is what still reads across a room. */
+export const MAX_HEROES = 12;
 
 /** Past this age a "presenting" report is a closed TV, not a story still playing. */
 export const PRESENTING_STALE_MS = 60_000;
@@ -152,11 +152,23 @@ export function playingAt(campaign: Pick<Campaign, "presenting">, locationId?: s
   return !locationId || !p.locationIds || p.locationIds.includes(locationId);
 }
 
-/** Groups the storyteller could answer now, longest waiting first. `forced` holds rounds told to go with whoever is in. */
+/** A fight that is part-way through its round and still has time on its clock. */
+export function midRound(loc: Location): boolean {
+  const ts = loc.turnState;
+  if (ts?.mode !== "combat") return false;
+  return ts.classic ? !!ts.telling || !!ts.log?.length : !!ts.advancePending || (!!ts.order?.length && ts.activeId !== ts.order[0]);
+}
+
+/**
+ * Groups the storyteller could answer now, longest waiting first. A fight on
+ * the floor finishes its round before anybody else goes, for as long as the
+ * hero it waits for has time left. `forced` holds rounds told to go with
+ * whoever is in, and those need not wait for a fight.
+ */
 export function readyLocations(campaign: Campaign, forced: ReadonlySet<string> = new Set()): Location[] {
   const places = (campaign.locations || []).filter((loc) => eligiblePlayerIdsInLocation(campaign, loc.id).length > 0 ||
     (loc.turnState?.classic && loc.turnState.telling && campaign.players.some(p => p.locationId === loc.id && !p.away && !awaitingEntry(p))));
-  return places.filter((loc) => {
+  const ready = places.filter((loc) => {
     const pending = loc.pendingActions || {};
     if (turnMode(loc) === "combat") {
       const ts = loc.turnState!;
@@ -169,10 +181,16 @@ export function readyLocations(campaign: Campaign, forced: ReadonlySet<string> =
         return !campaign.dmStatus && !(failed && (!failed.locationId || failed.locationId === loc.id));
       }
       const actor = campaign.players.find((p) => p.id === ts.activeId);
+      // Somebody with instant speed does not wait for their turn.
+      if (ts.classic && Object.values(pending).some((move) => move.fight?.jump)) return true;
       return !!pending[ts.activeId || ""] || !actor || actor.locationId !== loc.id || !isEligible(actor);
     }
     return allLockedIn(campaign, loc) || (forced.has(loc.id) && eligiblePlayerIdsInLocation(campaign, loc.id).some((id) => pending[id]));
   }).sort((a, b) => (a.lastBeatAt || "").localeCompare(b.lastBeatAt || ""));
+  const fight = places.find((loc) => loc.id === campaign.activeLocationId && midRound(loc));
+  if (!fight) return ready;
+  if (ready.includes(fight)) return [fight, ...ready.filter((loc) => loc !== fight)];
+  return Date.parse(fight.turnState?.deadlineAt || "") > Date.now() ? ready.filter((loc) => forced.has(loc.id)) : ready;
 }
 
 /** Locations that currently hold ≥1 present, able player (campaign order). */

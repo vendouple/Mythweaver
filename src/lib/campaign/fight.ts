@@ -3,7 +3,8 @@ import { check, helpless, relieve } from "@/lib/rules/checks";
 import { fullRules, isDead, mod, swings } from "@/lib/rules/sheet";
 import { EFFECT_LABELS } from "@/lib/rules/spells";
 import { change, left, listed, note, plainLine, say, showThrow, strike, tell, together, verb, type Blow } from "./blows";
-import { distance, findFighter, fightMoveText, foesStanding, heroesHere, hpOf, isFoe, nameOf, numbersOf, readyToFight, standing, stepToward, type Fighter } from "./battlefield";
+import { splitArmy } from "./army";
+import { canJumpIn, distance, findFighter, fightMoveText, foesStanding, heroesHere, hpOf, isFoe, nameOf, numbersOf, readyToFight, standing, stepToward, type Fighter } from "./battlefield";
 import { calm, castSpell, deathSave, featureOf, playFeature, rally, turnEnds, type Deed } from "./magic";
 import { normalizeAttacks, splitEntry, spend } from "./kit";
 import { heroName } from "./seats";
@@ -61,7 +62,11 @@ const seat = (order: string[], rolls: Record<string, number>, id: string) => {
  * Calling it again during a fight brings reinforcements into the order.
  */
 export function beginFight(campaign: Campaign, loc: Location, foeIds: string[], order?: string[]) {
-  const foes = foeIds.map((id) => campaign.storyCharacters.find((c) => c.id === id)).filter((c): c is StoryCharacter => !!c && c.canAct !== false);
+  const named = foeIds.map((id) => campaign.storyCharacters.find((c) => c.id === id)).filter((c): c is StoryCharacter => !!c && c.canAct !== false);
+  // Nobody fights beside the heroes and against them.
+  for (const foe of named) foe.ally = undefined;
+  // An army that came as one card is sorted into units. One the storyteller already split is left as it is.
+  const foes = named.filter((f) => f.isGroup).length === 1 ? named.flatMap((f) => (loc.turnState?.foes?.includes(f.id) ? [f] : splitArmy(campaign, f))) : named;
   const now = loc.turnState;
   if (now?.mode === "combat" && now.classic) {
     for (const foe of foes.filter((f) => readyToFight(f) && !now.foes?.includes(f.id))) {
@@ -123,6 +128,15 @@ export function seatArrivals(campaign: Campaign, loc: Location): boolean {
   return added;
 }
 
+/** Whether one side is finished. If so, the storyteller owes the table the ending. */
+function settled(campaign: Campaign, loc: Location, tellNow: (blows: Blow[]) => void) {
+  const state = fightState(campaign, loc);
+  if (state === "on") return false;
+  if (state === "won") tellNow(rally(campaign, loc));
+  loc.turnState!.telling = "end";
+  return true;
+}
+
 /**
  * The current turn is over. Ends the fight if one side is finished, else passes
  * to the next who can act and marks the round as owed when it comes full circle.
@@ -133,15 +147,8 @@ export function passTurn(campaign: Campaign, loc: Location, later?: Blow[]) {
   const ts = loc.turnState;
   if (!ts?.classic || ts.mode !== "combat") return;
   const tellNow = (blows: Blow[]) => { for (const b of blows) { note(loc, b.line); if (later) later.push(b); else say(campaign, loc, b.line, b.about, b.facts); } };
-  const over = () => {
-    const state = fightState(campaign, loc);
-    if (state === "on") return false;
-    if (state === "won") tellNow(rally(campaign, loc));
-    ts.telling = "end";
-    return true;
-  };
   ts.spent = undefined;
-  if (over()) return;
+  if (settled(campaign, loc, tellNow)) return;
   const was = ts.activeId, book = fullRules(campaign), last = findFighter(campaign, was);
   if (book && last) tellNow(turnEnds(last));
   seatArrivals(campaign, loc);
@@ -154,9 +161,15 @@ export function passTurn(campaign: Campaign, loc: Location, later?: Blow[]) {
   const anyone = heroesHere(campaign, loc).some((p) => able(p.id));
   let next: number | undefined;
   // By the book, those who are held or dying lose their turn but still throw to shake it off, so it can take several rounds until somebody can move.
-  for (let at = from + 1; at <= from + order.length * (book && anyone ? 12 : 1) && next === undefined; at++) {
+  for (let at = from + 1; at <= from + order.length * (book && anyone ? 12 : ts.jumped?.length ? 2 : 1) && next === undefined; at++) {
     const id = order[at % order.length], one = findFighter(campaign, id);
     if (!one || one.locationId !== loc.id) continue;
+    // Whoever acted out of turn has had this one already.
+    if (ts.jumped?.includes(id)) {
+      ts.jumped = ts.jumped.filter((other) => other !== id);
+      ts.braced = ts.braced?.filter((other) => other !== id);
+      continue;
+    }
     if (anyone && !ts.foes?.includes(id) && ("away" in one && one.away || "wovenOut" in one && one.wovenOut)) continue;
     if (book && anyone && !standing(one, loc)) {
       const saved = "sheet" in one ? deathSave(campaign, loc, one as Player) : undefined;
@@ -175,6 +188,7 @@ export function passTurn(campaign: Campaign, loc: Location, later?: Blow[]) {
     if (ts.log?.length) ts.telling = "round";
   }
   ts.activeId = order[next % order.length];
+  ts.jumped = ts.jumped?.length ? ts.jumped.filter((id) => findFighter(campaign, id)?.locationId === loc.id) : undefined;
   // People who left are only dropped once the turn has safely moved on.
   ts.order = order.filter((id) => findFighter(campaign, id)?.locationId === loc.id);
   ts.braced = ts.braced?.filter((id) => id !== ts.activeId);
@@ -240,6 +254,29 @@ export function playFightMove(campaign: Campaign, loc: Location, heroId: string,
 }
 const stillOn = (campaign: Campaign, loc: Location) => { if (fightState(campaign, loc) !== "on") return false; loc.turnState!.deadlineAt = turnDeadline(); return true; };
 
+/**
+ * A hero's move and what it sets off: a swift foe may answer for a comrade who
+ * was just struck, and the turn passes when it is used up. A hero with instant
+ * speed can do this on somebody else's turn, which then simply goes on.
+ */
+export function heroMoves(campaign: Campaign, loc: Location, heroId: string, move: FightMove) {
+  const ts = loc.turnState!, early = ts.activeId !== heroId, before = new Map(foesStanding(campaign, loc).map((foe) => [foe.id, hpOf(foe)?.value ?? 0]));
+  if (early) {
+    ts.jumped = [...(ts.jumped || []), heroId];
+    tell(campaign, loc, `**${nameOf(findFighter(campaign, heroId)!)}** is faster than the eye and strikes out of turn.`, [heroId]);
+  }
+  const done = playFightMove(campaign, loc, heroId, move);
+  const hurt = [...before].filter(([id, was]) => (hpOf(findFighter(campaign, id)!)?.value ?? 0) < was).map(([id]) => id);
+  const helper = hurt.length ? foesStanding(campaign, loc).find((foe) => !hurt.includes(foe.id) && canJumpIn(campaign, loc, foe.id)) : undefined;
+  if (helper && fightState(campaign, loc) === "on") {
+    ts.jumped = [...(ts.jumped || []), helper.id];
+    tell(campaign, loc, `**${helper.name}** ${verb(helper, "answers", "answer")} in an instant.`, []);
+    for (const blow of foeTurn(campaign, loc, helper)) say(campaign, loc, blow.line, blow.about, blow.facts);
+  }
+  if (!early) { if (done || fightState(campaign, loc) !== "on") passTurn(campaign, loc); return; }
+  if (!settled(campaign, loc, (blows) => { for (const b of blows) { note(loc, b.line); say(campaign, loc, b.line, b.about, b.facts); } })) ts.deadlineAt = turnDeadline();
+}
+
 /** Every swing the Attack move gives this hero, told as one line. */
 function flurry(campaign: Campaign, loc: Location, hero: Player, first: Fighter, attack: ReturnType<typeof numbersOf>["attacks"][number]): Blow {
   const sheet = hero.sheet, fist = sheet?.className === "monk" && !attack.ranged ? numbersOf(campaign, hero).attacks.find((a) => a.name === "Unarmed Strike") : undefined;
@@ -279,7 +316,8 @@ function foeTurn(campaign: Campaign, loc: Location, foe: StoryCharacter): Blow[]
   if (plan?.move === "other") return line(`**${foe.name}** ${verb(foe, "makes", "make")} a move: ${plan.text}.`.replace(/([.!?])\.$/, "$1"), `${foe.name} now does what it meant to do: ${plan.text}. NOT RESOLVED YET: decide in the story what comes of it, without changing anyone's HP.`);
   const heroes = () => heroesHere(campaign, loc).filter((p) => standing(p, loc) && isEligible(p));
   const pick = (from: Player[]) => from[Math.floor(Math.random() * from.length)];
-  const blows: Blow[] = [], times = foe.isGroup ? Math.max(1, Math.min(3, foe.count ?? 1)) : 1;
+  // The units of one army share the blows the whole army would have struck.
+  const blows: Blow[] = [], times = foe.isGroup && !foe.unitOf ? Math.max(1, Math.min(3, foe.count ?? 1)) : 1;
   for (let i = 0; i < times; i++) {
     const near = heroes().filter((p) => distance(loc, foe, p) < 2), wanted = i === 0 ? heroes().find((p) => p.id === plan?.targetId) : undefined;
     const target = wanted || pick(near.length ? near : heroes());

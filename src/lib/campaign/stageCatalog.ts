@@ -33,7 +33,11 @@ export const AMBIENCE_SOUNDS = [
   "none", "storm", "rain", "wind", "snow", "ocean", "water", "forest", "swamp", "desert", "insects", "birds",
   "cave", "dungeon", "tavern", "village", "castle", "city", "traffic", "crowd", "office", "industrial",
   "machinery", "electrical", "ventilation", "laboratory", "spaceship", "western-town", "wasteland",
-  "battlefield", "fire", "supernatural", "underwater", "library", "cafe", "train", "harbor", "temple", "hospital"
+  "battlefield", "fire", "supernatural", "underwater", "library", "cafe", "train", "harbor", "temple", "hospital",
+  "rain-indoors", "night", "ship-deck", "sewer", "jungle", "meadow", "mountain", "glacier", "volcano",
+  "camp", "mine", "ruins", "graveyard", "fey", "market", "mansion", "forge", "farm", "kitchen", "garden",
+  "arena", "rooftop", "car", "aircraft", "bunker", "command-center", "clockwork", "server-room", "airship",
+  "derelict", "alien-world", "neon-street"
 ] as const;
 
 /**

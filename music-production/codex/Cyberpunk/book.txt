@@ -1,0 +1,61 @@
+# Context / Title | BPM key bars | primary & bridge | lead answer pad bass rhythm | theme and countermelody | pulse | pattern
+lobby/Afterimage | 110 Bm 72 | 1647 6137 | anthem glass silk drive wave | 5--3.45- A---76-- 5.32--3- 2--.x-.. | 6-..5-34 3--21--- 5.7.AB-- 7--5.23- | 0.2.001.0.2.3.1. | 02462143
+lobby/Black Envelope | 98 Gm 64 | 146v 3174 | bell pulse haze fret break | .31..x1- .4.3-... ..65.3.1 .2-z.... | x.1-2..3 4-.6..54 .3-2.1-- 2---..z. | 0..2..1...0.2..1 | 4..201.2
+lobby/Helix Interchange | 124 Em 80 | 6713 4637 | saw guitar juno octane outrun | 3--56-5- 2.3.5--7 A---.B-C 7----... | 4.63--45 6-5.32.3 1---x.z1 2--5---- | 0103010201032102 | 01234256
+weaving/City Compiler | 80 Dm 44 | 111641s7 1146 | bits pulse frost growl boot | 1...5... ..3.2..1 6.....5. .2...z.. | .x..1.2. 3....5.. .4...32. 2----... | 0....0...0..1... | 0..24.31
+weaving/Renew Your Name | 68 Gm 40 | 163s 4671 | glass voice voices softsub heart | ...5.3.. .1-..2.3 ...5..7- .A--.5.. | 3.5-3..2 1.3-5... 7--5.3.. 4--2...x | 0......2......0. | 2..4.0..
+weaving/Steel Nursery | 116 Am 64 | 1141 1n14 | acid marimba cold rolling factory | 1.121.5. 1.x.13.2 .4.16.41 5..3.21. | x.1.x.21 .3.43.2. 4.x1.4.6 1.53.21. | 0.010.0.0.10.0.1 | 01020302
+main/Streetlight Ghosts | 92 Fm 56 | 1637 4611 | reed voice haze drive half | 1--..3.5 6--.53.. 3..2--1. z-..x... | ..5.4.1- ..3-1..3 7-..5... 3--..2.. | 0..0..1...0.20.. | 0.2..3.1
+main/Steam District | 100 Cm 64 | 1473 641v | koto glass silk dub market | .5A5.3.. 4..1.6.4 .2.7..52 3...1.x. | 1--5.327 6..5.3.. .2-4.65. 5....7.. | 0....1..2..0..1. | 41.0..2.
+main/Mirror Access | 112 Ebm 68 | 1124 6617 | marimba bits cold sine minimal | 3..52.3. .1..5..2 4.2...64 .6..4.2. | .A.7..5. 3.5..2.1 7...5..2 .4.1.... | ..0...0..1.2..0. | 02.4.1.2
+calm/Window Seat | 72 Am 44 | 4163 2471 | velvet ep silk fret dust | ..6-5.4- 3---..2. 1-.3-..5 7--.5... | ..2.4--6 5-..4-1- .7-5..2. 3---.... | 0......2...1.... | 1..3.4..
+calm/One More Bowl | 84 Dm 48 | 6147 341v | guitar tine juno dub lofi | .3.1--.x ..13..5. 6...4-31 2-.z.... | ..3-..57 6-.4..32 1..x.1.. 2---.... | 0..1...2.0....1. | 3.1...2.
+calm/Airplane Mode | 60 F 36 | 1364 2511 | ep pluck haze softsub free | 5....3-2 .7--5... .6..3.1- 4...32.. | .4-..2.. z.25.... 3---...2 1-----.. | 0..........1.... | 2....4..
+tense/Trace Route | 96 C#m 56 | 111n 114n | bits alarm frost growl trace | 1..1...2 ..1.x... 1...1.3. .2..1... | ...x.1.. ..1...5. ..4.1... 2..1.... | 0..00.0...0.0..1 | 0.1...3.
+tense/Floor Zero | 72 Em 40 | 163v 1n1h | tine whistle voices sine tick | 3...5.2. .1..3... 5..2.3.. .z...x.. | 1-..x.1. ...2..3. 1.1...x. .2..z... | 0.0......0...... | 2...1...
+tense/Sweep Cone | 108 Bbm 60 | 1142 166v | plink siren frost slip scan | 5..13.2. 1.5..1.. .4.16... 2....4.. | .1..A..5 3.2.3... 1..6.3.. ..2..x.. | 0...00...0.1...0 | 023.4.2.
+adrenaline/No Ground Below | 142 Fm 88 | 6137 4671 | anthem pulse juno rolling four | 3.5.6-A- 5-31-.35 7-5.3-57 B---A75- | 4-6.54.1 3-A-.CBA 7.2.57-B A-----5. | 0.0010200.001230 | 02454213
+adrenaline/Lean Angle | 128 Dm 80 | 1376 4167 | guitar saw silk octave outrun | x.1.3-5- 7--5.3-2 z.25--.7 6--531-- | .4--156- A..75-3. 1.35.6-- 7---2.5. | 0.3.0.3.0.310.3. | 03142543
+adrenaline/Fall Through | 170 Am 104 | 1634 7364 | cut glass cloud reese jungle | 5.5.35A- .6-3.161 .73.5.32 4---.6.5 | 2-.57.5- 3..5-.32 .16..A76 5.41--.. | 0....0.1..2.0..3 | 4.320.13
+battle/Strobe Bruise | 142 Fm 84 | 1114 1n17 | stab acid cold steel club | 1.1..x.1 3..21.1. 5.31..x1 .4.4..61 | A.5.13.1 ..2.1.x. 1..13.5. 7.2..z.. | ..00..1...002.1. | 04..13.0
+battle/Inside Job | 110 Bm 68 | 116v 141n | plink scream cold bite electro | 51.1..31 5..53.1. 6.31..x1 2..z..x. | 3---.21. 4..61.4. .1.5..3. 2-..12.. | 00..0.10..0.0.10 | 431.2401
+battle/Underpass Kings | 98 Dm 60 | 1141 671v | koto siren haze dirty broken | 1.x13.5. .3..1.x. 4.461.4. .31..x.. | 6--.1.3. 7.52..z. 1..131.5 2.2...x. | 0...0..1.02...0. | 4.31..02
+boss/All Screens One Face | 120 Fm 80 | 11n4 647v | anthem stab voices steel iron | 1--.x-13 5---.531 2-12--.4 6--.4-21 | 6---5.31 4--16-A- 7--.52.7 5----.x. | 0.0100200.100.21 | 02463421
+boss/Monofilament | 138 Dm 88 | 1164 1n4v | scream cut voices bite blade | 1..135-- 3.2.1.x. 6..A6.31 4--.61.4 | 5-31--x1 2.4.2-1. 4.6.A--6 5----2.x | 00.00.1.000.10.0 | 0.312402
+boss/Skyhook | 94 Bbm 64 | 1674 314v | organ anthem voices growl siege | x---1-35 6----.3. 7--2-5.7 A---6-4. | 3-57--B- A---53.1 4-6.A--6 5-----.. | 0.....0....2..1. | 01245642
+mystery/Foreign Childhood | 74 F#m 44 | 1264 317s | bell ep haze softsub hush | .3...5.1 ..4.2... .1..6..3 ..4..1.. | 7-..35.. ..1-...x 2.52.... .4..2... | 0......1..0..... | 2...4.1.
+mystery/The Second City | 62 Cm 36 | 1473 621v | sax bell brass dub free | ..x-13-- .4...6.4 2--.z..2 3----... | 6-..53.1 ...24..6 5...32.. z--...x. | 0...........2... | 3..1.4..
+mystery/Answer in Verse | 94 Bbm 52 | 141n 414s | bits reed cold sine minimal | 1.5..3.. ..4.6.1. 1..x.1.. 2....4.. | ..46...4 3.1.5... 6...1.4. 2..1.... | 0.....1...0..0.. | 0..24..1
+dread/Room Minus One | 54 Dm 32 | 11n1 1h1n | metal alarm voices growl void | ...x.... 1......1 ..2...4. 1------- | ..5..... z-...... ....x..1 2----... | 0............0.. | 0.....3.
+dread/Somnolink | 60 C#m 36 | 111h 16h1 | whistle bits frost softsub distant | 1....... ....1... 1.1..... ..z..... | 5----... .3...... ..2..z.. 1------- | 0.......0....... | 2.......
+dread/Cold Storage | 72 Ebm 40 | 1n11 114h | metal reed frost dirty crawl | .x..1... ..2...1. ....3... 1---.... | 1....x.. ..1..... 4..1.... ..z..2.. | 0....0....1..... | 1...0..3
+triumph/Even Money | 118 A 64 | 1456 4251 | anthem bell silk octave wave | 3-5.A--5 6-4.16-- 7-5.2-57 A---.CBA | .6A-D.CA 2-46--.A B--75.72 1------. | 0.301.3.0.2.301. | 02435421
+triumph/Uncensored | 128 F 72 | 4516 2645 | chop plink juno sine house | 6.6.4.1- 7.25..7. A.A.53.. 6--3.1.. | 2.46..A. C--A63.1 4.A.6--4 5--.7-B. | ..0...1...2...1. | 1.32.45.
+triumph/First Orange | 84 C 48 | 1645 4151 | velvet guitar brass softsub half | 3--.2.1- 6..A--5. 4.6--.1. 2---.5.. | 6...A-6. 5---3..1 7..5-.2. 3-1----- | 0.....1.0.....2. | 0..4..21
+wonder/Flowers of Light | 70 F 44 | 1463 4251 | glass voice cloud softsub air | 5...A..B C---.A.. ..6..3.5 7--..5.. | .A.6.4.. 2--.46.. 7-.B..A7 A-----.. | 0........1...... | 042...53
+wonder/First Sky | 60 A 36 | 6154 3641 | guitar ep silk fret free | ..3-6--5 3.1.5--- ..7--5.2 4----... | ..5.7..B C---A.6. 4..6-51. 3----... | 0.......2....... | 3....2..
+wonder/Canopy Protocol | 86 DL 48 | 1251 6215 | bell marimba cloud sine glitch | 1.345..A 6.4.2... .5..72.5 A--..5.. | ..31.6.. 4-..246. 5...A.35 2-----.. | 0......1....0... | 01243452
+somber/Empty Chair | 58 Bm 36 | 164v 3641 | glass piano haze softsub free | ..5--3.. ..1....3 4---.1.. z------- | 3...7-5. 6..3.... 4..1.2.. 1------- | 0............... | 0....4..
+somber/Last Voicemail | 50 Fm 32 | 6411 7431 | ep voice voices softsub free | .3..1--- .4..6... 5--..2.. 1------- | ..7--5.. 4...1... .3...2.. 1-----.. | 0.........1..... | 2.....1.
+somber/Helmet Shrine | 64 Dm 40 | 1746 241v | sax tine juno fret hush | ...3-5.. 2-..7..5 4--.61.. 3----... | 2...4.6- ..41---. 3-..1..x z----... | 0......2....0... | 4...2...
+outro/Blue Hour | 84 Dm 56 | 1374 6471 | velvet bell haze drive wave | x..1-3.5 7---.35. 2-.7..5. 4---.61. | 3-A.6-53 4---.146 7--.5.2- 1------. | 0..2..0...1...2. | 012.4.21
+outro/Signs in Reverse | 108 Am 68 | 6147 361v | guitar saw silk octave outrun | 6..13..A 5-31-..x 4--61.4. 7---..52 | 3.57.5.. .A-6.3.1 5.3--21. z---..x. | 0.3.0.310.3.2.3. | 02143542
+outro/Blink Twice | 60 F 36 | 1436 2451 | ep glass cloud softsub free | 3.1....5 4-.1..6. .7.5.... 3--..1.. | 2..46... A.....6. 7-..5..2 1------- | 0.......1....... | 4....21.
+outro-victory/Corporate Sunset | 122 Em 76 | 1673 1451 | anthem guitar juno octave wave | x.135--. 6---3-16 7-5.2..5 3--7.5.. | 1.3.5-A- 6-A-4..6 7--B5.27 A------- | 0.3.01030.3.0123 | 01242345
+outro-victory/Chrome and Sand | 92 F 56 | 3641 2516 | guitar ep haze fret lofi | .7-5.3.. 6-31-.3. .4..61.4 3--2.1.. | 2..6.42. .5-7..2. 3.A.5.3- 1------. | 0...2..1..0.1... | 2..13.4.
+outro-victory/Open Source | 130 C 80 | 1654 2645 | chop piano silk rolling house | 5.3.A-5. .6A.3.6. 7..52..7 6---4.1. | 24.6A.62 .3-6A.3. 4..A6-4. 57.BA.75 | ..0...0...1...2. | 04231245
+outro-defeat/Company Property | 60 Ebm 36 | 1n16 4hv1 | reed metal cold growl crawl | 1----.x. 2--..4.. 1...3..1 y---.... | 4--1..6. z...2... x----..z 1------- | 0.....0.1......0 | 0.1...2.
+outro-defeat/Factory Reset | 54 Am 32 | 1364 2v11 | ep bits haze softsub glitch | 5-...31. ..7.3... 6..1---- .4..1... | .2..6... .z....x. 1--.x... 1------- | 0.........0..... | 2..3....
+outro-defeat/Now Available | 88 Cm 52 | 176v 416v | voice bell cold sine minimal | A--75.3. 7-52..z. 6..31... 5----... | .6-4..1. 5--3..1. 3--1.y.. z---x... | ..0..1....0....2 | 43.21..0
+outro-bittersweet/Username Offline | 80 Am 48 | 6317 4611 | velvet glass silk drive wave | 3--.61.. .75..32. 1--35... 2---z... | .4..1.6. 3--.6-A. 5..3--2. 1------- | 0..1....2..0..1. | 2.14.03.
+outro-bittersweet/Second Seat | 64 F 40 | 1425 3611 | sax ep juno fret free | ..3-5-1. 4...6-1. 2--4...6 5---z... | .7...53. 6..31... 3----2.z 1------- | 0......2.1...... | 1...2.4.
+outro-bittersweet/Echo Backup | 72 C#m 44 | 4163 7411 | bell tine cloud softsub air | .4..61.. 3...2-1. .6..3.A. 7..5.... | 2---.75. .4--6..1 3.1...x. 1----... | 0........2...1.. | 2.4..1.3
+outro-escape/Still Sweeping | 112 Cm 64 | 1417 164s | saw bits frost rolling four | 1.x.15-- 4.1.6.41 3...5.31 2-.7-..5 | .1-3.5.. 6--3.1.. 4-.61..4 5----2.. | ..00..1...0..01. | 021.341.
+outro-escape/Last Freight | 90 Am 56 | 1347 6164 | guitar velvet juno fret rail | 3...x.13 5..7-53. 4.61-... 2--z..x. | .3-6.1.3 5.3-..1. 6...A.63 4----1.. | 0..0..2.0..1..2. | 0..3.1.4
+outro-escape/New Face | 76 Ebm 44 | 6143 147s | ep cut haze softsub glitch | ..1.3.6. 5-..3.1. ..4.1..6 7..5--.. | x..1--3. .4..6... 2.5.7... 5-----.. | 0...1......0..2. | 2...41.0
+outro-draw/Scaffolds | 88 Fm 52 | 1647 417s | pulse velvet silk sine wave | 1-3.5... 6-3.1... 4-6.1... 2-5.7... | 6.41..46 5.31..35 7.52..57 5----2.. | 0..2..1.0..2..1. | 0132.4..
+outro-draw/One Second Left | 74 C#m 44 | 1164 73hs | sax glass haze dub tick | 5--.31.. ..1-3.5. 6...1.y. 4----... | 7-.5..2. 3.5-7... z-.2...4 5----2.. | 0........0....1. | 3...1...
+outro-draw/Equal Bounty | 110 Dm 64 | 1746 3174 | pulse saw juno octane break | .13.5.31 2---..7. .46.A.64 3---..6. | .35.7..5 1.3.5.1. .25.7..5 4-.61... | 0..101..0.20..1. | 142.03.1
+outro-cliffhanger/From Yourself | 90 Cm 52 | 1416 17nv | plink alarm cold sine tick | 1..3.21. 4...6.1. 1..3.21. 6....3.. | 5...13.. .7..5-2. 4..2...1 z----... | 0.0...1.0..0..2. | 0.2.1.3.
+outro-cliffhanger/The Red Point | 72 F#m 44 | 1461 6n1h | ep bits frost softsub glitch | ...13.5. 6..14... ..31..6. 5---..3. | 1..6.3.. ..2..4.. .5..1.x. z-..2... | 0......1..0..0.. | 4..30...
+outro-cliffhanger/Next Contract | 124 Am 72 | 1637 416v | saw cut juno rolling outrun | 13.15--3 6..31.6. 7..35.72 .5--.27. | 4.1.6-41 5..31.53 6-A.6.31 2..z5... | 0.1200100.120013 | 01234256

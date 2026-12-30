@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { api, accentColor, Campaign } from "@/lib/client/api";
+import { MAX_HEROES } from "@/lib/campaign/turns";
 import { playSfx } from "@/lib/client/sfx";
 import FateScene from "@/components/three/FateScene";
 import { themeVisual, ThemeKey } from "@/components/three/themeVisuals";
@@ -100,13 +101,15 @@ export default function HostLobby({ campaign, theme, hostToken, reconnecting }: 
                 </div>
               );
             })}
-            <div className="hero-card empty">
-              <Token name="" />
-              <div className="hero-who">
-                <span className="hero-name">An empty seat</span>
-                <span className="hero-status">waits for a hero</span>
+            {campaign.players.length < MAX_HEROES ? (
+              <div className="hero-card empty">
+                <Token name="" />
+                <div className="hero-who">
+                  <span className="hero-name">An empty seat</span>
+                  <span className="hero-status">waits for a hero</span>
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         </section>
       </main>

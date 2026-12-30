@@ -1,0 +1,18 @@
+{
+  ".flac": {
+    "sha256": "9b1d62babf582396fe4b51bd39ec1427274ead7486397ebaf15a29aba1833d99",
+    "seconds": 193.5,
+    "integrated_lufs": -14.1,
+    "true_peak_db": -2.1,
+    "loudness_range_lu": 4.6,
+    "stereo_correlation": 0.748
+  },
+  ".mp3": {
+    "sha256": "2a48f350e57c4b697b9492bf8e3bcb8609f60281598c67a77e2c565399b33b34",
+    "seconds": 193.5,
+    "integrated_lufs": -14.1,
+    "true_peak_db": -2.1,
+    "loudness_range_lu": 4.6,
+    "stereo_correlation": 0.747
+  }
+}

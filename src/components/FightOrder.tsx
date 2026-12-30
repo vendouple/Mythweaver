@@ -18,8 +18,8 @@ export default function FightOrder({ campaign, loc, me, moving }: { campaign: Ca
   const at = shown < 0 ? active : shown, round = (ts?.round || 1) - (shown > active ? 1 : 0);
   const ids = [...order.slice(at), ...order.slice(0, at)].filter((id) => inInitiative(campaign, loc!, id) || id === mover);
   const paused = !!ts?.classic && !!loc && !mover && campaign.players.some(p => p.locationId === loc.id && p.away) && ids.every(id => ts.foes?.includes(id));
-  // The TV shows who is coming up; the far end of a long order can wait.
-  const seen = me ? ids : ids.slice(0, 7), line = seen.join();
+  // The TV shows whose turn it is and the next four; the far end of a long order can wait.
+  const seen = me ? ids : ids.slice(0, 5), line = seen.join();
 
   // When a turn passes, every piece slides up one place, and whoever just moved goes to the back.
   const track = useRef<HTMLOListElement>(null), was = useRef(new Map<string, number>());
@@ -51,7 +51,7 @@ export default function FightOrder({ campaign, loc, me, moving }: { campaign: Ca
           // The first of those who already went this round starts the next one.
           const wraps = index > 0 && order.indexOf(id) < at && order.indexOf(ids[index - 1]) >= at;
           return (
-            <li key={id} data-id={id} className={`${foe ? "is-foe" : ""} ${index === 0 ? "is-now" : ""} ${wraps ? "is-next-round" : ""}`} aria-current={index === 0 ? "step" : undefined}>
+            <li key={id} data-id={id} className={`${foe ? "is-foe" : ""} ${index === 0 ? "is-now" : ""} ${wraps ? "is-next-round" : ""} ${index && ts!.jumped?.includes(id) ? "is-spent" : ""}`} title={index && ts!.jumped?.includes(id) ? "Already acted, misses this turn" : undefined} aria-current={index === 0 ? "step" : undefined}>
               {wraps ? <em>Round <b>{round + 1}</b></em> : null}
               <Token name={nameOf(one)} src={one.portraitUrl} foe={foe} color={foe ? FOE : accentColor(one.color)} />
               <span className="turn-name">{id === me ? "You" : nameOf(one)}</span>

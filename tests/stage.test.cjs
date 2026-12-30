@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { readFileSync, readdirSync } = require("node:fs");
 const catalog = require("../src/lib/campaign/stageCatalog.ts");
 const store = require("../src/lib/campaign/store.ts");
 const { runTool, toolDefinitions: tools } = require("../src/lib/tools/registry.ts");
@@ -97,4 +98,40 @@ test("ambience stop cancels pending accents, active layers, and all fade timers"
   ambience.ambienceStop();
   assert.equal(intervals.size, 0);
   assert.ok(elements.every((element) => element.paused));
+});
+
+test("a bed without a recording plays its stand-in, and every stand-in exists", () => {
+  const { resolveBeds, chooseCategories, AMBIENCE_STAND_INS } = require("../src/lib/client/ambience.ts");
+  const stocked = Object.fromEntries(readdirSync("public/music/AMBIENCE").filter((file) => file.endsWith(".mp3")).map((file) => [file.slice(0, -4), [file]]));
+  for (const [bed, standIn] of Object.entries(AMBIENCE_STAND_INS)) {
+    assert.ok(catalog.AMBIENCE_SOUNDS.includes(bed), bed);
+    assert.ok(stocked[standIn], `${bed} falls back to ${standIn}, which has no recording`);
+  }
+  const library = { rain: ["rain.mp3"], fire: ["fire.mp3"], forest: ["forest.mp3"] };
+  assert.deepEqual(resolveBeds(["rain-indoors", "camp"], library), ["rain", "fire"]);
+  assert.deepEqual(resolveBeds(["jungle", "fey"], library), ["forest"]);
+  assert.deepEqual(resolveBeds(["insects", "none", "rain"], library), ["rain"]);
+  assert.deepEqual(resolveBeds(["camp"], { ...library, camp: ["camp.mp3"] }), ["camp"]);
+
+  const everything = Object.fromEntries(catalog.AMBIENCE_SOUNDS.map((sound) => [sound, [`${sound}.mp3`]]));
+  assert.deepEqual(chooseCategories("Rain drumming on the roof of the old manor.", everything), ["mansion", "rain-indoors"]);
+  assert.deepEqual(chooseCategories("Rain drumming on the roof.", library), ["rain"]);
+});
+
+test("the sound guide has three prompts for every music shelf and one for every bed and cue", () => {
+  const { AMBIENCE_STAND_INS } = require("../src/lib/client/ambience.ts");
+  const guide = readFileSync("docs/SOUND_DESIGN.md", "utf8").replace(/\r\n/g, "\n");
+  const shelves = [...guide.matchAll(/^\*\*.+ — `BGM\/([a-z/-]+)\/`\*\*\n((?:\d\. .+\n)+)/gm)];
+  assert.equal(new Set(shelves.map((shelf) => shelf[1])).size, 360);
+  const prompts = shelves.flatMap((shelf) => shelf[2].trim().split("\n").map((line) => line.slice(3)));
+  assert.equal(prompts.length, 1080);
+  assert.equal(new Set(prompts).size, 1080);
+  assert.ok(prompts.every((prompt) => prompt.length <= 1000));
+  for (const bed of catalog.AMBIENCE_SOUNDS) {
+    if (bed === "none") continue;
+    const prompt = guide.match(new RegExp(`\\*\\*\`AMBIENCE/${bed}\\.mp3\`\\*\\*(?: — stand-in: \`([\\w-]+)\`)?\\n\\n> (.+)`));
+    assert.ok(prompt && prompt[2].length <= 450, bed);
+    assert.equal(prompt[1], AMBIENCE_STAND_INS[bed], bed);
+  }
+  for (const cue of catalog.SFX_CUES) assert.ok(guide.includes(`\n| \`${cue}\` | `), cue);
 });

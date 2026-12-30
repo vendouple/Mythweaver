@@ -2,7 +2,9 @@
 import FightOrder from "./FightOrder";
 import FightPanel from "./FightPanel";
 import DndSheet from "./DndSheet";
-import { nextUp } from "@/lib/campaign/battlefield";
+import { canJumpIn, nextUp } from "@/lib/campaign/battlefield";
+import { looksOf } from "@/lib/campaign/looks";
+import { seatView, type SeatView } from "@/lib/campaign/seats";
 import { splitEntry } from "@/lib/campaign/kit";
 import type { FightMove } from "@/lib/campaign/types";
 import { hasStory } from "@/lib/campaign/turns";
@@ -13,7 +15,7 @@ import type { DisplayEvent, SeatOutcome } from "@/lib/campaign/types";
 import { api, accentColor, clearSeat, createActionId, StoredSeat, useCampaignPoll, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
 import { hasMove, moveContext } from "@/lib/campaign/live";
 import { sceneAt } from "@/lib/campaign/scene";
-import { awaitingEntry, occupiedLocations, playingAt } from "@/lib/campaign/turns";
+import { awaitingEntry, midRound, occupiedLocations, playingAt } from "@/lib/campaign/turns";
 import { playSfx } from "@/lib/client/sfx";
 import { renderInline, renderMarkdown } from "@/lib/client/markup";
 import { CampaignThemeSettings } from "./CampaignThemeSettings";
@@ -51,6 +53,12 @@ const REFUSED: Record<string, string> = {
   rejoining: "Your seat is reconnecting. Your move is still here.",
   "not-active": "This tale has ended.",
 };
+const NOBODY: ReadonlySet<string> = new Set();
+/** What another hero is up to, never ahead of the story on the TV. */
+function PartyPlan({ view }: { view: SeatView }) {
+  if (!view.text) return view.state === "thinking" ? <span className="party-detail">Deciding…</span> : null;
+  return <span className="party-plan"><b>{view.state === "told" ? "Did" : "Plan"}</b> {view.text}{view.outcome ? <em className={`went-${view.outcome}`}>{RESULT[view.outcome]}{view.note ? `: ${view.note}` : ""}</em> : null}</span>;
+}
 const RESULT: Record<SeatOutcome, string> = { success: "It worked", partial: "It partly worked", failure: "It went wrong" };
 
 /**
@@ -224,7 +232,12 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const split = !!live && occupiedLocations(live).length > 1;
   const screenElsewhere = split && !!live && playingAt(live) && !presenting;
   const myLocName = myLoc?.name;
+  // Another group's fight keeps the floor until its round is over.
+  const fightFirst = lockedIn && !locked ? campaign?.locations?.find((l) => l.id !== myLoc?.id && l.id === campaign.activeLocationId && midRound(l)) : undefined;
   const canMove = campaign?.status === "active" && canAct && !locked && !turnBlocked;
+  // Instant speed: a move on somebody else's turn, paid for with the next one.
+  const canLeap = !!campaign && !!me && campaign.status === "active" && !locked && !lockedIn && turnBlocked && canJumpIn(campaign, myLoc, me.id);
+  const spentTurn = !!me && isCombat && !!myTurnState?.jumped?.includes(me.id);
   const myMove = me ? campaign?.seatMoves?.[me.id] : undefined;
 
   // Tell a player it is up to them, even when the phone lies on the table.
@@ -289,7 +302,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
   const partyActions = campaign?.partyActions || [];
 
   const act = async (prompt: string, display?: string, partyActionId?: string, typed?: "do" | "say", fight?: FightMove) => {
-    if (!campaign || !me || sending || !canMove) return;
+    if (!campaign || !me || sending || !(canMove || (fight?.jump && canLeap))) return;
     setSending(true);
     setSendError(null);
     playSfx("send");
@@ -645,6 +658,7 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                 {myMove.detail ? <p>{myMove.detail}</p> : null}
               </div>
             ) : null}
+            {fightFirst ? <div className="turn-banner"><Icon name="sword" /><span>The fight at {fightFirst.name} finishes its round first. Your group goes next.</span></div> : null}
             {isCombat ? <FightOrder campaign={campaign} loc={myLoc} me={me.id} /> : null}
             {isCombat && (canAct || !myCombatTurn) ? (
               <div className={`turn-banner ${myCombatTurn ? "yours" : ""}`}>
@@ -652,6 +666,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                   ? foeTurn ? `${foeTurn.name} is moving…` : "The enemies are acting…"
                   : myCombatTurn
                     ? "Your turn. Make your move."
+                    : spentTurn
+                    ? "You already struck out of turn, so your next turn is skipped."
                     : nextUp(campaign, myLoc) === me.id
                     ? `You're next, after ${activeName || "this turn"}. Get your move ready.`
                     : `Waiting — it's ${activeName || "another hero"}'s turn.`}
@@ -672,8 +688,8 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
               </div>
             ) : null}
             {isCombat && myTurnState?.classic && myLoc && canAct ? (
-              <FightPanel campaign={campaign} loc={myLoc} me={me} open={canMove && !sending}
-                onMove={(move) => act("", undefined, undefined, undefined, move)} onTry={(words, display) => act(words, display)} />
+              <FightPanel campaign={campaign} loc={myLoc} me={me} open={(canMove || canLeap) && !sending} early={canLeap}
+                onMove={(move) => act("", undefined, undefined, undefined, canLeap ? { ...move, jump: true } : move)} onTry={(words, display) => act(words, display)} />
             ) : null}
             {!canAct ? (
               <div className="weaving-lock downed">
@@ -880,7 +896,9 @@ export default function Controller({ seat, onLeave }: { seat: StoredSeat; onLeav
                       {campaign.partyLeaderId === player.id ? <em><Icon name="crown" />Party leader</em> : null}
                     </span>
                     {pHp ? <Vital hp={pHp} /> : null}
+                    {looksOf(player).length ? <span className="party-looks">{looksOf(player).map((l) => <span key={l.label} className={`seat-look look-${l.kind}`}>{l.label}</span>)}</span> : null}
                     {player.status ? <span className="party-detail">{player.status}</span> : null}
+                    <PartyPlan view={seatView(campaign, player, { busy: locked, lingering: !locked, revealed: locked ? NOBODY : new Set([player.id]), most: 400 })} />
                     {campaign.showPartyInventories && player.inventory.length ? (
                       <span className="party-detail">Carries: {player.inventory.slice(0, 4).join(", ")}</span>
                     ) : null}

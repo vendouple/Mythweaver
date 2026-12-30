@@ -16,10 +16,12 @@ const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest"
 const NOT_NOW: Record<string, string> = { "out-of-reach": "Too far away", "used-up": "None left until you rest", "once-a-turn": "Already used this turn", "not-a-person": "Only works on people", "not-hurt": "Nobody is hurt", "no-target": "Nobody to use it on" };
 
 /** A hero's turn in a fight: pick a foe, then what to do. One tap settles it. */
-export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
+export default function FightPanel({ campaign, loc, me, open, early, onMove, onTry }: {
   campaign: Campaign; loc: Location; me: Player;
   /** It is this hero's turn and the table is listening. Until then the panel can be looked through. */
   open: boolean;
+  /** It is somebody else's turn, and this hero is fast enough to act anyway. */
+  early?: boolean;
   onMove: (move: FightMove) => void;
   /** Something the storyteller has to decide. */
   onTry: (words: string, display: string) => void;
@@ -51,7 +53,8 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
   };
   const far = target ? distance(loc, me, target) : 0;
   return (
-    <div className="fight-panel">
+    <div className={`fight-panel ${early ? "is-early" : ""}`}>
+      {early ? <p className="fight-early" role="status"><Icon name="spark" /><span><b>Instant speed.</b> You can act right now, out of turn. You then miss your next turn.</span></p> : null}
       <div className="fight-foes" role="radiogroup" aria-label="Who to go for">
         {foes.map((foe) => {
           const hp = hpOf(foe), gap = distance(loc, me, foe);
@@ -119,7 +122,7 @@ export default function FightPanel({ campaign, loc, me, open, onMove, onTry }: {
           <div className="fight-others">
             {me.abilities.map((entry) => {
               const { name } = splitEntry(entry);
-              return <button key={entry} type="button" disabled={!open} onClick={() => onTry(`I use my ability "${name}", going for ${target.name}.`, `Uses ${name}`)}>{name}</button>;
+              return <button key={entry} type="button" disabled={!open || early} onClick={() => onTry(`I use my ability "${name}", going for ${target.name}.`, `Uses ${name}`)}>{name}</button>;
             })}
           </div>
         </div>

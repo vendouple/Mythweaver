@@ -160,6 +160,15 @@
 .party-info { flex: 1; min-width: 0; display: grid; gap: 0.2rem; }
 .party-name { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.7rem; font-size: 1.05rem; font-weight: 800; overflow-wrap: anywhere; }
 .party-name em { display: inline-flex; align-items: center; gap: 0.3em; font-style: normal; font-size: 0.88rem; font-weight: 600; color: var(--gold-bright); }
+.party-looks { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
+.party-plan { font-size: 0.98rem; line-height: 1.4; color: var(--parchment); overflow-wrap: anywhere; }
+.party-plan b { font-weight: 700; color: var(--gold-bright); }
+.party-plan em { display: block; font-style: normal; font-weight: 700; }
+.party-plan .went-success { color: var(--good); }
+.party-plan .went-partial { color: var(--ok); }
+.party-plan .went-failure { color: var(--bad); }
+.fight-early { display: flex; gap: 0.6rem; margin: 0; padding: 0.7rem 0.9rem; border-radius: var(--r-md); background: color-mix(in srgb, var(--gold) 22%, var(--ink)); box-shadow: inset 0 0 0 1px var(--gold-bright); font-size: 1rem; line-height: 1.4; }
+.fight-early .icon { flex: none; margin-top: 0.15em; color: var(--gold-bright); }
 .party-detail { font-size: 0.92rem; line-height: 1.4; color: var(--mist); }
 .quest-text { font-size: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
 .quest-text .md-h1 { margin: 1.2rem 0 0.4rem; font: 700 1.25rem/1.25 var(--font-display), serif; color: var(--gold-bright); }

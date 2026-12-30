@@ -22,6 +22,7 @@ import { calm } from "@/lib/campaign/magic";
 import { ancestryOf, classOf } from "@/lib/rules/classes";
 import { fullRules, settleStats } from "@/lib/rules/sheet";
 import { DND_TOOLS } from "@/lib/tools/dnd";
+import { portraitPrompt } from "@/lib/campaign/army";
 import { announceFight, armFoe, beginFight, passTurn, readyToFight } from "@/lib/campaign/fight";
 import { advanceCombat, awaitingEntry, buildExplorationResolution, ENEMY_SLOT, playingAt, syncFocusedMirror, endCombat, eligiblePlayerIdsInLocation } from "@/lib/campaign/turns";
 
@@ -125,7 +126,9 @@ Risk:
 
 Continuity:
 - Introduce an NPC via npcUpdates with a concrete visual description for automatic portraits. Reuse exact name or id; renameFrom changes an existing name. Promote a private plan entry only when its trigger fits, with exact plannedNpcId and name. Never reveal an unintroduced character, their existence, motive, role, trigger or future events. Adapt or skip planned arrivals.
-- Seed every foe with HP. Named, speaking or significant foes get their own entries; pool only faceless minions with isGroup:true, count (standing) and maxCount. Decrease count as they fall.
+- Seed every foe with HP. Named, speaking or significant foes get their own entries; pool only faceless minions with isGroup:true, count (standing) and maxCount. Decrease count as they fall. An army is never one entry: give its captain and every notable fighter their own, then split the rest by what they do (front line, sharpshooters, riders, healers), about 20 to a unit and at most 5 units, each with its own look, HP and attacks.
+- Set ally:true on NPCs who travel with or fight beside the heroes. Set instantSpeed:true only on someone truly faster than thought.
+- Conditions are shown as light around the portrait, so keep them current in plain words and remove them when they end: stunned, raging, unleashed, burning, frozen, poisoned, cursed, shielded, blessed, invisible.
 - Keep quest_log.md to current public objectives and immediate tasks. On opening write private storyline.md with one beat per chapter (short 2-3, medium 4-6, long 7+, infinite open arcs), possible ending and 'Current: Chapter 1'. Only update at chapter or direction changes. Adapt to choices. Use notes.md or memory/*.md for durable lore. Never copy tracked quantities (HP, ammo, timers, counts) into prose files.
 - Location objects, cover, exits, hazards, zones and connections are authoritative. Seed new places via update_location. Record changes. Only inventory and listed objects exist. Do not grant invented gear, cover or loot; deny or require a plausible improvisation check and record success. Use kind other with traits/state for unusual objects.
 - Judge distance between actor and target zoneIds: same = melee, adjacent = one move, farther requires travel or adequate range. Honor established gear/abilities. Track movement with zoneId/locationId in final updates, including NPCs who follow. New NPCs default to current location. Use move_player for group travel and set_focus when the whole party moves together.
@@ -297,7 +300,8 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               playerId: { type: "string" },
               playerName: { type: "string" },
               status: { type: "string", description: "Free-text flavor line." },
-              conditions: { type: "array", items: { type: "string" }, description: "e.g. ['stunned'] or ['dead']." },
+              conditions: { type: "array", items: { type: "string" }, description: "e.g. ['stunned'], ['raging'] or ['dead']. The whole current list; [] clears it." },
+              instantSpeed: { type: "boolean", description: "True only for a hero whose power is instant speed. In a fight they may act once on another's turn, then miss their next one." },
               canAct: { type: "boolean", description: "False when stunned/incapacitated/dead — locks their controller." },
               inventory: { type: "array", items: { type: "string" } },
               abilities: { type: "array", items: { type: "string" } },
@@ -327,6 +331,8 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               isGroup: { type: "boolean", description: "TRUE only for pooled faceless rank-and-file (never a named leader/lieutenant)." },
               count: { type: "number", description: "Group: how many still standing." },
               maxCount: { type: "number", description: "Group: size at first encounter." },
+              ally: { type: "boolean", description: "True while this NPC travels with or fights beside the heroes; false when that ends. Allies stand on the left of the TV." },
+              instantSpeed: { type: "boolean", description: "True only for someone truly faster than time or thought, such as a speedster. In a fight they may act once on another's turn, then miss their next one." },
               color: { type: "string" },
               locationId: { type: "string", description: "Move this NPC/enemy to a different tracked location (id from the locations list). New NPCs default to the party's current location automatically — only set this to introduce one elsewhere, or to move an existing one when it follows/relocates." },
               zoneId: { type: "string", description: "Move this NPC/enemy to a narrative zone within their current location." },
@@ -1777,11 +1783,8 @@ async function reconcileNpcPortraits(campaign: Campaign): Promise<void> {
   if (!missing.length) return;
   for (const npc of missing.slice(0, NPC_PORTRAIT_BACKFILL_PER_TURN)) {
     try {
-      const visual = (npc.description || "").trim();
       // The image model knows no names or lore — describe, never just name.
-      const prompt = visual.length >= 20
-        ? `Close-up character portrait: ${visual}. Cinematic lighting, detailed face, dramatic atmosphere.`
-        : `Close-up character portrait of a mysterious figure from a ${campaign.musicTheme || "dark adventure"} tale${campaign.currentScene ? `, seen at ${campaign.currentScene}` : ""}. Cinematic lighting, detailed face, dramatic atmosphere.`;
+      const prompt = portraitPrompt(npc, `a ${campaign.musicTheme || "dark adventure"} tale${campaign.currentScene ? `, seen at ${campaign.currentScene}` : ""}`);
       const portraitStartedAt = Date.now();
       const image = await generateImage(prompt, {
         aspect: "1:1",

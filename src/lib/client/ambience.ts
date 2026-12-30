@@ -31,6 +31,36 @@ type CategoryRule = {
 };
 
 const CATEGORY_RULES: CategoryRule[] = [
+  { category: "graveyard", pattern: /\b(graveyard|cemetery|churchyard|burial ground)\b/i, group: "place" },
+  { category: "airship", pattern: /\b(airship|dirigible|zeppelin)\b/i, group: "place" },
+  { category: "aircraft", pattern: /\b(aircraft|airplane|aeroplane|biplane|helicopter|cockpit)\b/i, group: "place" },
+  { category: "derelict", pattern: /\b(derelict|abandoned (?:ship|station|vessel)|ghost ship)\b/i, group: "place" },
+  { category: "alien-world", pattern: /\b(alien (?:world|planet|jungle|wilderness)|exoplanet)\b/i, group: "place" },
+  { category: "ship-deck", pattern: /\b(ship deck|on deck|crow.s nest|sailing ship|galleon)\b/i, group: "place" },
+  { category: "server-room", pattern: /\b(server room|data cent(?:er|re)|mainframe)\b/i, group: "place" },
+  { category: "command-center", pattern: /\b(command cent(?:er|re)|control room|war room|operations room|mission control)\b/i, group: "place" },
+  { category: "bunker", pattern: /\b(bunker|fallout shelter|bomb shelter)\b/i, group: "place" },
+  { category: "sewer", pattern: /\b(sewers?|storm drain)\b/i, group: "place" },
+  { category: "mine", pattern: /\b(mine ?shaft|mineshaft|mine tunnels?|abandoned mine|coal mine|silver mine|gold mine)\b/i, group: "place" },
+  { category: "volcano", pattern: /\b(volcano|volcanic|lava|magma)\b/i, group: "place" },
+  { category: "glacier", pattern: /\b(glacier|ice cave|ice cavern|ice shelf)\b/i, group: "place" },
+  { category: "clockwork", pattern: /\b(clock ?tower|clockwork)\b/i, group: "place" },
+  { category: "forge", pattern: /\b(the forge|blacksmith|smithy)\b/i, group: "place" },
+  { category: "mansion", pattern: /\b(mansion|manor|country house)\b/i, group: "place" },
+  { category: "fey", pattern: /\b(fey|feywild|fairy (?:glade|ring|court)|enchanted (?:glade|grove|forest))\b/i, group: "place" },
+  { category: "neon-street", pattern: /\b(neon (?:street|alley|district|city)|megacity|arcology)\b/i, group: "place" },
+  { category: "rooftop", pattern: /\b(rooftops?)\b/i, group: "place" },
+  { category: "jungle", pattern: /\b(jungle|rainforest)\b/i, group: "place" },
+  { category: "market", pattern: /\b(marketplace|market square|bazaar|street market)\b/i, group: "place" },
+  { category: "farm", pattern: /\b(farm|farmyard|farmstead|barnyard)\b/i, group: "place" },
+  { category: "garden", pattern: /\b(zen garden|temple garden|palace garden|walled garden|tea garden)\b/i, group: "place" },
+  { category: "kitchen", pattern: /\b(kitchen)\b/i, group: "place" },
+  { category: "arena", pattern: /\b(gladiators?|coliseum|colosseum|arena (?:floor|sands?|crowd))\b/i, group: "place" },
+  { category: "mountain", pattern: /\b(mountainside|mountain (?:pass|peak|path|trail))\b/i, group: "place" },
+  { category: "ruins", pattern: /\b(ruins|ruined (?:temple|city|tower|castle))\b/i, group: "place" },
+  { category: "meadow", pattern: /\b(meadow|grassland|prairie)\b/i, group: "place" },
+  { category: "camp", pattern: /\b(campsite|campfire|encampment|make camp)\b/i, group: "place" },
+  { category: "car", pattern: /\b(inside the car|back ?seat|passenger seat|behind the wheel)\b/i, group: "place" },
   { category: "library", pattern: /\b(library|archives|reading room)\b/i, group: "place" },
   { category: "cafe", pattern: /\b(cafe|coffee shop|tearoom)\b/i, group: "place" },
   { category: "train", pattern: /\b(train|railway|railcar|subway)\b/i, group: "place" },
@@ -38,6 +68,7 @@ const CATEGORY_RULES: CategoryRule[] = [
   { category: "temple", pattern: /\b(temple|shrine|monastery|cathedral)\b/i, group: "place" },
   { category: "hospital", pattern: /\b(hospital|clinic|infirmary)\b/i, group: "place" },
   { category: "storm", pattern: /\b(thunder|lightning|tempest|storm)\b/i, group: "weather" },
+  { category: "rain-indoors", pattern: /\b(rain (?:on|against|at|drums on|drumming on|taps|lashes) (?:the )?(?:roof|windows?|glass|shutters|panes?|skylight))\b/i, group: "weather" },
   { category: "rain", pattern: /\b(rain|rainy|downpour|drizzle|monsoon)\b/i, group: "weather" },
   { category: "wind", pattern: /\b(wind|windy|gale|blizzard|snowstorm|howling)\b/i, group: "weather" },
   { category: "snow", pattern: /\b(snow|snowfall|tundra|frozen|ice field)\b/i, group: "weather" },
@@ -46,6 +77,7 @@ const CATEGORY_RULES: CategoryRule[] = [
   { category: "forest", pattern: /\b(forest|woods|woodland|grove|jungle|rainforest)\b/i, group: "place" },
   { category: "swamp", pattern: /\b(swamp|marsh|bog|wetland|mangrove)\b/i, group: "place" },
   { category: "desert", pattern: /\b(desert|dunes|sandstorm|badlands|arid)\b/i, group: "place" },
+  { category: "night", pattern: /\b(night (?:air|sky)|under the stars|starlit|midnight)\b/i, group: "detail" },
   { category: "insects", pattern: /\b(crickets|cicadas|insects|mosquitoes|flies|night bugs)\b/i, group: "detail" },
   { category: "birds", pattern: /\b(birds|birdsong|aviary|seagulls|crows|ravens)\b/i, group: "detail" },
   { category: "cave", pattern: /\b(cave|cavern|grotto|underground chamber|mine shaft)\b/i, group: "place" },
@@ -70,6 +102,17 @@ const CATEGORY_RULES: CategoryRule[] = [
   { category: "supernatural", pattern: /\b(haunted|ghost|spirit|spectral|occult|ritual|portal|eldritch|cursed)\b/i, group: "detail" },
   { category: "underwater", pattern: /\b(underwater|submerged|beneath the waves|deep sea|ocean floor|scuba|diving bell)\b/i, group: "place" }
 ];
+
+/** What to play when a bed the DM asked for has no recording yet. */
+export const AMBIENCE_STAND_INS: Partial<Record<AmbienceSound, AmbienceSound>> = {
+  "rain-indoors": "rain", night: "forest", "ship-deck": "ocean", sewer: "water", jungle: "forest",
+  meadow: "forest", mountain: "wind", glacier: "snow", volcano: "fire", camp: "fire",
+  mine: "cave", ruins: "wind", graveyard: "wind", fey: "forest", market: "village",
+  mansion: "castle", forge: "fire", farm: "village", kitchen: "fire", garden: "water",
+  arena: "battlefield", rooftop: "city", car: "city", aircraft: "machinery", bunker: "industrial",
+  "command-center": "laboratory", clockwork: "machinery", "server-room": "laboratory", airship: "wind", derelict: "spaceship",
+  "alien-world": "desert", "neon-street": "city",
+};
 
 const AMBIENCE_VOLUME_KEY = "mythweaver-ambience-volume";
 const BASE_VOLUME = 0.22;
@@ -196,7 +239,7 @@ function applyAcoustics(layer: ActiveLayer, acoustics: AmbienceAcoustic[]) {
   layer.convolver.buffer = impulse(context, profile.duration, profile.decay);
 }
 
-function chooseCategories(text: string, available: Record<string, string[]>): string[] {
+export function chooseCategories(text: string, available: Record<string, string[]>): string[] {
   const found: string[] = [];
   const usedGroups = new Set<CategoryRule["group"]>();
   for (const rule of CATEGORY_RULES) {
@@ -207,6 +250,12 @@ function chooseCategories(text: string, available: Record<string, string[]>): st
     if (found.length >= MAX_LAYERS) break;
   }
   return found;
+}
+
+/** The beds that were asked for, each swapped for its stand-in while it has no recording. */
+export function resolveBeds(sounds: AmbienceSound[], available: Record<string, string[]>): string[] {
+  const beds = sounds.filter((sound) => sound !== "none").map((sound) => available[sound]?.length ? sound : AMBIENCE_STAND_INS[sound]);
+  return [...new Set(beds)].filter((bed): bed is AmbienceSound => !!bed && !!available[bed]?.length).slice(0, MAX_LAYERS);
 }
 
 function randomTrack(tracks: string[]) {
@@ -221,7 +270,7 @@ async function applyScene(text: string, options: AmbienceOptions) {
   const categories = explicitSounds?.includes("none")
     ? []
     : explicitSounds?.length
-      ? explicitSounds.filter((sound) => sound !== "none" && library[sound]?.length).slice(0, MAX_LAYERS)
+      ? resolveBeds(explicitSounds, library)
       : chooseCategories(text, library);
   const acoustics = options.acoustics || [];
   const wanted = new Set(categories);

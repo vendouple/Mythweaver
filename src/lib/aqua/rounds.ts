@@ -1,7 +1,7 @@
 import { advanceCombatAndRunEnemies, closeBeat, resolveExplorationRound, runDungeonMaster, serverError, serverLog } from "./chat";
 import { applyFocus, ensureLocations, getCampaign, getCampaignLock, reconcilePresence, safePushDisplayEvent, saveCampaign } from "@/lib/campaign/store";
 import { collectMoves, movesFiled, setTelling } from "@/lib/campaign/live";
-import { fightBrief, fightMoveProblem, noteTold, passTurn, playFightMove, playFoes, roundTold, seatArrivals } from "@/lib/campaign/fight";
+import { fightBrief, fightMoveProblem, heroMoves, noteTold, playFoes, roundTold, seatArrivals } from "@/lib/campaign/fight";
 import { ENEMY_SLOT, isEligible, readyLocations, syncFocusedMirror, turnMode } from "@/lib/campaign/turns";
 import type { Campaign, Location } from "@/lib/campaign/types";
 
@@ -83,6 +83,16 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
       await save();
       return true;
     }
+    // Instant speed: these moves do not wait for the one whose turn it is.
+    const early = loc.turnState!.classic ? Object.keys(loc.pendingActions || {}).find((id) => loc.pendingActions![id].fight?.jump && id !== loc.turnState!.activeId) : undefined;
+    if (early) {
+      const move = loc.pendingActions![early].fight!;
+      delete loc.pendingActions![early];
+      if (!fightMoveProblem(campaign, loc, early, move)) heroMoves(campaign, loc, early, move);
+      syncFocusedMirror(campaign);
+      await save();
+      return true;
+    }
     const playerId = loc.turnState!.activeId!;
     const player = campaign.players.find((p) => p.id === playerId);
     // Skip timed-out combatants only when another hero can still play here.
@@ -100,7 +110,7 @@ async function oneRound(campaignId: string, forced: Set<string>): Promise<boolea
       // The foe may have fallen since the move was sent; the turn is not lost for it.
       if (!fightMoveProblem(campaign, loc, playerId, move.fight)) {
         // A quick spell or a second action leaves the turn with the same hero.
-        if (playFightMove(campaign, loc, playerId, move.fight)) passTurn(campaign, loc);
+        heroMoves(campaign, loc, playerId, move.fight);
       }
       syncFocusedMirror(campaign);
       await save();

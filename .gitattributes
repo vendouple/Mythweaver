@@ -3,3 +3,6 @@
 # Git files while the multi-gigabyte ambience/BGM catalogs stay in LFS.
 public/music/AMBIENCE/*.mp3 filter=lfs diff=lfs merge=lfs -text
 public/music/BGM/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+# The new Cyberpunk set and production previews are small enough for regular Git.
+public/music/BGM/*/cyberpunk/*.mp3 -filter -diff -merge -text
+music-production/**/*.mp3 -filter -diff -merge -text

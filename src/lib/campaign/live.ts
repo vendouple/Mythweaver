@@ -1,4 +1,5 @@
 import { isEligible, playingAt, TURN_TIMEOUT_MS, turnMode } from "./turns";
+import { canJumpIn } from "./battlefield";
 import type { Campaign, Location, PendingAction } from "./types";
 
 /**
@@ -90,7 +91,7 @@ function placeFor(campaign: Campaign, playerId: string, move: Move): Location | 
   if (!player || !isEligible(player) || player.locationId !== move.locationId) return undefined;
   const loc = campaign.locations?.find((l) => l.id === move.locationId);
   return loc && (turnMode(loc) !== "combat" ||
-    (!loc.turnState?.telling && !loc.turnState?.advancePending && loc.turnState?.activeId === playerId)) ? loc : undefined;
+    (!loc.turnState?.telling && !loc.turnState?.advancePending && (loc.turnState?.activeId === playerId || (!!move.fight?.jump && canJumpIn(campaign, loc, playerId))))) ? loc : undefined;
 }
 
 /** The first move of a round starts its timer, whatever an abandoned round left behind. */

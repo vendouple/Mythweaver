@@ -71,7 +71,7 @@ Use one or two existing ambience beds and time a single accent to the visible ev
 
 ## Optional ambience gaps
 
-These loops belong in `public/music/AMBIENCE/`. They are in the active catalogue and lack a recording. Look for 45–120 seconds of steady stereo sound, with no obvious music, intelligible speech, abrupt events or fades at the seam.
+These loops belong in `public/music/AMBIENCE/`. They are in the active catalogue and lack a recording. Generate them with the prompts in [Sound design](SOUND_DESIGN.md#the-ambience-prompts), which also covers 32 newer places.
 
 **Most useful for this redesign**
 
@@ -100,7 +100,7 @@ Inventory checked against project files and the cue catalogue when this plan was
 | --- | --- | --- |
 | Short effects | 8 MP3s | `tap`, `confirm`, `send`, `join`, `beat`, `flash`, `heartbeat`, `rumble` |
 | Ambience | 25 MP3s | battlefield, castle, cave, city, desert, dungeon, fire, forest, industrial, laboratory, machinery, ocean, rain, snow, spaceship, storm, supernatural, swamp, tavern, underwater, village, wasteland, water, western-town, wind |
-| Music | 2,160 tracks across 20 folders | Menu uses `wonder`. Keep `lobby`, `weaving`, `outro` and the six ending folders. Audition those before sourcing more music. |
+| Music | 2,062 tracks across 20 folders | Menu uses `wonder`. Keep `lobby`, `weaving`, `outro` and the six ending folders. Audition those before sourcing more music. |
 | Gameplay roll | Synthesized in `DiceTheater.tsx` | Keep as a fallback while the recorded D20 contacts are being integrated. Avoid doubling the old roll and the new contacts. |
 
-The [ambience checklist](AMBIENCE_ASSET_CHECKLIST.md) includes two additional computer sounds outside the current catalogue. See [Sound design](SOUND_DESIGN.md) for theme folders and preview controls.
+The [ambience checklist](AMBIENCE_ASSET_CHECKLIST.md) tracks every bed. See [Sound design](SOUND_DESIGN.md) for theme folders and preview controls.

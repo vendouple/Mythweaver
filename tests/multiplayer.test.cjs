@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const store = require("../src/lib/campaign/store.ts");
 const live = require("../src/lib/campaign/live.ts");
 const turns = require("../src/lib/campaign/turns.ts");
+const { MAX_HEROES } = turns;
 const fight = require("../src/lib/campaign/fight.ts");
 const client = require("../src/lib/aqua/client.ts");
 const tools = require("../src/lib/tools/registry.ts");
@@ -67,7 +68,7 @@ async function table(t, players = [], status = "active") {
   return { c, read, reserve, action, calls, provider };
 }
 
-test("an eight-phone burst reserves exactly eight seats before any slow profile completes", async t => {
+test("a twelve-phone burst reserves exactly twelve seats before any slow profile completes", async t => {
   const { c, reserve, read, provider, action } = await table(t, [], "lobby");
   let finish;
   const hold = new Promise(resolve => { finish = resolve; });
@@ -82,13 +83,13 @@ test("an eight-phone burst reserves exactly eight seats before any slow profile 
     return { message: { content: JSON.stringify({ playerUpdates: [{ notes: "Sheet for " + name }] }) } };
   };
   try {
-    const requests = Array.from({ length: 9 }, (_, i) => reserve({ name: "P" + i, seatToken: "claim" + i }));
+    const requests = Array.from({ length: MAX_HEROES + 1 }, (_, i) => reserve({ name: "P" + i, seatToken: "claim" + i }));
     const results = await Promise.all(requests);
     const ok = results.filter(r => r.ok);
-    assert.equal(ok.length, 8);
+    assert.equal(ok.length, MAX_HEROES);
     assert.equal(results.filter(r => r.status === 409).length, 1);
     const seats = await Promise.all(ok.map(r => r.json()));
-    assert.equal(new Set(seats.map(s => s.player.id)).size, 8);
+    assert.equal(new Set(seats.map(s => s.player.id)).size, MAX_HEROES);
     assert.equal(seats.filter(s => s.isPartyLeader).length, 1);
     const retry = await reserve({ name: seats[0].player.name, seatToken: "claim" + seats[0].player.name.slice(1), characterName: "Overwrite" });
     assert.equal((await retry.json()).player.id, seats[0].player.id);
@@ -101,7 +102,7 @@ test("an eight-phone burst reserves exactly eight seats before any slow profile 
   } finally { finish(); }
   await waitFor(async () => (await read()).players.every(p => p.status === "Ready"));
   const final = await read();
-  assert.equal(started, 8);
+  assert.equal(started, MAX_HEROES);
   for (const p of final.players) {
     assert.equal(p.notes, "Sheet for " + p.name);
     assert.ok(store.playerLastSeen(c.id, p.id));

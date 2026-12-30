@@ -1195,6 +1195,9 @@ function normalizeStoryCharacter(char: any): StoryCharacter {
     ...Object.fromEntries((["resists", "weak", "immune"] as const).filter((k) => Array.isArray(char[k])).map((k) => [k, char[k]!.map(String)])),
     ...(typeof char.creature === "string" ? { creature: char.creature } : {}),
     ...(readEffects(char.effects) ? { effects: readEffects(char.effects) } : {}),
+    ...(typeof char.swift === "boolean" ? { swift: char.swift } : {}),
+    ...(char.ally === true ? { ally: true } : {}),
+    ...(typeof char.unitOf === "string" ? { unitOf: char.unitOf } : {}),
     ...(char.plan && typeof char.plan.text === "string" ? { plan: { text: char.plan.text, move: ["defend", "other"].includes(char.plan.move) ? char.plan.move : "attack", ...(typeof char.plan.targetId === "string" ? { targetId: char.plan.targetId } : {}) } } : {})
   };
 }
@@ -1247,14 +1250,20 @@ export function resolveOrPromoteNpc(
   fallbackLocationId: string
 ): StoryCharacter | undefined {
   const updateId = String(update.id || update.plannedNpcId || "").trim();
-  const renameFrom = String(update.renameFrom || "").trim().toLowerCase();
+  const plain = (name: string) => name.trim().toLowerCase().replace(/’/g, "'");
+  const renameFrom = plain(String(update.renameFrom || ""));
   const updateName = String(update.name || "").trim();
-  const normalizedName = updateName.toLowerCase();
+  const normalizedName = plain(updateName);
   const existing =
     (updateId ? campaign.storyCharacters.find((npc) => npc.id === updateId) : undefined) ||
-    (renameFrom ? campaign.storyCharacters.find((npc) => npc.name.trim().toLowerCase() === renameFrom) : undefined) ||
-    (normalizedName ? campaign.storyCharacters.find((npc) => npc.name.trim().toLowerCase() === normalizedName) : undefined);
-  if (existing) return existing;
+    (renameFrom ? campaign.storyCharacters.find((npc) => plain(npc.name) === renameFrom) : undefined) ||
+    (normalizedName ? campaign.storyCharacters.find((npc) => plain(npc.name) === normalizedName) : undefined);
+  // An army the app sorted into units may still be called by its old name. That
+  // speaks to its front ranks, and what it says of the whole does not fit them.
+  const units = normalizedName ? campaign.storyCharacters.filter((npc) => npc.unitOf && plain(npc.name).startsWith(`${normalizedName}'`)) : [];
+  const front = existing?.unitOf ? (units.includes(existing) ? existing : undefined) : existing ? undefined : units[0];
+  if (front) for (const field of ["name", "description", "isGroup", "count", "maxCount", "stats"]) delete update[field];
+  if (existing || front) return existing || front;
 
   const plannedId = String(update.plannedNpcId || update.id || "").trim();
   const planned = (campaign.castPlan || []).find((npc) =>
@@ -1317,7 +1326,8 @@ function normalizePlayer(player: Partial<Player>, now: string): Player {
     locationId: player.locationId ? String(player.locationId) : undefined,
     ...fightFields(player),
     ...(readSheet(player.sheet) ? { sheet: readSheet(player.sheet) } : {}),
-    ...(readEffects(player.effects) ? { effects: readEffects(player.effects) } : {})
+    ...(readEffects(player.effects) ? { effects: readEffects(player.effects) } : {}),
+    ...(typeof player.swift === "boolean" ? { swift: player.swift } : {})
   };
 }
 
@@ -1393,6 +1403,7 @@ function normalizeTurnState(raw: any): TurnState | undefined {
     ...(mode === "combat" && raw.classic === true ? {
       classic: true,
       foes: strings(raw.foes), log: strings(raw.log), braced: strings(raw.braced), aided: strings(raw.aided),
+      ...(strings(raw.jumped).length ? { jumped: strings(raw.jumped) } : {}),
       rolls: Object.fromEntries(Object.entries(raw.rolls || {}).filter(([, n]) => Number.isFinite(n))) as Record<string, number>,
       announced: raw.announced === true || undefined,
       ...(raw.spent && typeof raw.spent === "object" ? { spent: raw.spent } : {}),

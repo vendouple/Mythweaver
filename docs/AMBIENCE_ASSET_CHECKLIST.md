@@ -11,14 +11,17 @@ public/music/AMBIENCE/
 ```
 
 MP3 is recommended, although OGG, M4A, and WAV are also indexed. Each file is
-looped continuously and may be layered with one other ambience file. Use long,
-steady recordings with no music, speech, sudden loud events, silent intro, or
-fade-out. A clean loop or a naturally consistent bed will work best.
+looped continuously and may be layered with one other ambience file.
 
-Status below is from disk after sorting
-`public/music/AMBIENCE/TO_BE_ADDED_VERIFIED/` (2026-07-23). Checked items
-exist as `public/music/AMBIENCE/<category>.mp3`. Unchecked items are still
-missing — do not treat them as complete.
+**New beds are generated with AI.** Every bed below has a finished prompt in
+[Sound design](SOUND_DESIGN.md#the-ambience-prompts), and
+[Making a bed with AI](SOUND_DESIGN.md#making-a-bed-with-ai) covers joining the
+takes, the loudness and what to throw away. The descriptions here only say what
+each bed is for.
+
+A ticked bed exists as `public/music/AMBIENCE/<name>.mp3`, checked on disk on
+2026-12-24. The ticked ones came from existing recordings and can be replaced
+the same way. Tick a bed only once its file is there.
 
 ## Weather and nature
 
@@ -30,8 +33,7 @@ missing — do not treat them as complete.
 - [x] `water.mp3` - Flowing river, stream, sewer, or waterfall bed.
 - [x] `forest.mp3` - Leaves, distant wildlife, and woodland air.
 - [x] `swamp.mp3` - Wet marsh movement, frogs, and low insect texture. *(from HoMM3 Fortress)*
-  - **Mixing note:** Minimal-insect swamp beds are rare; most swamp sources are
-    insect-heavy, not sparse. Do **not** layer `swamp` + `insects` unless the
+  - **Mixing note:** This recording is insect-heavy. Do **not** layer `swamp` + `insects` unless the
     scene wants a thick bug chorus — the swamp bed usually already has insects.
     Prefer `swamp` alone (or with `water` / `rain`) for a quieter marsh.
 - [x] `desert.mp3` - Dry wind, shifting sand, and sparse open-space texture. *(from HoMM3 Stronghold)*
@@ -70,9 +72,7 @@ missing — do not treat them as complete.
 
 ## Additional supported places
 
-These categories are wired into scene inference, model tools, and the preview
-lab. They remain silent until matching files are added. Refresh the browser
-after adding files to reload the cached manifest.
+The game already knows these. They stay silent until a file is added.
 
 - [ ] `library.mp3` - Quiet room tone, paper, and distant restrained movement.
 - [ ] `cafe.mp3` - Cups and indistinct low conversation, without music.
@@ -81,32 +81,46 @@ after adding files to reload the cached manifest.
 - [ ] `temple.mp3` - Spacious stillness and subtle distant movement, no score.
 - [ ] `hospital.mp3` - Restrained ventilation and distant equipment activity.
 
-## Optional / not stocked
+## New places
 
-These remain missing. Do not mark complete until a real file is on disk.
+Until one of these has its own file, the DM can still ask for it and its
+stand-in plays.
 
-- [ ] `computer-hums.mp3` - Computer / server room hum, HDD click, PSU high-frequency tone.
-- [ ] `computer-beeping.mp3` - Terminal / hacking beeps (more exaggerated than `electrical`).
+| Done | File | For | Stand-in |
+| --- | --- | --- | --- |
+| [ ] | `rain-indoors.mp3` | Rain on a roof and windows, heard from inside. | `rain` |
+| [ ] | `night.mp3` | Quiet rural night. | `forest` |
+| [ ] | `ship-deck.mp3` | Wooden ship under sail. | `ocean` |
+| [ ] | `sewer.mp3` | Storm drain or city sewer. | `water` |
+| [ ] | `jungle.mp3` | Tropical rainforest. | `forest` |
+| [ ] | `meadow.mp3` | Open grassland by day. | `forest` |
+| [ ] | `mountain.mp3` | High pass or summit. | `wind` |
+| [ ] | `glacier.mp3` | Ice field, ice cave. | `snow` |
+| [ ] | `volcano.mp3` | Lava and hot vents. | `fire` |
+| [ ] | `camp.mp3` | Campsite at night. | `fire` |
+| [ ] | `mine.mp3` | Timbered tunnel. | `cave` |
+| [ ] | `ruins.mp3` | Empty broken stonework. | `wind` |
+| [ ] | `graveyard.mp3` | Night cemetery. | `wind` |
+| [ ] | `fey.mp3` | Enchanted glade. | `forest` |
+| [ ] | `market.mp3` | Crowded open-air market. | `village` |
+| [ ] | `mansion.mp3` | Large old house at night. | `castle` |
+| [ ] | `forge.mp3` | Blacksmith at work. | `fire` |
+| [ ] | `farm.mp3` | Farmyard. | `village` |
+| [ ] | `kitchen.mp3` | Warm kitchen with a pot on. | `fire` |
+| [ ] | `garden.mp3` | Walled garden with a thin stream. | `water` |
+| [ ] | `arena.mp3` | Crowd between bouts. | `battlefield` |
+| [ ] | `rooftop.mp3` | High above a city at night. | `city` |
+| [ ] | `car.mp3` | Inside a car at night. | `city` |
+| [ ] | `aircraft.mp3` | Propeller aircraft in flight. | `machinery` |
+| [ ] | `bunker.mp3` | Concrete shelter. | `industrial` |
+| [ ] | `command-center.mp3` | Control or operations room. | `laboratory` |
+| [ ] | `clockwork.mp3` | Inside a huge clock. | `machinery` |
+| [ ] | `server-room.mp3` | Racks, fans and drives. Replaces the old `computer-hums` and `computer-beeping` ideas. | `laboratory` |
+| [ ] | `airship.mp3` | Gondola in flight. | `wind` |
+| [ ] | `derelict.mp3` | Dead starship. | `spaceship` |
+| [ ] | `alien-world.mp3` | Alien wilderness. | `desert` |
+| [ ] | `neon-street.mp3` | Rainy megacity street. | `city` |
 
-## Still missing (priority)
-
-1. `insects.mp3`
-2. `birds.mp3`
-3. `traffic.mp3`
-4. `crowd.mp3`
-5. `office.mp3`
-6. `electrical.mp3`
-7. `ventilation.mp3`
-8. `computer-hums.mp3` / `computer-beeping.mp3` (optional until wired)
-
-## Rejected from staging (deleted, not kept)
-
-Combat set-pieces, novelty one-offs, music-heavy beds, incomplete stubs, and
-near-duplicates were removed from `TO_BE_ADDED_VERIFIED` after keepers were
-moved. Examples of rejects: lightsaber fight, western shootout, forest ambush,
-storm battle, air raid, cannibal camp, sleeping giant, mind flayer, chaos-god
-beds, incomplete ~1 MB stubs, and second copies of already-chosen categories.
-
-The engine chooses up to two compatible files from the scene description, or
-uses ambience categories explicitly selected by the Dungeon Master. Missing
-files are skipped without interrupting the music or story.
+The order to record them in is in
+[Sound design](SOUND_DESIGN.md#suggested-recording-order). Refresh the browser
+after adding files to reload the cached manifest.

@@ -177,6 +177,7 @@
 .turn-track li.is-next-round { margin-left: 3.9rem; }
 .turn-track em { position: absolute; left: -3.6rem; top: 0.35rem; display: grid; justify-items: center; width: 3.3rem; padding: 0.35rem 0 0.3rem; border-radius: var(--r-md); background: var(--plate); font: 600 0.82rem/1.1 var(--font-ui), sans-serif; color: var(--mist); }
 .turn-track em b { font: 700 1.25rem/1.1 var(--font-display), serif; color: var(--gold-bright); }
+.turn-track li.is-spent { opacity: 0.4; }
 .turn-track li.turn-more { width: 2.6rem; padding-top: 1.3rem; font-weight: 800; color: var(--mist); }
 
 /* ── Top right: the table's own controls ───────────────────────────────── */
@@ -208,10 +209,16 @@ body:has(.stage) .music-panel { transform-origin: top right; }
 .music-shelf { color: var(--gold-bright); }
 .music-track { color: var(--mist); overflow-wrap: anywhere; }
 
-/* ── Right: everyone who is not the party ──────────────────────────────── */
-.foe-plates { position: absolute; top: 5.6rem; right: var(--side); bottom: calc(var(--seats) + 4rem); z-index: 7; display: grid; align-content: start; gap: 0.7rem; width: 19rem; margin: 0; padding: 0; overflow: hidden; list-style: none; pointer-events: none; }
-.foe-plate { position: relative; display: flex; align-items: center; gap: 0.7rem; margin-left: 1.7rem; padding: 0.55rem 0.9rem 0.6rem 0; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--plate); animation: fade-in 0.25s ease both; }
-.foe-plate .token { --size: 3.6rem; margin-left: -1.75rem; }
+/* ── Right: foes and strangers. Left, under the title: allies ──────────── */
+.foe-plates { position: absolute; top: 5.6rem; right: var(--side); bottom: calc(var(--seats) + 4rem); z-index: 7; display: grid; align-content: start; gap: 0.8rem; width: 20rem; margin: 0; padding: 0.4rem 0 0; list-style: none; pointer-events: none; }
+.foe-plates.is-allies { position: static; width: 17rem; max-width: 100%; margin-top: 0.8rem; text-shadow: none; }
+.foe-plate { position: relative; display: flex; align-items: center; gap: 0.8rem; min-height: 4.4rem; margin-left: 2rem; padding: 0.55rem 0.9rem 0.6rem 0; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--plate); pointer-events: auto; animation: fade-in 0.25s ease both; }
+.foe-plate .token { --size: 4rem; }
+.foe-plate > :is(.token, .bust) { margin-left: -2.1rem; }
+.is-allies .foe-plate { min-height: 3.6rem; margin-left: 0; padding-left: 0.6rem; }
+.is-allies .foe-plate .token { --size: 3rem; }
+.is-allies .foe-plate > :is(.token, .bust) { margin-left: 0; }
+.is-allies .foe-name { color: var(--seat); }
 .foe-plate.is-foe { border-color: color-mix(in srgb, var(--foe) 55%, transparent); }
 .foe-plate:is(.is-now, .is-speaking) { border-color: var(--gold-bright); box-shadow: inset 0 0 0 1px var(--gold-bright); }
 .foe-plate.is-foe.is-now { border-color: var(--foe); background: color-mix(in srgb, var(--foe) 24%, var(--ink)); box-shadow: inset 0 0 0 1px var(--foe); }
@@ -219,57 +226,66 @@ body:has(.stage) .music-panel { transform-origin: top right; }
 .foe-body { flex: 1; min-width: 0; display: grid; gap: 0.25rem; }
 .foe-name { font-size: 1.1rem; font-weight: 800; line-height: 1.25; color: #fff; overflow-wrap: anywhere; }
 .foe-state { font-size: 0.95rem; line-height: 1.35; color: var(--mist); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.foe-plan { display: flex; gap: 0.4rem; font-size: 1rem; font-weight: 600; line-height: 1.35; color: var(--foe-soft); }
-.foe-plan .icon { margin-top: 0.12em; }
-.foe-heads { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.foe-heads i { width: 0.95rem; height: 0.82rem; clip-path: var(--token-foe); background: var(--foe); transition: background-color 0.25s ease; }
-.foe-heads i.is-gone { background: rgba(var(--parch-rgb), 0.22); }
+.foe-plan { display: flex; gap: 0.4rem; margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.35; color: var(--foe-soft); }
+.foe-plan .icon { flex: none; margin-top: 0.12em; }
+.foe-crowd { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; }
+.foe-heads { display: flex; gap: 0.2rem; }
+/* One dot of an army empties from right to left as its share falls. */
+.foe-heads i { width: 0.95rem; height: 0.82rem; clip-path: var(--token-foe); background: linear-gradient(90deg, var(--seat, var(--foe)) calc(var(--full) * 100%), rgba(var(--parch-rgb), 0.24) 0); }
+.is-foe .foe-heads i { --seat: var(--foe); }
+.foe-left { font-size: 0.95rem; line-height: 1.3; color: var(--mist); }
+.foe-left b { font-size: 1.15em; font-weight: 800; color: #fff; }
+.foe-more { padding-left: 2rem; font-size: 0.95rem; font-weight: 600; color: var(--foe-soft); text-shadow: 0 1px 4px #000; }
+/* Many foes, or a short screen: smaller cards, and only the plan of whoever moves now. */
+.foe-plates:has(> :nth-child(5)):not(.is-allies) { gap: 0.5rem; }
+.foe-plates:has(> :nth-child(5)) .foe-plate { min-height: 3.6rem; padding-block: 0.35rem; }
+.foe-plates:has(> :nth-child(5)) .foe-plate .token { --size: 3.2rem; }
+.foe-plates:has(> :nth-child(5)) :is(.foe-name, .foe-plan) { font-size: 0.98rem; }
+@media (max-height: 860px) {
+  .foe-plates:not(.is-allies) { gap: 0.45rem; }
+  .foe-plate { min-height: 3.2rem; padding-block: 0.3rem; }
+  .foe-plate .token { --size: 2.9rem; }
+  .foe-plate:not(.is-now) .foe-plan { display: none; }
+  .foe-name { font-size: 0.98rem; }
+}
 
-/* ── Bottom: the party ─────────────────────────────────────────────────── */
-.party-seats { position: absolute; inset: auto var(--side) 0; z-index: 8; display: flex; justify-content: center; align-items: flex-end; gap: 0.8rem; height: var(--seats); margin: 0; padding: 0 0 1.4rem; list-style: none; pointer-events: none; }
-.seat { flex: 1 1 0; min-width: 0; max-width: 19rem; display: flex; flex-direction: column; gap: 0.75rem; transition: transform 0.25s var(--ease-out), opacity 0.25s ease; }
-.seat-plate { position: relative; display: flex; align-items: center; min-height: 3.9rem; margin-left: 1rem; padding: 0.4rem 0.8rem 0.45rem 3.5rem; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--plate); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
-.seat-plate .token { --size: 3.9rem; position: absolute; left: -1rem; top: 50%; translate: 0 -50%; }
+/* ── Bottom: the party. Its real height becomes --seats, so the story always stands above it ── */
+.party { position: absolute; inset: auto var(--side) 0; z-index: 8; display: grid; gap: 0.9rem; padding: 0.7rem 0 1.4rem; pointer-events: none; }
+.party-seats { display: flex; justify-content: center; align-items: flex-end; gap: 0.8rem; margin: 0; padding: 0; list-style: none; }
+.seat { flex: 1 1 0; min-width: 0; max-width: 19rem; display: flex; flex-direction: column; gap: 0.75rem; pointer-events: auto; transition: transform 0.25s var(--ease-out), opacity 0.25s ease; }
+:is(.seat, .foe-plate, .seat-group-row > span):focus-visible { outline: 3px solid var(--gold-bright); outline-offset: 4px; border-radius: var(--r-lg); }
+.seat-plate { position: relative; display: flex; align-items: center; min-height: 4.4rem; margin-left: 1.2rem; padding: 0.4rem 1.6rem 0.45rem 3.7rem; border: 1px solid var(--edge); border-radius: var(--r-lg); background: var(--plate); transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.seat-plate .token { --size: 4.2rem; }
+.seat-plate > :is(.token, .bust) { position: absolute; left: -1.2rem; top: 50%; translate: 0 -50%; }
 .seat { container: hero / inline-size; }
-.seat-who { grid-template-columns: minmax(0, 1fr); }
+/* One height for all, so the row stands level. */
+.party-seats:has(.seat-bars > :nth-child(2)) .seat-plate { min-height: 5rem; }
+.party-seats:has(.seat-bars > :nth-child(3)) .seat-plate { min-height: 5.7rem; }
 @container hero (max-width: 13rem) {
-  .seat .seat-plate { margin-left: .55rem; padding: .4rem .5rem .45rem 2.65rem; }
-  .seat .seat-plate .token { --size: 3rem; left: -.65rem; }
-  .seat .seat-waiting, .seat .seat-move { margin-left: .35rem; }
-  .seat .seat-waiting.is-turn { padding: .25rem .9rem; text-align: center; }
-  .seat .vital-track { min-width: 0; }
+  .seat .seat-plate { margin-left: 0.6rem; padding: 0.4rem 1.2rem 0.45rem 2.95rem; }
+  .seat .seat-plate .token { --size: 3.2rem; }
+  .seat .seat-plate > :is(.token, .bust) { left: -0.7rem; }
+  .seat .seat-waiting, .seat .seat-move { margin-left: 0.35rem; }
 }
-@container hero (max-width: 10.5rem) {
-  .seat .seat-plate { padding: .35rem .4rem .4rem 2.2rem; }
-  .seat .seat-plate .token { --size: 2.55rem; }
-  .seat .seat-name { font-size: .94rem; }
-  .seat .vital { display: grid; gap: .24rem; }
-  .seat .vital-count { font-size: .78rem; }
-  .seat .seat-text, .seat .seat-result, .seat .seat-waiting { font-size: .9rem; overflow-wrap: anywhere; }
-}
-.seat-who { flex: 1; min-width: 0; display: grid; gap: 0.12rem; }
-.seat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; font-weight: 800; line-height: 1.25; color: #fff; }
-.seat-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; line-height: 1.3; color: var(--mist); }
-.seat-place i { font-style: normal; font-weight: 600; color: var(--parchment); }
-.seat:is(.is-speaking, .is-acting) { transform: translateY(-0.5rem); }
-.seat.is-speaking .seat-plate { border-color: var(--seat); box-shadow: inset 0 0 0 1px var(--seat); }
+.seat-who { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.22rem; }
+.seat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; font-weight: 800; line-height: 1.25; color: color-mix(in srgb, var(--seat) 82%, #fff); }
+.seat:is(.is-speaking, .is-acting, .is-rolling) { transform: translateY(-0.4rem); }
+.seat:is(.is-speaking, .is-rolling) .seat-plate { border-color: var(--seat); background: color-mix(in srgb, var(--seat) 16%, var(--ink)); box-shadow: inset 0 0 0 1px var(--seat); }
 .seat.is-acting .seat-plate { border-color: var(--gold-bright); background: color-mix(in srgb, var(--gold) 22%, var(--ink)); box-shadow: inset 0 0 0 1px var(--gold-bright); }
-.seat.is-down { opacity: 0.65; }
-.seat.is-down .token { filter: grayscale(1); }
+.seat.is-down { opacity: 0.7; }
 .seat.is-away { opacity: 0.5; }
-.seat.is-elsewhere { flex: 0 1 13rem; }
-.seat.is-elsewhere .seat-plate { min-height: 3.2rem; padding-left: 2.4rem; border-style: dashed; }
-.seat.is-elsewhere .token { --size: 2.9rem; }
-.seat-waiting { align-self: flex-start; margin: 0 0 0 1rem; font-size: 1rem; font-weight: 600; line-height: 1.3; color: var(--mist); text-shadow: 0 1px 4px #000; }
+.seat-waiting { align-self: flex-start; margin: 0 0 0 1rem; font-size: 1rem; font-weight: 600; line-height: 1.3; white-space: nowrap; color: var(--mist); text-shadow: 0 1px 4px #000; }
 .seat-waiting.is-turn { padding: 0.25rem 1.3rem; clip-path: var(--plaque); background: var(--gold-bright); font-weight: 800; color: #160f06; text-shadow: none; }
 .seat-waiting i { display: inline-block; width: 1.3em; overflow: hidden; vertical-align: bottom; animation: seat-dots 1.6s steps(4) infinite; }
 .seat-waiting i::before { content: "…"; }
 @keyframes seat-dots { from { width: 0; } }
+/* How it stands with them: decided, or how their dice fell. */
+.seat-mark { position: absolute; top: 0.3rem; right: 0.4rem; font-size: 1.05rem; line-height: 1; color: var(--good); }
+.seat-mark.went-partial { color: var(--ok); }
+.seat-mark.went-failure { color: var(--bad); }
 .seat-move { position: relative; margin-left: 1rem; padding: 0.55rem 0.8rem 0.6rem; border-radius: var(--r-lg); background: var(--plate); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--seat) 65%, transparent); transform-origin: 1.5rem 100%; animation: seat-play 0.25s var(--ease-out) both; }
 @keyframes seat-play { from { opacity: 0; transform: translateY(0.6rem) scale(0.96); } }
 .seat-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; margin: 0; overflow: hidden; overflow-wrap: anywhere; font-size: 1rem; font-weight: 600; line-height: 1.32; color: var(--parchment); }
-/* The result takes a line of the card, so the card never grows out of its place. */
-.seat-move:has(.seat-result) .seat-text { -webkit-line-clamp: 2; }
 .seat-result { display: flex; flex-wrap: wrap; gap: 0 0.5rem; margin: 0.3rem 0 0; font-size: 0.95rem; line-height: 1.3; color: var(--mist); animation: seat-stamp 0.22s var(--ease-out) both; }
 .seat-result strong { display: inline-flex; align-items: center; gap: 0.3em; font-weight: 800; }
 @keyframes seat-stamp { from { opacity: 0; transform: scale(1.12); } }
@@ -282,8 +298,74 @@ body:has(.stage) .music-panel { transform-origin: top right; }
 .seat-move.is-said .seat-result, .seat-move.is-said .seat-result strong { color: #4a4338; }
 .seat-move.is-said::after { content: ""; position: absolute; left: 0.9rem; bottom: -0.5rem; border: 0.55rem solid transparent; border-bottom-width: 0; border-top-color: #f6efdf; }
 
+/* Nine heroes or more: the portrait stands on top of the card, so the name keeps the whole width. */
+.party.is-packed .party-seats { gap: 0.55rem; }
+.is-packed .seat { gap: 0.4rem; }
+.is-packed .seat .seat-plate { flex-direction: column; align-items: stretch; min-height: 5.6rem; margin: 2.1rem 0 0; padding: 2.35rem 0.5rem 0.55rem; }
+.is-packed .seat .seat-plate .token { --size: 3.3rem; }
+.is-packed .seat .seat-plate > :is(.token, .bust) { left: 50%; top: -2.1rem; translate: -50% 0; }
+.is-packed .seat-who { flex: none; text-align: center; }
+/* One height for all, so the portraits stand in a line. */
+.is-packed .party-seats:has(.seat-bars > :nth-child(2)) .seat-plate { min-height: 6.9rem; }
+.is-packed .party-seats:has(.seat-bars > :nth-child(3)) .seat-plate { min-height: 7.5rem; }
+.is-packed .seat-name { font-size: 1rem; }
+.is-packed .seat .seat-waiting { align-self: center; margin: 0 0 -0.2rem; font-size: 0.92rem; }
+.is-packed .seat .seat-waiting.is-turn { padding: 0.2rem 0.8rem; }
+/* Twelve times the word would shout; the dots say it. */
+.is-packed .is-thinking .seat-waiting { position: absolute; right: 0.35rem; bottom: auto; margin-top: 2.05rem; align-self: flex-end; z-index: 1; }
+.is-packed .is-thinking .seat-waiting span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.is-packed .is-thinking { position: relative; }
+
+/* Heroes whose scene is somewhere else: one small group for each place. */
+.seat-group { flex: none; display: grid; gap: 0.35rem; max-width: 17rem; margin-left: 0.6rem; padding-left: 1rem; border-left: 1px solid var(--hairline-strong); text-shadow: 0 1px 4px #000; }
+.seat-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.98rem; font-weight: 700; color: var(--gold-bright); }
+.seat-group-row { display: flex; flex-wrap: wrap; gap: 0.5rem 0.35rem; }
+.seat-group-row > span { pointer-events: auto; }
+.seat-group .token { --size: 2.1rem; }
+.seat-group .bust-hp { display: none; }
+.seat-group .bust[class*="look-"]::before { inset: -14%; }
+.seat-group .bust.look-rage::after { display: none; }
+.seat-group-state { font-size: 0.92rem; line-height: 1.3; color: var(--parchment); }
+
+/* Everybody's plan, on one board. */
+.plans { justify-self: center; width: min(100%, 92rem); }
+.plans ul { display: grid; grid-template-columns: repeat(var(--columns, 4), minmax(0, 23rem)); justify-content: center; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.plans[data-columns="1"] ul { --columns: 1; } .plans[data-columns="2"] ul { --columns: 2; } .plans[data-columns="3"] ul { --columns: 3; }
+.plans-count { justify-self: center; margin: 0 0 0.5rem; font-size: 1.05rem; font-weight: 600; text-align: center; color: var(--parchment); text-shadow: 0 1px 4px #000; }
+.plan { padding: 0.45rem 0.8rem 0.5rem; border: 1px solid color-mix(in srgb, var(--seat) 55%, transparent); border-radius: var(--r-lg); background: var(--plate); animation: seat-play 0.25s var(--ease-out) both; }
+.plan > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; font-weight: 800; line-height: 1.3; color: color-mix(in srgb, var(--seat) 82%, #fff); }
+.plan .seat-text { -webkit-line-clamp: 2; }
+.plan.is-said .seat-text { font-style: italic; }
+.plan .seat-result { margin-top: 0.15rem; }
+.plans.is-open { max-height: 52vh; overflow-y: auto; pointer-events: auto; }
+.plans.is-open .seat-text { display: block; }
+
+/* Who somebody is, for whoever points at them. */
+.profile { position: absolute; z-index: 20; display: grid; align-content: start; gap: 0.7rem; width: 25rem; max-width: calc(100% - 2rem); padding: 1rem 1.1rem 1.1rem; overflow: hidden; border: 2px solid var(--seat); border-radius: var(--r-lg); background: var(--ink); box-shadow: var(--shadow); pointer-events: none; animation: fade-in 0.14s ease 0.12s both; }
+.profile header { display: flex; align-items: center; gap: 1rem; padding: 0.3rem 0 0 0.2rem; }
+.profile header .token { --size: 6rem; }
+.profile header .bust[class*="look-"]::before { inset: -16%; }
+.profile header .bust.look-rage::after { inset: -22% -8% 0; }
+.profile header .bust-hp { font-size: 1.15rem; }
+.profile header > div { min-width: 0; display: grid; gap: 0.2rem; }
+.profile h2 { margin: 0; font: 700 1.45rem/1.2 var(--font-display), serif; color: color-mix(in srgb, var(--seat) 75%, #fff); overflow-wrap: anywhere; }
+.profile h3 { margin: 0 0 0.2rem; font: 700 0.95rem/1.3 var(--font-ui), sans-serif; color: var(--gold-bright); }
+.profile p { margin: 0; font-size: 1rem; line-height: 1.4; color: var(--parchment); overflow-wrap: anywhere; }
+.profile header p { color: var(--mist); }
+.profile .profile-looks { display: flex; flex-wrap: wrap; gap: 0 0.8rem; }
+.profile .foe-plan { color: var(--foe-soft); font-weight: 600; }
+.profile-about { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.profile-stat { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.7rem; font-size: 0.98rem; color: var(--mist); }
+.profile-stat > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-stat .vital { grid-column: 2 / -1; }
+.profile-stat > b { grid-column: -2; justify-self: end; font-variant-numeric: tabular-nums; color: #fff; }
+.profile-stat .seat-bars i { height: 0.5rem; }
+.profile ul { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; font-size: 0.98rem; line-height: 1.35; }
+.profile li b { font-weight: 700; color: var(--parchment); }
+.profile li span { display: block; color: var(--mist); }
+
 /* ── The story, one beat at a time ─────────────────────────────────────── */
-.chronicle { position: absolute; left: 50%; bottom: var(--seats); z-index: 8; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: min(62rem, calc(100% - 44rem)); padding: 0 1rem 1.7rem; transform: translateX(-50%); pointer-events: none; }
+.chronicle { position: absolute; left: 50%; bottom: var(--seats); z-index: 8; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: min(62rem, calc(100% - 44rem)); padding: 0 1rem 1.2rem; transform: translateX(-50%); pointer-events: none; }
 .beat { width: 100%; animation: beat-in 0.28s var(--ease-out) both; }
 @keyframes beat-in { from { opacity: 0; transform: translateY(8px); } }
 .beat-plate { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.7rem; margin-bottom: 0.5rem; }
@@ -292,7 +374,7 @@ body:has(.stage) .music-panel { transform-origin: top right; }
 .beat-tag { display: inline-flex; align-items: center; gap: 0.4em; padding: 0.2rem 0.6rem; border-radius: var(--r-sm); background: var(--plate); font-size: 0.95rem; font-weight: 600; color: var(--gold-bright); }
 .beat-tag.ability { color: var(--arcane-text); }
 .beat-text { max-height: min(34vh, 12em); margin: 0; overflow-y: auto; overflow-wrap: anywhere; font: 600 1.7rem/1.45 var(--font-serif), serif; color: var(--parchment); text-shadow: 0 1px 5px #000, 0 0 12px rgba(0, 0, 0, 0.7); }
-.beat-narrator .beat-text { text-align: center; text-wrap: pretty; }
+.beat-narrator .beat-text { text-align: center; text-wrap: balance; }
 .beat-text strong { font-weight: 700; color: var(--gold-bright); }
 /* What people say and do reads like film subtitles: a clean sans. */
 :is(.beat-dialogue, .beat-playerAction) .beat-text { font: 600 1.4rem/1.5 var(--font-ui), system-ui, sans-serif; }
@@ -402,6 +484,14 @@ body:has(.stage)::after { z-index: 6; }
 /* Room for a long turn order on a 720p screen. */
 @media (max-width: 1500px) { .stage-tools .tool-chip { width: 2.8rem; padding: 0; gap: 0; font-size: 0; } .stage-tools .tool-chip .icon { width: 1.25rem; height: 1.25rem; } }
 
+/* The dice fall above the party, so whoever rolls can be seen lighting up. */
+.stage .dice-theater { position: absolute; inset: 0 0 var(--seats); z-index: 12; background: radial-gradient(120% 100% at 50% 40%, rgba(var(--abyss-rgb), 0.9) 60%, rgba(var(--abyss-rgb), 0.6)); }
+
+.stage .dice-theater-chrome { padding-bottom: 0.9rem; }
+/* Keeps the tray clear of the cards beneath it. */
+.stage .dice-theater:has(.dice-group) .dice-theater-canvas { bottom: 7rem; }
+.stage .dice-theater:has(.dice-group) .dice-theater-canvas::after { bottom: -7rem; }
+
 /* ── Small windows ─────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .stage { --side: 1rem; }
@@ -425,8 +515,11 @@ body:has(.stage)::after { z-index: 6; }
   .foe-plates { top: 15.8rem; bottom: auto; left: var(--side); width: auto; max-height: 20rem; }
   .side-notifications { top: 4.6rem; left: 1rem; }
   /* Too narrow for cards side by side: the row can be swiped. */
-  .party-seats { justify-content: safe center; overflow-x: auto; pointer-events: auto; }
+  .party-seats { justify-content: safe center; overflow-x: auto; padding-top: 0.5rem; pointer-events: auto; }
   .seat { flex: 0 0 13rem; }
+  .is-packed .seat { flex-basis: 6.5rem; }
+  .plans ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .foe-plates.is-allies { display: none; }
   .chronicle { width: 100%; }
   .beat-text { font-size: 1.4rem; }
   .director-debug-feed { display: none; }

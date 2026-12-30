@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mythweaver Cyberpunk</title>
+<style>
+:root{color-scheme:dark;--bg:#101214;--fg:#e9ebec;--dim:#9aa1a6;--line:#2a2f33;--hot:#ff6a3d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:40px 20px 80px}h1{font-size:28px;margin:0 0 4px}h2{font-size:15px;color:var(--dim);font-weight:600;margin:40px 0 0;text-transform:capitalize}
+p{margin:0;color:var(--dim)}article{border-top:1px solid var(--line);padding:20px 0;margin-top:10px}h3{font-size:20px;margin:0}
+audio{width:100%;margin:14px 0 10px}.sec{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+button{font:inherit;font-size:14px;background:none;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}button:hover{border-color:var(--dim)}button:focus-visible,a:focus-visible{outline:2px solid var(--hot);outline-offset:2px}button[aria-current=true]{border-color:var(--hot);color:var(--hot)}
+time{color:var(--dim);font-variant-numeric:tabular-nums;margin-right:6px}a{color:var(--fg)}.links{font-size:14px;margin-top:12px;color:var(--dim)}
+</style></head><body><main><h1>Mythweaver: Cyberpunk</h1><p id="sum"></p><div id="list"></div></main>
+<script>
+const cat=/*CATALOG*/null,$=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e},mmss=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");
+document.getElementById("sum").textContent=cat.tracks.length+" of "+cat.planned_tracks+" tracks composed so far";
+const list=document.getElementById("list"),players=[];let ctx="";
+for(const t of cat.tracks){
+  if(t.context!==ctx){ctx=t.context;list.append($("h2",{textContent:ctx.replace(/-/g," ")}))}
+  const a=$("audio",{controls:true,preload:"metadata",src:t.mp3});players.push(a);
+  const bs=(t.sections||[]).map(s=>{const b=$("button",{type:"button",onclick(){a.currentTime=s.start;a.play()}},$("time",{textContent:mmss(s.start)}),s.name);b.s=s.start;return b});
+  a.ontimeupdate=()=>{let c=null;for(const b of bs)if(b.s<=a.currentTime+.05)c=b;for(const b of bs)b.setAttribute("aria-current",b===c&&a.currentTime>0)};
+  a.onplay=()=>players.forEach(p=>p!==a&&p.pause());a.onended=()=>{const n=players[players.indexOf(a)+1];n&&n.play()};
+  const links=$("p",{className:"links"});links.append(`${t.bpm} bpm, ${t.key}, ${mmss(t.duration)}, ${t.lufs} LUFS. `,$("a",{href:t.master,textContent:"Lossless master"}),", ",$("a",{href:t.midi,textContent:"MIDI score"}));
+  list.append($("article",{},$("h3",{textContent:t.title}),$("p",{textContent:t.idea}),a,$("ul",{className:"sec"},...bs.map(b=>$("li",{},b))),links));
+}
+</script></body></html>

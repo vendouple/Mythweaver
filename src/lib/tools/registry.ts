@@ -218,6 +218,8 @@ export const toolDefinitions: AquaToolDefinition[] = [
                 isGroup: { type: "boolean", description: "TRUE only for faceless rank-and-file pooled into one card (e.g. 'Gang Members', 'Guards'). NEVER for a named/role NPC (leader, lieutenant) — those are their own card." },
                 count: { type: "number", description: "For a group: how many are still standing. Decrement as they fall." },
                 maxCount: { type: "number", description: "For a group: the size at first encounter (for the 'N left / M' display)." },
+                ally: { type: "boolean", description: "True while this NPC travels with or fights beside the heroes; false when that ends. Allies stand on the left of the TV." },
+                instantSpeed: { type: "boolean", description: "True only for someone truly faster than time or thought, such as a speedster. In a fight they may act once on another's turn, then miss their next one." },
                 color: { type: "string", description: "Color name or hex code (e.g. 'red', '#ff4444') for dialogue and cards." },
                 locationId: { type: "string", description: "Move this NPC/enemy to a different tracked location (id from the locations list). New NPCs default to the party's current location automatically — only set this to introduce one elsewhere, or to move an existing one when it follows/relocates." },
                 zoneId: { type: "string", description: "Move this NPC/enemy to a narrative zone within their current location." },
@@ -368,7 +370,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
           },
           foes: {
             type: "array",
-            description: "Every hostile NPC in this fight, with fair numbers for this party and difficulty. The NPC must exist already (npcUpdates or update_campaign_state). Typical: defense 8 (clumsy) to 15 (armoured), minion 6-12 HP and 1d6, leader 20-40 HP and 1d8+2 or 2d6.",
+            description: "Every hostile NPC in this fight, one entry per card, with an army as several units (leader, front line, sharpshooters and so on), never one crowd. Give fair numbers for this party and difficulty. The NPC must exist already (npcUpdates or update_campaign_state). Typical: defense 8 (clumsy) to 15 (armoured), minion 6-12 HP and 1d6, leader 20-40 HP and 1d8+2 or 2d6.",
             items: {
               type: "object",
               required: ["id", "defense", "attacks"],
@@ -916,6 +918,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       syncFocusedMirror(campaign);
       await saveCampaign(campaign);
       return { ok: true, mode: "combat", locationId: loc.id, order: loc.turnState?.order, activeId: loc.turnState?.activeId, relocatedEnemies,
+        foes: (loc.turnState?.foes || []).map((id) => campaign.storyCharacters.find((c) => c.id === id)).map((c) => c && { id: c.id, name: c.name, ...(c.count !== undefined ? { count: c.count } : {}) }),
         ...(loc.turnState?.classic ? { note: "Initiative is thrown and the app now runs the turns. Narrate how the fight breaks out and stop; do not play anybody's turn." }
           : { note: "Some foe has no attacks, so you must play the enemy side yourself. Give every foe its numbers in foes to let the app do it." }) };
     }
@@ -1357,10 +1360,12 @@ export function applyNpcGroupFields(char: StoryCharacter, update: Record<string,
   if (char.count !== undefined && char.maxCount === undefined) char.maxCount = char.count;
   // A count that isn't exactly 1 implies a group unless told otherwise.
   if (char.isGroup === undefined && char.count !== undefined && char.count !== 1) char.isGroup = true;
+  if (typeof update.ally === "boolean") char.ally = update.ally || undefined;
 }
 
 /** Apply structured combat conditions + the canAct gate to a player or NPC. */
-export function applyConditionFields(entity: { conditions?: string[]; canAct?: boolean }, update: Record<string, any>) {
+export function applyConditionFields(entity: { conditions?: string[]; canAct?: boolean; swift?: boolean }, update: Record<string, any>) {
+  if (typeof update.instantSpeed === "boolean") entity.swift = update.instantSpeed;
   if (Array.isArray(update.conditions)) entity.conditions = update.conditions.map(String);
   if (typeof update.canAct === "boolean") entity.canAct = update.canAct;
 }

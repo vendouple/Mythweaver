@@ -86,7 +86,7 @@ export default function StageDebugPanel(props: {
         {tab === "Finale" ? <FinaleControls stopCount={props.stopCount} onFinale={props.onFinale} onTheme={props.onTheme} active={props.outro} /> : null}
         {tab === "Stage" ? <>
           <h3 className="director-label">Sample table</h3>
-          <div className="debug-grid">{[1, 4, 8].map((n) => <button key={n} className="chip-toggle" aria-pressed={heroes === n} onClick={() => { change({ players: n }); props.onTable({ heroes: n, phase: "choosing" }); }}>{n} {n === 1 ? "hero" : "heroes"}</button>)}
+          <div className="debug-grid">{[1, 4, 8, 12].map((n) => <button key={n} className="chip-toggle" aria-pressed={heroes === n} onClick={() => { change({ players: n }); props.onTable({ heroes: n, phase: "choosing" }); }}>{n} {n === 1 ? "hero" : "heroes"}</button>)}
             <button className="chip-toggle" onClick={() => props.onTable({ heroes, phase: "story" })}>Play a round</button>
             <button className="chip-toggle" onClick={() => props.onTable({ heroes: Math.max(4, heroes), phase: "story", split: true })}>Split party</button>
             <button className="chip-toggle" onClick={() => props.onTable({ heroes, phase: "fight" })}>Fight</button>

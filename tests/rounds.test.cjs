@@ -169,7 +169,7 @@ test("each group sees its own scene and choices", () => {
   assert.equal(sceneAt(c, "mill"), c);
 });
 
-test("a table seats eight, and coming back always works", async (t) => {
+test("a table seats twelve, and coming back always works", async (t) => {
   const { POST } = require("../src/app/api/join/route.ts");
   const { id } = await table(t, { heroes: Object.fromEntries(Array.from({ length: MAX_HEROES }, (_, i) => [`p${i}`, "mill"])) });
   const c = await store.getCampaign(id);

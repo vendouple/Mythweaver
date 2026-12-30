@@ -132,7 +132,7 @@ export type SeatView = {
 export function seatView(
   campaign: Pick<Campaign, "locations" | "turnState" | "pendingActions" | "seatMoves">,
   player: Player,
-  { busy, lingering = false, revealed }: { busy: boolean; lingering?: boolean; revealed: ReadonlySet<string> }
+  { busy, lingering = false, revealed, most = SEAT_TEXT_MAX }: { busy: boolean; lingering?: boolean; revealed: ReadonlySet<string>; /** Longest move to show, in letters. */ most?: number }
 ): SeatView {
   if (player.canAct === false) return { state: "down" };
   if (player.away) return { state: "away" };
@@ -140,11 +140,11 @@ export function seatView(
   const place = campaign.locations?.find((l) => l.id === player.locationId);
   const turn = place?.turnState ?? campaign.turnState;
   const pending: PendingAction | undefined = (place?.pendingActions ?? campaign.pendingActions)?.[player.id];
-  if (pending) return { state: "ready", text: shortMove(pending.display || pending.action), ...(pending.say ? { say: true } : {}) };
+  if (pending) return { state: "ready", text: shortMove(pending.display || pending.action, most), ...(pending.say ? { say: true } : {}) };
   const move = campaign.seatMoves?.[player.id];
   if ((busy || lingering) && move) {
     const shown = move.told && revealed.has(player.id);
-    return { state: shown ? "told" : "ready", text: shortMove(move.text), ...(move.say ? { say: true } : {}), ...(shown ? { outcome: move.outcome, note: move.note } : {}) };
+    return { state: shown ? "told" : "ready", text: shortMove(move.text, most), ...(move.say ? { say: true } : {}), ...(shown ? { outcome: move.outcome, note: move.note } : {}) };
   }
   if (busy) return { state: "resting" };
   if (turn?.mode === "combat") return !turn.advancePending && !turn.telling && turn.activeId === player.id ? { state: "acting" } : { state: "resting" };
@@ -152,7 +152,7 @@ export function seatView(
 }
 
 /** Which dice can share one throw: consecutive d20 checks that are not a natural 20 or 1. */
-export function diceGroup(queue: DisplayEvent[], most = 5): number {
+export function diceGroup(queue: DisplayEvent[], most = 3): number {
   let size = 0, thrown = 0;
   for (const event of queue) {
     const dice = event.type === "dice" ? event.dice : undefined;
@@ -180,5 +180,5 @@ const isCritical = (event: DisplayEvent) => {
 export function pacingDirective(heroes: number): string {
   if (heroes < 3) return "";
   const passages = Math.max(2, Math.ceil(heroes / 2)) + 1;
-  return `Pacing for this table: ${heroes} heroes share this turn. Write at most ${passages} story[] passages and about 170 words in total, however many people acted. Let one passage carry two or more heroes whose actions meet; never write one passage per hero and never restate what a player declared, because the TV already shows every declared action beside its hero. Tag each passage's heroes in "about", and use playerResults for what each hero individually got.`;
+  return `Pacing for this table: ${heroes} heroes share this turn. Write at most ${passages} story[] passages and about ${heroes > 8 ? 210 : 170} words in total, however many people acted. Let one passage carry two or more heroes whose actions meet; never write one passage per hero and never restate what a player declared, because the TV already shows every declared action beside its hero. Tag each passage's heroes in "about", and use playerResults for what each hero individually got.`;
 }

@@ -1,0 +1,96 @@
+{
+  "title": "The Name It Gave Itself",
+  "context": "boss",
+  "context_order": 8,
+  "number": 1,
+  "file": "01-the-name-it-gave-itself",
+  "bpm": 120,
+  "key": "F minor",
+  "idea": "The machine has a name: F, A-flat, G, then C, D-flat, B natural, stopping one step short of home. A cello theme answers it, gets absorbed, and comes back over the finale. The name resolves once, near the end, and then the machine takes it back.",
+  "prompt": "Megacorp-AI cyberpunk finale, 120 bpm in F minor, crushing industrial techno, distorted bass, racing arpeggios, cold digital choir, orchestral brass, a face forming across every screen, overwhelming scale, long dramatic arc with a crushing final section, huge deep mix, instrumental",
+  "sampled_instruments": [
+    "BBC Symphony Orchestra Discover: horns, trumpets, tenor and bass trombones, tuba, violins 1 and 2, violas, celli, basses, timpani, untuned percussion, tubular bells, piano",
+    "LABS Micah's Choir: Ahhs, Oohs, Uhs, Warp Souls, Warp Fracture, Warp Laments",
+    "LABS Choir",
+    "LABS Vintage Drums: 1975 Kit, Animal Kit"
+  ],
+  "synthesis": [
+    "kick, rumble, snare, clap, hats, struck-metal modelling",
+    "distorted bass, sub, reese, vowel growl",
+    "two arpeggiators, sync lead, pads, FM bells",
+    "choir vocoder (digital choir)",
+    "risers, impacts, stutter edits, city atmosphere"
+  ],
+  "sections": [
+    {
+      "name": "The name",
+      "bar": 1,
+      "start": 0.0
+    },
+    {
+      "name": "The grid wakes",
+      "bar": 5,
+      "start": 8.0
+    },
+    {
+      "name": "It speaks its name",
+      "bar": 13,
+      "start": 24.0
+    },
+    {
+      "name": "The scan",
+      "bar": 29,
+      "start": 56.0
+    },
+    {
+      "name": "Assault",
+      "bar": 37,
+      "start": 72.0
+    },
+    {
+      "name": "Chase",
+      "bar": 45,
+      "start": 88.0
+    },
+    {
+      "name": "The human signal",
+      "bar": 53,
+      "start": 104.0
+    },
+    {
+      "name": "Absorbed",
+      "bar": 69,
+      "start": 137.84
+    },
+    {
+      "name": "The face assembles",
+      "bar": 73,
+      "start": 146.44
+    },
+    {
+      "name": "Both names at once",
+      "bar": 81,
+      "start": 162.44
+    },
+    {
+      "name": "Crush",
+      "bar": 89,
+      "start": 178.44
+    },
+    {
+      "name": "The gaze",
+      "bar": 93,
+      "start": 186.44
+    },
+    {
+      "name": "B becomes C",
+      "bar": 97,
+      "start": 194.44
+    },
+    {
+      "name": "Still watching",
+      "bar": 101,
+      "start": 202.79
+    }
+  ]
+}
