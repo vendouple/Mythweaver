@@ -34,7 +34,7 @@ const LENGTHS: Array<{ value: string; label: string; sub: string }> = [
 const DIFFICULTIES = [
   { value: "easy", label: "Easy", sub: "Forgiving DCs, partials" },
   { value: "medium", label: "Medium", sub: "Balanced" },
-  { value: "hard", label: "Hard", sub: "Tougher, no partials" },
+  { value: "hard", label: "Hard", sub: "Tougher checks and foes" },
   { value: "insane", label: "Insane", sub: "Brutal, lethal" }
 ] as const;
 const ROLLS = [

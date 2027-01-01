@@ -1,5 +1,7 @@
 import { canPlanChecks, extractChecks, rememberChecks, takeCheck } from "./choiceChecks";
-import { buildCampaignContext } from "@/lib/campaign/context";
+import { buildCampaignContext, plainMessage } from "@/lib/campaign/context";
+import { chapterFrom } from "@/lib/campaign/chronicle";
+import { applyPosition, findPlace, followHeroes, standIn, whereHeroesAre } from "@/lib/campaign/positions";
 import { getCampaign, getCampaignLock, saveCampaign, getCampaignDraft, downloadAndSaveImage, logCampaignDebug, logCampaignEvent, scrubLogText, safePushDisplayEvent, isValidImageUrl, startCampaignDraft, finishCampaignDraft, reconcilePresence, resumeCombatTimers, seatIsAway, normalizeBeatEffect, ensureLocations, getFocusedLocation, persistFocusedLocation, applyFocus, resolveOrPromoteNpc, type CampaignLogCategory } from "@/lib/campaign/store";
 import { createId } from "@/lib/utils/ids";
 import { aquaConfig, aquaFetch, extractToolArgs, singleToolChoice, fastModelTarget, resolveChatTarget, DEFAULT_CHAT_TARGET_ID, AquaFetchOptions, AquaMessage, AquaToolCall, AquaToolDefinition } from "./client";
@@ -23,7 +25,7 @@ import { ancestryOf, classOf } from "@/lib/rules/classes";
 import { fullRules, settleStats } from "@/lib/rules/sheet";
 import { DND_TOOLS } from "@/lib/tools/dnd";
 import { portraitPrompt } from "@/lib/campaign/army";
-import { announceFight, armFoe, beginFight, passTurn, readyToFight } from "@/lib/campaign/fight";
+import { announceFight, armFoe, armHero, beginFight, foeNumbers, passTurn, readyToFight, steadyStats } from "@/lib/campaign/fight";
 import { advanceCombat, awaitingEntry, buildExplorationResolution, ENEMY_SLOT, playingAt, syncFocusedMirror, endCombat, eligiblePlayerIdsInLocation } from "@/lib/campaign/turns";
 
 // Tiered server-log verbosity (DEBUG_VERBOSE):
@@ -131,7 +133,8 @@ Continuity:
 - Conditions are shown as light around the portrait, so keep them current in plain words and remove them when they end: stunned, raging, unleashed, burning, frozen, poisoned, cursed, shielded, blessed, invisible.
 - Keep quest_log.md to current public objectives and immediate tasks. On opening write private storyline.md with one beat per chapter (short 2-3, medium 4-6, long 7+, infinite open arcs), possible ending and 'Current: Chapter 1'. Only update at chapter or direction changes. Adapt to choices. Use notes.md or memory/*.md for durable lore. Never copy tracked quantities (HP, ammo, timers, counts) into prose files.
 - Location objects, cover, exits, hazards, zones and connections are authoritative. Seed new places via update_location. Record changes. Only inventory and listed objects exist. Do not grant invented gear, cover or loot; deny or require a plausible improvisation check and record success. Use kind other with traits/state for unusual objects.
-- Judge distance between actor and target zoneIds: same = melee, adjacent = one move, farther requires travel or adequate range. Honor established gear/abilities. Track movement with zoneId/locationId in final updates, including NPCs who follow. New NPCs default to current location. Use move_player for group travel and set_focus when the whole party moves together.
+- Judge distance between actor and target zoneIds: same = melee, adjacent = one move, farther requires travel or adequate range. Honor established gear/abilities. Track every movement with zoneId/locationId in final updates. Allies follow and the TV cuts along by themselves when a whole group leaves together. New NPCs default to current location. Use move_player for travel to read what is known of the destination before describing it. Travel takes the time its connection says.
+- Plan ahead from context: let unfinished tasks, open threads, the story plan, absent NPCs and what was left behind in a place shape what comes next. Time passes elsewhere too. When something from the past matters and is not in context, call recall_history instead of guessing.
 - If split, never resolve, move, damage or decide for groups elsewhere. The server schedules them. Respect travel and communication limits.
 
 Combat:
@@ -149,8 +152,14 @@ Performance:
 - Tag heroes in about and supply playerResults per actor. Offer 1-4 distinct grounded choices per able present hero here, including talk or investigation when plausible. Titles <=48 characters; short first-person attempts, never guaranteed outcomes. No choices for away/incapacitated heroes or ended campaigns. partyActions only for shared moves, otherwise [].
 - Always include direction with concrete physical scene, setting, backdrop, music and combat. Keep art only if it actually depicts the place. Reuse by image ID or give a new self-contained visual prompt for a different area. Never duplicate pending work.`;
 
-const lightDicePrompt = `Rules-light dice: pass base dc (5 easy, 10 medium, 15 hard, 18 very hard). Adjust -2 or -3 for a directly fitting ability, +2 to +5 for specialist tasks without skill/gear. The server applies difficulty; never add it yourself. Keep DCs winnable; 20 is exceptional. Only explicit stats or damage math justify notation modifiers.
-Scale enemy competence, HP and damage with difficulty. For individual attacks roll against defense (ordinary 10, hard to hit 15); on a hit roll damage immediately, then apply final HP. Adjust damage for real vulnerabilities or resistance. This applies to either side. Roll escape only when contested. Partial success costs something.`;
+const lightDicePrompt = `Rules-light dice:
+- First rule what happens without dice: trivial or well prepared work simply succeeds, the impossible fails. Otherwise settle stakes, base dc and what a near miss gives BEFORE rolling, and never change them afterwards.
+- Base dc is your free judgement from 1 to 30: 3-5 very easy, 6-8 easy, 9-11 moderate, 12-14 challenging, 15-16 hard, 17-18 very hard, 19-20 extraordinary, 21+ only for exceptional capability. Weigh who is trying, training, gear, injuries, surroundings, preparation, help, time pressure and earlier progress, each once. The same lock may be 19 for a civilian, 14 for a thief, 7 for a master, 3 with the right tools, and automatic with fitting magic. Do not fall back on 10. The server alone adds campaign difficulty.
+- partialWindow 0-4 (default 2; 0 all-or-nothing, 1 little room, 3-4 forgiving). onPartial: progress saves unfinished work, cost gives the goal at a price. One or two short is nearly there, three or four short earns less. The price can be time, resources, noise, harm, position or a smaller effect. Leave bargains to the player.
+- Anything that may take more than one try gets a task in roll_dice; the server remembers it between turns. When a task is ready, one more action finishes it with no roll: still call roll_dice with its task and it returns success. Use 4, 6 or 8 steps only for layered obstacles. A failed attempt is not rolled again unchanged: show what the failure did, and only pass changed when something truly differs.
+- Natural 20 is the best achievable result, natural 1 the worst plausible one, never an absurd one. If the full goal is out of reach but a lesser one is not, set the dc for that lesser goal and say so.
+- Foes: establish fair numbers from who they are, then suit campaign difficulty through tactics, teamwork, numbers, accuracy, damage, reinforcements, hazards and scarce resources, and HP last. Easy forgives and telegraphs. Medium is believable and balanced. Hard foes are stronger and punish mistakes. Insane foes are lethal and clever, yet beatable by wit. Difficulty already shifts to-hit on both sides, so check the odds start_combat returns. Once the table has fought a foe its numbers hold unless the story changes them (change).
+- Harm outside the app's own fight: resolve_attack for a blow, apply_damage for blasts, falls, scenery and improvised harm. Both apply HP; never repeat it. Judge damage by weapon, place and situation. A called shot has a higher dc set beforehand and a concrete effect on a hit. Heroes graze within 2 for half, foes never graze, misses do nothing, critical hits double dice only.`;
 
 const turnChecklistPrompt = `Finish with narrate_turn. Use real arrays and objects, never encoded strings. playerActions is [{playerId,actions:[{title,prompt}]}]. Use exact ids. Omit unchanged fields and unnecessary prose. Include direction.music and direction.combat even when keeping the scene. Only if native tools are unavailable, return the same object as bare JSON.`;
 
@@ -268,8 +277,12 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               playerId: { type: "string" },
               actions: { type: "array", maxItems: 4, items: planChecks ? {
                 ...actionItemSchema,
-                properties: { ...actionItemSchema.properties, checkDc: {
-                  type: "integer", minimum: 1, maximum: 20,
+                properties: { ...actionItemSchema.properties,
+                  task: { type: "string", description: "With checkDc: id of a saved task, or a short name for work that may take more than one try." },
+                  steps: { type: "integer", minimum: 1, maximum: 8, description: "New task only. Default 1." },
+                  onPartial: { type: "string", enum: ["progress", "cost"], description: "With checkDc: what a near miss gives." },
+                  partialWindow: { type: "integer", minimum: 0, maximum: 4, description: "Optional near-miss window for checkDc. Default 2." }, checkDc: {
+                  type: "integer", minimum: 1, maximum: 30,
                   description: "Only for a single necessary normal noncombat d20 check in solo exploration. Base DC after ability fit, before campaign difficulty. Omit for automatic acts, attacks, situational advantage/disadvantage, multiple risks or any uncertain ruling."
                 } }
               } : actionItemSchema }
@@ -307,8 +320,10 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               abilities: { type: "array", items: { type: "string" } },
               notes: { type: "string" },
               color: { type: "string" },
-              zoneId: { type: "string", description: "Move this player to a narrative zone within their current location." },
-              locationId: { type: "string", description: "Move this player to a different tracked location (id from the locations list). Prefer move_player for group moves; this covers a single hero relocating as part of the turn's outcome." },
+              defense: { type: "number", description: "Rules-light: only when armour, powers or the story change how hard they are to hit. 10 is ordinary." },
+              attacks: { type: "array", description: "Rules-light: only when what they carry does not say how they fight, such as powers. The whole list; [] returns to their gear.", items: { type: "object", required: ["name", "damage"], properties: { name: { type: "string" }, damage: { type: "string" }, toHit: { type: "number" }, ranged: { type: "boolean" }, type: { type: "string" } } } },
+              zoneId: { type: "string", description: "Where in the place they stand now." },
+              locationId: { type: "string", description: "Move this player to another place: an id from the locations list, or a short name for a new one." },
               stats: { type: "array", items: statSchema }
             }
           }
@@ -336,6 +351,9 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               color: { type: "string" },
               locationId: { type: "string", description: "Move this NPC/enemy to a different tracked location (id from the locations list). New NPCs default to the party's current location automatically — only set this to introduce one elsewhere, or to move an existing one when it follows/relocates." },
               zoneId: { type: "string", description: "Move this NPC/enemy to a narrative zone within their current location." },
+              change: { type: "string", description: "Rules-light: the in-world reason this NPC's defense, attacks, resistances or maximum HP differ from before." },
+              defense: { type: "number" },
+              resists: { type: "array", items: { type: "string" } }, weak: { type: "array", items: { type: "string" } }, immune: { type: "array", items: { type: "string" } },
               intent: { type: "string", description: "In a fight: what this foe means to do on its next turn, in a few plain words the players will read, e.g. 'Aims at Mara'." },
               intentMove: { type: "string", enum: ["attack", "defend", "other"], description: "attack and defend are played by the app; other is told by you at the end of the round." },
               intentTarget: { type: "string", description: "Hero id the foe is after." },
@@ -352,7 +370,7 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
 
 const narrateTurnTool = narrationTool(false);
 const soloNarrationTool = narrationTool(true);
-const independentWrites = new Set(["write_campaign_file", "update_location", "set_ambience", "trigger_effect"]);
+const independentWrites = new Set(["write_campaign_file", "update_location", "set_ambience", "trigger_effect", "update_task"]);
 const resolutionTools = new Set(["roll_dice", "resolve_attack", "book_attack", "cast_spell"]);
 
 type ChatCompletionResponse = {
@@ -479,7 +497,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     let checkResult: string | undefined;
     if (check) {
       dmProgress(campaignId, "DICE", "Rolling the selected check on the server.");
-      const result = await timed("tools", () => runTool(campaignId, "roll_dice", check));
+      const result = await timed("tools", () => runTool(campaignId, "roll_dice", check, { actionKey: options.actionId || turnId, enemyPhase: false }));
       if (result && "outcome" in result && result.outcome) {
         checkResult = JSON.stringify(result);
         toolEvents.push(`roll_dice: ${checkResult}`);
@@ -497,12 +515,12 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     ];
     if (campaign.ttsEnabled !== false && ttsApiConfig().apiKey) messages.splice(3, 0, { role: "system", content: "Voice casting: for the narrator and each character first speaking, optionally put voiceId on that story beat. Choose a suitable catalog voice or voiceId none for ANY character whose intended voice cannot be represented. Omission leaves uncast dialogue silent; never force the nearest voice or invent acoustic traits from IDs. Catalog style labels are coarse hints, not proof of accent, texture, age or personality. Voices may be shared if they genuinely fit. Use voiceDelivery natural by default, or robotic only for an established mechanical delivery. A robot may speak naturally or remain text-only. Fit the established character, not assumptions from a name. Keep each speaker consistent; never override a manual assignment. Put dialogue in separate beats using that character name, and use NARRATOR for prose. Always narrate actions and descriptions with the narrator voice. A named character heading does not make their physical actions dialogue. For a mixed beat supply speechParts with narrator/character roles covering all words exactly in order. Actual character speech uses their voice. Only cast introduced speaking characters, never a future character. Delivery instructions supported: " + ttsApiConfig().supportsInstructions + ". If false, voiceDelivery cannot change the audio; choose none for a speaker requiring an unavailable delivery (including mechanical speech) instead of pretending the voice fits. Available API voices: " + JSON.stringify(voiceCatalog()) + ". Narrator: " + narratorVoice(campaign) + ". Existing character assignments: " + JSON.stringify(campaign.ttsCharacterVoices || {}) });
     if (planChecks) {
-      messages.splice(3, 0, { role: "system", content: "For each solo choice requiring exactly one ordinary noncombat check, include checkDc on the action so the server can roll if selected. Follow Roll Mode. Never include it for attacks, damage, automatic actions, advantage/disadvantage or complex risks." });
+      messages.splice(3, 0, { role: "system", content: "For each solo choice requiring exactly one ordinary noncombat check, include checkDc and, where they fit, partialWindow, onPartial and task on the action so the server can roll if selected. Follow Roll Mode. Never include it for attacks, damage, automatic actions, advantage/disadvantage or complex risks." });
     }
     if (checkResult && check) {
       messages.splice(3, 0, { role: "system", content: `The server already resolved this solo action for ${check.playerId}. Authoritative roll_dice result: ${checkResult}. Narrate that exact outcome. Never repeat the check.` });
     } else if (featureConfig.compoundAttacks && !options.settled && !fullRules(campaign)) {
-      messages.splice(3, 0, { role: "system", content: "For an established simple same-zone rules-light attack without reactions, costs or special effects, prefer resolve_attack over separate hit/damage/state calls. It applies the real hit, damage, and HP already: READ its result, then narrate it without rolling or subtracting damage again. The ordinary roll_dice/damage instructions apply only when using individual tools. Preserve the resolved HP in final updates. Use a stable strikeId for each declared strike and reuse it on retries; never invent another strike to retry a miss. For novel mechanics use the normal tools." });
+      messages.splice(3, 0, { role: "system", content: "For an established simple same-zone rules-light attack without reactions or costs, prefer resolve_attack over separate hit/damage/state calls. It applies the real hit, damage, and HP already: READ its result, then narrate it without rolling or subtracting damage again. The ordinary roll_dice/damage instructions apply only when using individual tools. Preserve the resolved HP in final updates. Use a stable strikeId for each declared strike and reuse it on retries; never invent another strike to retry a miss. For novel mechanics use the normal tools." });
     }
 
     let finalMessage: AquaMessage | null = null;
@@ -555,7 +573,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       const stepStartedAt = Date.now();
       let response: ChatCompletionResponse;
       const offered = options.presence ? [finalTool] : [...toolsForTurn({ musicTheme: themeChosen ? "set" : undefined, fullRules: fullRules(campaign),
-        settled: resolved, opening: isInitialStart }), finalTool];
+        settled: resolved, told: !!options.settled, opening: isInitialStart }), finalTool];
       try {
         response = await timed("model", () => complete(messages, "auto", offered, interactiveFetch, selectedChatTargetId));
       } catch (err) {
@@ -764,8 +782,8 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
         }
         if (call.function.name === "resolve_attack" && result && !(result as { error?: string }).error &&
           typeof (result as { targetId?: unknown }).targetId === "string") resolvedAttackTargets.add((result as { targetId: string }).targetId);
-        // Health the D&D tools settled is final too.
-        if (DND_TOOLS.has(call.function.name) && Array.isArray((result as { changed?: unknown })?.changed)) for (const id of (result as { changed: string[] }).changed) resolvedAttackTargets.add(id);
+        // Health the D&D tools and apply_damage settled is final too.
+        if ((DND_TOOLS.has(call.function.name) || call.function.name === "apply_damage") && Array.isArray((result as { changed?: unknown })?.changed)) for (const id of (result as { changed: string[] }).changed) resolvedAttackTargets.add(id);
         if (call.function.name === "set_theme" && result && !(result as any).error) themeChosen = true;
         if (call.function.name === "set_ambience" && result && !(result as any).error) modelSetAmbience = true;
         if ((call.function.name === "start_combat" || call.function.name === "end_combat" || call.function.name === "end_campaign") && result && !(result as any).error) modelTouchedCombat = true;
@@ -928,6 +946,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     content = JSON.stringify(parsedJson);
 
     const latestCampaign = await getCampaign(campaignId);
+    const whereBefore = whereHeroesAre(latestCampaign);
     const resolvedHp = new Map([...latestCampaign.players, ...latestCampaign.storyCharacters]
       .filter(entity => resolvedAttackTargets.has(entity.id))
       .map(entity => [entity.id, entity.stats?.find(stat => stat.name.toUpperCase() === "HP")?.value]));
@@ -944,6 +963,23 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     // The story beats pushed to the TV this turn, in play order, with a live
     // reference to each display event.
     const turnBeats: Array<{ speaker?: string; content?: string; event: DisplayEvent }> = [];
+
+    // People go where the turn took them before the story is laid down, so its
+    // passages, scene label and picture belong to the place they ended up in.
+    const actingAt = latestCampaign.focusedLocationId, placed = new Set<string>();
+    for (const update of Array.isArray(parsedJson?.npcUpdates) ? parsedJson!.npcUpdates : []) {
+      const char = update?.locationId || update?.zoneId ? latestCampaign.storyCharacters.find((c) => c.id === update.id || c.name.toLowerCase() === String(update.name || "").toLowerCase()) : undefined;
+      if (!char) continue;
+      applyPosition(latestCampaign, char, update);
+      if (update.locationId) placed.add(char.id);
+    }
+    for (const update of Array.isArray(parsedJson?.playerUpdates) ? parsedJson!.playerUpdates : []) {
+      const token = String(update?.playerName || update?.playerId || "").toLowerCase();
+      const player = latestCampaign.players.find((p) => p.id === update?.playerId) || latestCampaign.players.find((p) => (p.characterName || p.name).toLowerCase() === token);
+      if (player && !player.away && !awaitingEntry(player)) applyPosition(latestCampaign, player, update);
+    }
+    followHeroes(latestCampaign, whereBefore, placed);
+    const answered = (p: Player) => !p.locationId || (latestCampaign.focusedLocationId === actingAt ? p.locationId === actingAt : whereBefore.get(p.id) === actingAt);
 
     if (parsedJson) {
       // Keep validated beat boundaries so each subtitle retains its own effect.
@@ -993,7 +1029,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
       if (latestCampaign.status === "active") {
         // Old choices end with the scene they belong to. Groups elsewhere keep theirs.
         for (const p of latestCampaign.players) {
-          if (!options.presence && (!p.locationId || p.locationId === latestCampaign.focusedLocationId)) latestCampaign.playerActions[p.id] = [];
+          if (!options.presence && answered(p)) latestCampaign.playerActions[p.id] = [];
         }
         if (parsedJson.playerActions) {
           if (Array.isArray(parsedJson.playerActions)) {
@@ -1054,14 +1090,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
           }
           if (typeof update.portraitPrompt === "string") player.portraitPrompt = update.portraitPrompt;
           if (typeof update.color === "string") player.color = update.color;
-          if (typeof update.zoneId === "string" && update.zoneId.trim()) player.zoneId = update.zoneId.trim();
-          // The model may relocate a player via playerUpdates (it did so in the
-          // first split session and the move was silently dropped, desyncing
-          // positions). Honor it when the target location actually exists.
-          if (typeof update.locationId === "string" && update.locationId.trim()) {
-            const locId = update.locationId.trim();
-            if ((latestCampaign.locations || []).some((l) => l.id === locId)) player.locationId = locId;
-          }
+          armHero(player, update, latestCampaign);
           applyConditionFields(player, update);
           if (Array.isArray(update.stats)) {
             settleStats(player, mergeStats(player.stats, update.stats));
@@ -1097,15 +1126,15 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
             }
             if (typeof update.status === "string") char.status = update.status;
             if (typeof update.color === "string") char.color = update.color;
-            if (typeof update.locationId === "string" && update.locationId.trim()) char.locationId = update.locationId.trim();
-            if (typeof update.zoneId === "string" && update.zoneId.trim()) char.zoneId = update.zoneId.trim();
+            // Someone who has just stepped out of the cast plan still needs their place.
+            if (!placed.has(char.id)) applyPosition(latestCampaign, char, update);
             if (Array.isArray(update.inventory)) char.inventory = update.inventory.map(String);
             if (Array.isArray(update.abilities)) char.abilities = update.abilities.map(String);
             applyNpcGroupFields(char, update);
             applyConditionFields(char, update);
-            armFoe(char, { intent: update.intent, intentMove: update.intentMove, intentTarget: update.intentTarget }, latestCampaign);
+            armFoe(char, foeNumbers(update, latestCampaign), latestCampaign);
             if (Array.isArray(update.stats)) {
-              char.stats = mergeStats(char.stats, update.stats);
+              char.stats = mergeStats(char.stats, steadyStats(latestCampaign, char, update));
             }
           } else {
             const newCharId = String(update.id || createId("character"));
@@ -1124,14 +1153,14 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
               portraitUrl: localUrl,
               status: update.status,
               color: update.color,
-              locationId: typeof update.locationId === "string" && update.locationId.trim() ? update.locationId.trim() : getFocusedLocation(latestCampaign).id,
+              locationId: findPlace(latestCampaign, update.locationId)?.id || getFocusedLocation(latestCampaign).id,
               inventory: Array.isArray(update.inventory) ? update.inventory.map(String) : [],
               abilities: Array.isArray(update.abilities) ? update.abilities.map(String) : [],
               stats: Array.isArray(update.stats) ? mergeStats([], update.stats) : []
             };
             applyNpcGroupFields(npc, update);
             applyConditionFields(npc, update);
-            armFoe(npc, { intent: update.intent, intentMove: update.intentMove, intentTarget: update.intentTarget }, latestCampaign);
+            armFoe(npc, foeNumbers(update, latestCampaign), latestCampaign);
             if (localUrl) {
               if (!latestCampaign.portraits) latestCampaign.portraits = [];
               const exists = latestCampaign.portraits.some((p) => p.url === localUrl);
@@ -1146,6 +1175,7 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
               }
             }
             latestCampaign.storyCharacters.push(npc);
+            standIn(latestCampaign, npc, update.zoneId);
           }
         }
       }
@@ -1530,10 +1560,11 @@ async function sweepAndMergeHousekeeping(campaignId: string, snapshot: Campaign)
   try {
     const originalMessageIds = new Set(snapshot.messages.map((message) => message.id));
     const originalNpcIds = new Set(snapshot.storyCharacters.map((npc) => npc.id));
+    const beforeChapters = snapshot.chronicle?.length || 0, beforeThreads = JSON.stringify(snapshot.threads || []);
     const beforeSummary = snapshot.storySummary;
     const beforeMemory = snapshot.memory;
     const beforeHk = JSON.stringify(snapshot.housekeeping || null);
-    await runHousekeeping(snapshot);
+    const duplicates = await runHousekeeping(snapshot);
     const summaryChanged = snapshot.storySummary !== beforeSummary;
     const memoryChanged = snapshot.memory !== beforeMemory;
     const changed = summaryChanged ||
@@ -1543,7 +1574,6 @@ async function sweepAndMergeHousekeeping(campaignId: string, snapshot: Campaign)
       JSON.stringify(snapshot.housekeeping || null) !== beforeHk;
     if (!changed) return;
     const keptMessageIds = new Set(snapshot.messages.map((message) => message.id));
-    const keptNpcIds = new Set(snapshot.storyCharacters.map((npc) => npc.id));
     const release = await getCampaignLock(campaignId).acquire();
     try {
       const fresh = await getCampaign(campaignId);
@@ -1556,9 +1586,12 @@ async function sweepAndMergeHousekeeping(campaignId: string, snapshot: Campaign)
       // failure would quietly roll memory back to a two-minute-old value.
       if (summaryChanged) fresh.storySummary = snapshot.storySummary;
       if (memoryChanged) fresh.memory = snapshot.memory;
+      const chapters = (snapshot.chronicle || []).slice(beforeChapters);
+      if (chapters.length) fresh.chronicle = [...(fresh.chronicle || []), ...chapters];
+      if (JSON.stringify(snapshot.threads || []) !== beforeThreads) fresh.threads = snapshot.threads;
       fresh.housekeeping = snapshot.housekeeping;
       fresh.messages = fresh.messages.filter((message) => !originalMessageIds.has(message.id) || keptMessageIds.has(message.id));
-      fresh.storyCharacters = fresh.storyCharacters.filter((npc) => !originalNpcIds.has(npc.id) || keptNpcIds.has(npc.id));
+      mergeDuplicateNpcs(fresh, duplicates);
       await saveCampaign(fresh);
     } finally {
       release();
@@ -2140,13 +2173,14 @@ async function complete(
  * done so the model isn't tempted to re-run them: once the score is chosen,
  * set_theme vanishes (a mid-saga music swap just confuses the table).
  */
-function toolsForTurn(opts: { musicTheme?: string; fullRules?: boolean; settled?: boolean; opening?: boolean }): typeof toolDefinitions {
+function toolsForTurn(opts: { musicTheme?: string; fullRules?: boolean; settled?: boolean; /** The app already settled every wound this turn answers. */ told?: boolean; opening?: boolean }): typeof toolDefinitions {
   return toolDefinitions.filter((tool) => {
     // Normal turns paint from direction and npcUpdates after the story lands.
     if (!opts.opening && tool.function.name === "generate_image") return false;
     if (opts.settled && resolutionTools.has(tool.function.name)) return false;
     if (DND_TOOLS.has(tool.function.name)) return !!opts.fullRules;
     if (tool.function.name === "resolve_attack") return !opts.fullRules && compoundAttacksEnabled();
+    if (tool.function.name === "apply_damage") return !opts.fullRules && !opts.told;
     if (tool.function.name === "set_theme") return !opts.musicTheme;
     return true;
   }).map(tool => {
@@ -2296,10 +2330,14 @@ function campaignChatTarget(campaign: Campaign): { model: string; options: AquaF
 
 // Housekeeping thresholds: a sweep only runs once there's genuinely stale
 // history to compact, so a fresh/short campaign never pays for it.
-const HOUSEKEEPING_KEEP_RECENT = 32; // raw messages always left untouched after a sweep
-const HOUSEKEEPING_MESSAGE_TRIGGER = 48; // sweep once this many messages have piled up
+const HOUSEKEEPING_KEEP_RECENT = 20; // raw messages always left untouched after a sweep
+const HOUSEKEEPING_MESSAGE_TRIGGER = 40; // sweep once this many have piled up; context shows all of them until then
+const HOUSEKEEPING_BATCH_CHARS = 40_000; // what one sweep reads; the rest waits for the next
 const HOUSEKEEPING_MEMORY_CHARS_TRIGGER = 6_000;
 const HOUSEKEEPING_NPC_TRIGGER = 8;
+// A big roster or memory stays big after a sweep. Only real growth is new work.
+const HOUSEKEEPING_NPC_GROWTH = 5;
+const HOUSEKEEPING_MEMORY_GROWTH = 1_500;
 const HOUSEKEEPING_SUMMARY_MAX_CHARS = 8_000;
 // Cross-turn resilience: after this many consecutive failures on UNCHANGED
 // input, suppress housekeeping until the input materially changes or the
@@ -2318,8 +2356,9 @@ const HOUSEKEEPING_FAILURE_COOLDOWN_MS = Math.max(30_000, Number(process.env.HOU
 function housekeepingReasons(campaign: Campaign): { reasons: string[]; fingerprint: string } | null {
   const reasons: string[] = [];
   if (campaign.messages.length > HOUSEKEEPING_MESSAGE_TRIGGER) reasons.push(`messages=${campaign.messages.length}`);
-  if ((campaign.memory || "").length > HOUSEKEEPING_MEMORY_CHARS_TRIGGER) reasons.push(`memory=${(campaign.memory || "").length}`);
-  if (campaign.storyCharacters.length > HOUSEKEEPING_NPC_TRIGGER) reasons.push(`npcs=${campaign.storyCharacters.length}`);
+  const swept = campaign.housekeeping;
+  if ((campaign.memory || "").length > Math.max(HOUSEKEEPING_MEMORY_CHARS_TRIGGER, (swept?.memoryChars ?? -HOUSEKEEPING_MEMORY_GROWTH) + HOUSEKEEPING_MEMORY_GROWTH)) reasons.push(`memory=${(campaign.memory || "").length}`);
+  if (campaign.storyCharacters.length > Math.max(HOUSEKEEPING_NPC_TRIGGER, (swept?.npcCount ?? -HOUSEKEEPING_NPC_GROWTH) + HOUSEKEEPING_NPC_GROWTH)) reasons.push(`npcs=${campaign.storyCharacters.length}`);
   if (!reasons.length) return null;
   // Fingerprint of the input that triggered this sweep. It must express
   // "MATERIALLY different input", not "any different input": an exact
@@ -2413,18 +2452,40 @@ function sanitizeHousekeepingText(text: string): string {
     .trim();
 }
 
+/** The small model when there is one. Otherwise the storyteller's own, once every dozen turns or so, rather than forgetting. */
+function housekeepingTarget(campaign: Campaign): { model: string; options: AquaFetchOptions } {
+  return aquaConfig().fastModel ? fastModelTarget() : campaignChatTarget(campaign);
+}
+
+type DuplicateNpcs = { keepId: string; removeIds: string[] };
+/** Fold somebody tracked twice into one. Nobody in a fight is touched, and nothing only the other copy knew is lost. */
+export function mergeDuplicateNpcs(campaign: Campaign, groups: DuplicateNpcs[]) {
+  const fighting = new Set((campaign.locations || []).flatMap((l) => (l.turnState?.mode === "combat" ? [...(l.turnState.order || []), ...(l.turnState.foes || [])] : [])));
+  for (const { keepId, removeIds } of groups) {
+    const keep = campaign.storyCharacters.find((c) => c.id === keepId);
+    if (!keep || fighting.has(keepId)) continue;
+    for (const id of removeIds) {
+      const double = campaign.storyCharacters.find((c) => c.id === id);
+      if (!double || double === keep || fighting.has(id) || double.unitOf || keep.unitOf) continue;
+      for (const [key, value] of Object.entries(double)) {
+        const has = (keep as Record<string, any>)[key];
+        if (has === undefined || has === "" || (Array.isArray(has) && !has.length)) (keep as Record<string, any>)[key] = value;
+      }
+      campaign.storyCharacters = campaign.storyCharacters.filter((c) => c !== double);
+    }
+  }
+}
+
 /**
  * Housekeeping pass (the small/fast model's ONLY job): once the transcript,
  * memory, or NPC roster has genuinely piled up, fold the stale portion into a
  * bounded running summary and trim it back down — so the RP-focused large
  * model keeps long-term continuity without paying for the full history every
  * turn, and never suffers context collapse. Runs post-turn, non-blocking, and
- * is skipped entirely when no fast model is configured or nothing has crossed
+ * is skipped entirely when nothing has crossed
  * a threshold yet. Mutates the campaign in place; the caller saves.
  */
-async function runHousekeeping(campaign: Campaign): Promise<void> {
-  const config = aquaConfig();
-  if (!config.fastModel) return;
+async function runHousekeeping(campaign: Campaign): Promise<DuplicateNpcs[]> {
   const gate = shouldRunHousekeeping(campaign);
   if (!gate.run) {
     // Log every skip reason except "no_trigger" — that's the normal idle case
@@ -2437,7 +2498,7 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
         consecutiveFailures: campaign.housekeeping?.consecutiveFailures
       });
     }
-    return;
+    return [];
   }
 
   // From here on a sweep is genuinely attempting — record the attempt so the
@@ -2450,12 +2511,16 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
   // one is (Phase 6 step 1: eligibility reasons are part of the metadata).
   const gateReasons = housekeepingReasons(campaign)?.reasons || [];
 
-  const staleCount = Math.max(0, campaign.messages.length - HOUSEKEEPING_KEEP_RECENT);
-  const staleMessages = staleCount > 0 ? campaign.messages.slice(0, staleCount) : [];
-  const staleTranscript = staleMessages
-    .map((m) => `${m.role.toUpperCase()}${m.name ? ` ${m.name}` : ""}: ${m.content}`)
-    .join("\n\n")
-    .slice(0, 40_000);
+  // Only what the model has actually read may be let go. A long backlog takes several sweeps.
+  const staleParts: string[] = [];
+  let staleChars = 0;
+  for (const m of campaign.messages.slice(0, Math.max(0, campaign.messages.length - HOUSEKEEPING_KEEP_RECENT))) {
+    const part = `${m.role.toUpperCase()}${m.name ? ` ${m.name}` : ""}: ${plainMessage(m.content)}`.slice(0, HOUSEKEEPING_BATCH_CHARS);
+    if (staleParts.length && staleChars + part.length > HOUSEKEEPING_BATCH_CHARS) break;
+    staleParts.push(part);
+    staleChars += part.length;
+  }
+  const staleCount = staleParts.length, staleTranscript = staleParts.join("\n\n");
 
   const npcRoster = campaign.storyCharacters.map((c) => ({ id: c.id, name: c.name, description: c.description.slice(0, 200) }));
 
@@ -2468,7 +2533,17 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
         type: "object",
         required: ["storySummary"],
         properties: {
-          storySummary: { type: "string", description: "The FULL updated running summary (merge the previous summary with the stale transcript below into one coherent account, under ~500 words). This replaces the previous summary entirely. If the party is (or was) split across locations, keep a separate line per group — where each group is and what they were last doing — so no group's thread is ever lost." },
+          storySummary: { type: "string", description: "The FULL updated running summary (merge the previous summary with the stale transcript below into one coherent account, under ~600 words). This replaces the previous summary entirely. Keep names, promises, debts, deaths, treasures, unsolved mysteries and why things happened; drop blow-by-blow detail. If the party is (or was) split across locations, keep a separate line per group — where each group is and what they were last doing — so no group's thread is ever lost." },
+          chapter: {
+            type: "object", required: ["title", "text", "names"],
+            description: "Required when there is a stale transcript: ONLY what happened in that transcript, kept forever as its own chapter.",
+            properties: {
+              title: { type: "string", description: "Up to 8 words." },
+              text: { type: "string", description: "Under 120 words: concrete facts, choices and consequences someone may ask about much later." },
+              names: { type: "array", items: { type: "string" }, description: "Exact names of the people, places and important things in it." }
+            }
+          },
+          openThreads: { type: "array", maxItems: 12, items: { type: "string" }, description: "The complete current list of what the story still owes: promises, debts, threats, mysteries, people waiting. One short line each. Drop what is settled." },
           memory: { type: "string", description: "Optional: a compacted rewrite of long-term memory — merge duplicate/resolved notes, drop anything superseded. Omit if memory is already clean." },
           duplicateNpcs: {
             type: "array",
@@ -2491,11 +2566,12 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
   const user = [
     `Previous running summary: ${campaign.storySummary || "(none yet)"}`,
     staleTranscript ? `Stale transcript to fold into the summary (then it will be discarded — capture anything worth remembering):\n${staleTranscript}` : "(no stale transcript this sweep — only memory/NPC cleanup needed)",
+    `Open threads so far: ${campaign.threads?.length ? campaign.threads.join(" | ") : "(none)"}`,
     `Current long-term memory: ${campaign.memory || "(empty)"}`,
     `Tracked NPCs/enemies: ${JSON.stringify(npcRoster)}`
   ].join("\n\n");
 
-  const { model, options } = fastModelTarget();
+  const { model, options } = housekeepingTarget(campaign);
   serverLogSmall("Housekeeping", `Sweep starting for campaign ${campaign.id} on ${model} (${staleCount} stale messages).`);
   void logCampaignEvent(campaign.id, "INFO", "Housekeeping", "Sweep starting", {
     model,
@@ -2534,20 +2610,19 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
     if (typeof args.storySummary === "string" && args.storySummary.trim()) {
       campaign.storySummary = sanitizeHousekeepingText(args.storySummary).slice(0, HOUSEKEEPING_SUMMARY_MAX_CHARS);
       // Only trim the transcript once its stale portion is safely captured.
-      if (staleCount > 0) campaign.messages = campaign.messages.slice(staleCount);
+      if (staleCount > 0) {
+        campaign.messages = campaign.messages.slice(staleCount);
+        const chapter = chapterFrom(args.chapter && typeof args.chapter === "object" ? { ...args.chapter, text: sanitizeHousekeepingText(String(args.chapter.text || "")) } : undefined);
+        if (chapter) campaign.chronicle = [...(campaign.chronicle || []), chapter];
+      }
     }
+    if (Array.isArray(args.openThreads)) campaign.threads = args.openThreads.map((t: unknown) => sanitizeHousekeepingText(String(t)).slice(0, 200)).filter(Boolean).slice(0, 12);
     if (typeof args.memory === "string" && args.memory.trim()) {
       campaign.memory = sanitizeHousekeepingText(args.memory);
     }
-    if (Array.isArray(args.duplicateNpcs)) {
-      for (const group of args.duplicateNpcs) {
-        const keepId = String(group?.keepId || "");
-        const removeIds = Array.isArray(group?.removeIds) ? group.removeIds.map(String) : [];
-        if (!keepId || !removeIds.length) continue;
-        if (!campaign.storyCharacters.some((c) => c.id === keepId)) continue;
-        campaign.storyCharacters = campaign.storyCharacters.filter((c) => c.id === keepId || !removeIds.includes(c.id));
-      }
-    }
+    const duplicates: DuplicateNpcs[] = (Array.isArray(args.duplicateNpcs) ? args.duplicateNpcs : []).map((group: any) => ({
+      keepId: String(group?.keepId || ""), removeIds: Array.isArray(group?.removeIds) ? group.removeIds.map(String) : [] }));
+    mergeDuplicateNpcs(campaign, duplicates);
     serverLogSmall("Housekeeping", `Sweep applied for campaign ${campaign.id} (trimmed ${staleCount} messages)`);
     // Success: clear the failure budget/cooldown so the next trigger runs freely.
     campaign.housekeeping = {
@@ -2561,6 +2636,8 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
       lastFailureAt: undefined,
       lastReasons: gateReasons,
       staleCount,
+      npcCount: campaign.storyCharacters.length,
+      memoryChars: (campaign.memory || "").length,
       targetModel: model
     };
     void logCampaignEvent(campaign.id, "INFO", "Housekeeping", "Sweep applied", {
@@ -2570,8 +2647,9 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
       summaryChars: (campaign.storySummary || "").length,
       memoryChars: (campaign.memory || "").length,
       npcCount: campaign.storyCharacters.length,
-      duplicateNpcGroups: Array.isArray(args.duplicateNpcs) ? args.duplicateNpcs.length : 0
+      duplicateNpcGroups: duplicates.length
     });
+    return duplicates;
   } catch (err) {
     serverError("Housekeeping [small model]", "Housekeeping sweep failed (non-fatal)", err);
     // Failure: bump the consecutive-failure count and start a cooldown, keyed to
@@ -2614,6 +2692,7 @@ async function runHousekeeping(campaign: Campaign): Promise<void> {
       consecutiveFailures: failures,
       cooldownUntil: campaign.housekeeping.cooldownUntil
     });
+    return [];
   }
 }
 
@@ -2625,7 +2704,7 @@ export function getHousekeepingStatus(campaign: Campaign) {
   const needs = housekeepingReasons(campaign);
   const gate = shouldRunHousekeeping(campaign);
   return {
-    configured: !!aquaConfig().fastModel,
+    configured: true,
     pending: !!needs,
     triggers: needs?.reasons || [],
     running: gate.run,
@@ -2652,8 +2731,8 @@ export function getHousekeepingStatus(campaign: Campaign) {
  * party route — which holds the campaign lock for the whole request — froze
  * every chat turn, presence sweep and party action for that entire time.
  *
- * `ran` reports whether a sweep actually started: false when no fast model is
- * configured, or when there is genuinely nothing to sweep.
+ * `ran` reports whether a sweep actually started: false when there
+ * is genuinely nothing to sweep.
  *
  * IMPORTANT: does NOT acquire the campaign lock for its own bookkeeping save —
  * the caller (party route) already holds it and the mutex is non-reentrant. The
@@ -2661,9 +2740,6 @@ export function getHousekeepingStatus(campaign: Campaign) {
  */
 export async function retryHousekeepingNow(campaignId: string): Promise<{ ran: boolean; status: ReturnType<typeof getHousekeepingStatus> }> {
   const campaign = await getCampaign(campaignId);
-  if (!aquaConfig().fastModel) {
-    return { ran: false, status: getHousekeepingStatus(campaign) };
-  }
   // Clear suppression so shouldRunHousekeeping can't short-circuit this run.
   campaign.housekeeping = {
     ...campaign.housekeeping,

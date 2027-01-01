@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { forScreens } from "@/lib/campaign/live";
 import { getCampaign, getCampaignLock, saveCampaign, downloadAndSaveImage, logCampaignEvent, persistFocusedLocation } from "@/lib/campaign/store";
 import { generateImage } from "@/lib/aqua/images";
 import { createId } from "@/lib/utils/ids";
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
       void logCampaignEvent(campaignId, "INFO", "Image", applied ? "Host scene image applied" : "Host scene image saved in gallery", {
         kind: "scene", durationMs: Date.now() - startedAt, imageId: entry.id
       });
-      return NextResponse.json({ campaign, image: entry, applied });
+      return NextResponse.json({ campaign: forScreens(campaign), image: entry, applied });
     } finally {
       release();
     }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { forScreens } from "@/lib/campaign/live";
 import { createCampaign, listCampaigns } from "@/lib/campaign/store";
 import { chooseCampaignTheme, serverLog, serverError } from "@/lib/aqua/chat";
 import { isValidVoiceId } from "@/lib/tts/voices";
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     const campaign = await chooseCampaignTheme(created.id);
 
     serverLog("API campaigns", `Successfully created campaign ID: ${campaign.id} | Code: ${campaign.joinCode} | theme: ${campaign.musicTheme || "none"}`);
-    return NextResponse.json({ campaign });
+    return NextResponse.json({ campaign: forScreens(campaign) });
   } catch (error) {
     serverError("API campaigns", "Failed to create campaign", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Unknown campaigns error" }, { status: 500 });

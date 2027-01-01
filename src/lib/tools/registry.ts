@@ -1,18 +1,21 @@
-﻿import { getCampaign, getCampaignLock, readCampaignTextFile, saveCampaign, writeCampaignTextFile, downloadAndSaveImage, logCampaignDebug, logCampaignEvent, safePushDisplayEvent, isValidImageUrl, pushStageSfx, endCampaign, ensureLocations, getFocusedLocation, applyFocus, resolveOrPromoteNpc, normalizeAmbienceVisuals } from "@/lib/campaign/store";
+﻿import { getCampaign, getCampaignLock, readCampaignTextFile, saveCampaign, writeCampaignTextFile, downloadAndSaveImage, logCampaignDebug, logCampaignEvent, safePushDisplayEvent, isValidImageUrl, pushStageSfx, endCampaign, ensureLocations, getFocusedLocation, readTome, applyFocus, resolveOrPromoteNpc, normalizeAmbienceVisuals } from "@/lib/campaign/store";
 import { createId } from "@/lib/utils/ids";
 import { generateImage } from "@/lib/aqua/images";
 import { normalizeActions } from "@/lib/aqua/turnPayload";
 import { getCurrentDate } from "./date";
-import { rollD20Mode, rollDice, judgeD20Outcome, difficultyDcBias, foeDcBias, clampD20Dc } from "./dice";
-import { resolveAttack, type AttackContext } from "./attack";
-import { armFoe, beginFight } from "@/lib/campaign/fight";
+import { rollD20Mode, rollDice, judgeD20Outcome, effectiveDc, partialWindow } from "./dice";
+import { applyDamage, resolveAttack, type AttackContext } from "./attack";
+import { armFoe, armHero, beginFight, foeNumbers, sizeUp, steadyStats } from "@/lib/campaign/fight";
+import { addPlace, applyPosition, findPlace, followHeroes, goTo, joinPlaces, standIn, whereHeroesAre } from "@/lib/campaign/positions";
+import { findTask, recordAttempt, settleWithoutRoll, updateTask } from "@/lib/campaign/tasks";
+import { recall } from "@/lib/campaign/chronicle";
 import { calm } from "@/lib/campaign/magic";
 import { fullRules, settleStats } from "@/lib/rules/sheet";
 import { DND_TOOLS, dndTools, runDndTool, sheetCheck } from "./dnd";
 import { compoundAttacksEnabled } from "@/lib/campaign/direction";
 import type { AquaToolDefinition } from "@/lib/aqua/client";
 import { AmbienceAcoustic, AmbienceMood, AmbienceSound, PlayerStat, SfxCue, StageEffectKind, StoryCharacter } from "@/lib/campaign/types";
-import type { Campaign, Location as CampaignLocation } from "@/lib/campaign/types";
+import type { Campaign } from "@/lib/campaign/types";
 import { MUSIC_THEMES, MusicTheme, THEME_GUIDE } from "@/lib/campaign/musicTheme";
 import { awaitingEntry, endCombat, syncFocusedMirror } from "@/lib/campaign/turns";
 import { AMBIENCE_SOUNDS, AMBIENCE_ACOUSTICS, AMBIENCE_VISUALS, EFFECT_KINDS, SFX_CUES } from "@/lib/campaign/stageCatalog";
@@ -23,7 +26,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
     type: "function",
     function: {
       name: "resolve_attack",
-      description: "Resolve ONE established simple rules-light attack: server rolls hit, rolls damage ONLY on a hit, and applies HP/downed state. Read the result before narrating. Do not roll again or subtract HP again. Use stable strikeId per attack (e.g. hero-first-strike); reuse it for retries. Only for same-zone supported attacks without reactions, area effects, resistances or resource costs. Use roll_dice for novel/full-5e mechanics. Never attack for a player who did not declare it.",
+      description: "Resolve ONE established simple rules-light attack: server rolls hit, rolls damage ONLY on a hit, and applies HP/downed state. Read the result before narrating. Do not roll again or subtract HP again. Use stable strikeId per attack (e.g. hero-first-strike); reuse it for retries. Stored defense, attacks, resistances and weaknesses are used when the app knows them, so your dc and damageDice only count for what is still unknown. Use apply_damage for blasts, falls and improvised harm. Never attack for a player who did not declare it.",
       parameters: {
         type: "object", required: ["strikeId", "attackerId", "targetId", "dc", "damageDice", "partialDamage"],
         properties: {
@@ -31,8 +34,61 @@ export const toolDefinitions: AquaToolDefinition[] = [
           attackerId: { type: "string" }, targetId: { type: "string" },
           dc: { type: "integer", description: "Established base target defense BEFORE campaign bias. Server adds difficulty exactly once." },
           damageDice: { type: "string", description: "Established damage profile, e.g. 1d6+2. Decide it before rolling; do not inflate damage after seeing the hit." },
+          attackName: { type: "string", description: "Exact name of a known attack or weapon of the attacker, if it is one." },
+          toHit: { type: "integer", description: "Attacker's bonus, only when the attack is not already known. Usually 0." },
+          damageType: { type: "string", description: "Kind of harm, such as slashing or fire, when the attack is not already known. A called shot is a harder dc decided beforehand, with its special effect narrated only on a hit." },
           d20Mode: { type: "string", enum: ["normal", "advantage", "disadvantage"] },
-          partialDamage: { type: "string", enum: ["none", "half", "full"], description: "Established rule for a partial-success hit. No partials on hard/insane. Does not alter ordinary hits." }
+          partialDamage: { type: "string", enum: ["none", "half", "full"], description: "Use half for hero grazes within 2, none for enemies or binary attacks. Reserve full for an explicit special ability. Critical hits automatically double dice only." }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "apply_damage",
+      description: "Rules-light only. Harm or healing outside an ordinary attack: explosions, falls, fire, traps, collapsing scenery, improvised tricks, potions. Rolls once, lets targets dodge if contested, weighs resistances and applies HP to everyone exactly once. Judge dice by the situation: 1d4 scrape, 1d6 to 2d6 dangerous, 3d6 to 4d6 severe, more for what should kill. Read the result, then narrate it.",
+      parameters: {
+        type: "object", required: ["harmId", "targetIds", "dice", "reason"],
+        properties: {
+          harmId: { type: "string", description: "Stable ID for this one event. Reuse on retry." },
+          targetIds: { type: "array", items: { type: "string" }, description: "Exact ids of everyone affected, heroes and NPCs." },
+          dice: { type: "string", description: "Such as 3d6, decided before rolling." },
+          type: { type: "string", description: "Kind of harm, such as fire, explosive, bludgeoning, cold, poison." },
+          dodgeDc: { type: "integer", minimum: 1, maximum: 30, description: "Base number for each target to escape half of it. Omit when it cannot be dodged. The server adds difficulty." },
+          heal: { type: "boolean", description: "True to restore HP instead." },
+          reason: { type: "string", description: "Short TV-visible cause, such as 'Gas explosion'." }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_task",
+      description: "Record progress on an obstacle WITHOUT a roll: preparation that helps, a setback, a lasting change, giving up. roll_dice already records its own results when you pass task.",
+      parameters: {
+        type: "object", required: ["task"],
+        properties: {
+          task: { type: "string", description: "Task id from context, or a short name for a new obstacle, such as 'Vault door'." },
+          steps: { type: "integer", minimum: 1, maximum: 8, description: "1 for a simple job; 4, 6 or 8 for a layered one." },
+          done: { type: "integer", minimum: 0, maximum: 8, description: "Steps now behind them." },
+          status: { type: "string", enum: ["open", "ready", "done", "failed"], description: "ready: one more action finishes it without a roll. failed: closed for good." },
+          note: { type: "string", description: "What has been achieved and what stands in the way." }
+        }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "recall_history",
+      description: "Search everything that has happened in this campaign, word for word, plus old people and places. Use it when a hero returns somewhere, meets someone again or refers to something you do not see in context. Never guess at the past.",
+      parameters: {
+        type: "object", required: ["query"],
+        properties: {
+          query: { type: "string", description: "Names and key words, such as 'Mira silver key promise'." },
+          locationId: { type: "string", description: "Only what happened in this place." }
         }
       }
     }
@@ -47,7 +103,12 @@ export const toolDefinitions: AquaToolDefinition[] = [
         properties: {
           notation: { type: "string", description: "Optional dice notation like 1d20, 2d6+3, or 4d8-1. Leave empty for a d20 check and use d20Mode + dc instead." },
           d20Mode: { type: "string", enum: ["normal", "advantage", "disadvantage"], description: "Default 'normal'. 'advantage'/'disadvantage' only for rare overwhelming situational edges/impairments — never merely because an ability applies." },
-          dc: { type: "number", description: "Base difficulty class for a plausible, uncertain d20 check BEFORE campaign difficulty bias (Easy 5, Medium 10, Hard 15, Very Hard 18), after ability fit. Server adds campaign difficulty bias (easy -2 / medium 0 / hard +2 / insane +4). Most checks in a medium campaign should be near DC 10. Never roll an impossible action; it fails without a check." },
+          dc: { type: "number", description: "Required for every d20 check. Your base DC from 1 to 30 after weighing skill, gear, help and circumstances, before server difficulty. Above 20 needs exceptional capability: a plain 20 then earns only the best partial. Impossible things are not rolled." },
+          onPartial: { type: "string", enum: ["progress", "cost"], description: "Decide BEFORE rolling what a near miss gives. progress: saved unfinished work. cost: the goal, but at a price." },
+          task: { type: "string", description: "Rules-light only. Id of a saved task, or a short name for an obstacle that may take more than this roll (a lock, a hack, a repair, a climb, winning someone over). The server remembers progress and refuses to roll an unchanged failed attempt again." },
+          steps: { type: "integer", minimum: 1, maximum: 8, description: "Only for a new task: 1 for a simple job (default), 4, 6 or 8 for a layered one." },
+          changed: { type: "string", description: "What is really different since the last failed or interrupted try: another approach, tool, helper or circumstance. Never invent one." },
+          partialWindow: { type: "integer", minimum: 0, maximum: 4, description: "Rules-light only. How far below DC still earns progress or success at a cost. Default 2, zero for binary checks or enemy attacks." },
           check: { type: "string", description: "Full D&D only: what a hero is tested on, such as 'Stealth', 'Strength check' or 'Dexterity save'. Pass it with playerId and dc; the app adds the sheet's bonus." },
           reason: { type: "string", description: "Short TV-visible reason, e.g. 'Persuasion check', 'Stealth', 'Sword strike', 'Guard attack'." },
           playerId: { type: "string", description: "Optional player id this roll is for, so the TV can show whose dice are tumbling." },
@@ -370,13 +431,18 @@ export const toolDefinitions: AquaToolDefinition[] = [
           },
           foes: {
             type: "array",
-            description: "Every hostile NPC in this fight, one entry per card, with an army as several units (leader, front line, sharpshooters and so on), never one crowd. Give fair numbers for this party and difficulty. The NPC must exist already (npcUpdates or update_campaign_state). Typical: defense 8 (clumsy) to 15 (armoured), minion 6-12 HP and 1d6, leader 20-40 HP and 1d8+2 or 2d6.",
+            description: "Every hostile NPC in this fight, one entry per card, with an army as several units (leader, front line, sharpshooters and so on), never one crowd. Numbers follow who they are in the story, then this party and difficulty: easy forgiving, medium believable and balanced, hard stronger, insane lethal and clever. The NPC must exist already (npcUpdates or update_campaign_state). Typical: defense 8 (clumsy) to 15 (armoured), minion 6-12 HP and 1d6, leader 20-40 HP and 1d8+2 or 2d6, boss 40-90 HP with phases. Difficulty already shifts who hits whom, so raise threat through tactics, numbers, accuracy and damage before HP. The result returns the real odds: check them.",
             items: {
               type: "object",
               required: ["id", "defense", "attacks"],
               properties: {
                 id: { type: "string", description: "NPC id or exact name." },
-                hp: { type: "number", description: "Only if the NPC has no HP yet." },
+                hp: { type: "number", description: "Full health. Full D&D: only if the NPC has no HP yet." },
+                change: { type: "string", description: "Rules-light: the in-world reason a foe the table has already fought now has different numbers, such as 'armour shattered'. Without it established numbers stay." },
+                phases: { type: "array", maxItems: 4, description: "Rules-light, bosses only: how it changes as it is worn down.", items: { type: "object", required: ["at", "name"], properties: {
+                  at: { type: "integer", minimum: 1, maximum: 99, description: "Percent of full HP at which this begins." }, name: { type: "string", description: "What the table sees happen, such as 'the shell cracks and it goes berserk'." },
+                  defense: { type: "number" }, attacks: { type: "array", items: { type: "object", required: ["name", "damage"], properties: { name: { type: "string" }, damage: { type: "string" }, toHit: { type: "number" }, ranged: { type: "boolean" }, type: { type: "string" } } } },
+                  resists: { type: "array", items: { type: "string" } }, weak: { type: "array", items: { type: "string" } }, immune: { type: "array", items: { type: "string" } } } } },
                 defense: { type: "number", description: "What a d20 must reach to hit it: 5-18, before campaign difficulty." },
                 attacks: {
                   type: "array",
@@ -396,15 +462,23 @@ export const toolDefinitions: AquaToolDefinition[] = [
                   }
                 },
                 saves: { type: "number", description: "Full D&D only: bonus on its saving throws, -1 to 5." },
-                resists: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm it takes half from, such as cold or slashing." },
-                weak: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm it takes double from." },
-                immune: { type: "array", items: { type: "string" }, description: "Full D&D only: kinds of harm that do nothing to it." },
+                resists: { type: "array", items: { type: "string" }, description: "Kinds of harm it takes half from, such as cold or slashing." },
+                weak: { type: "array", items: { type: "string" }, description: "Kinds of harm it takes double from." },
+                immune: { type: "array", items: { type: "string" }, description: "Kinds of harm that do nothing to it." },
                 creature: { type: "string", description: "Full D&D only: person, beast, undead, fiend, dragon, construct, monster." },
                 intent: { type: "string", description: "What it means to do on its first turn, in a few plain words the players will read." },
                 intentMove: { type: "string", enum: ["attack", "defend", "other"] },
                 intentTarget: { type: "string", description: "Hero id it is after." }
               }
             }
+          },
+          heroes: {
+            type: "array",
+            description: "Rules-light, optional: correct how a hero fights when what they carry does not say it, such as powers, martial arts or armour. Stays until changed.",
+            items: { type: "object", required: ["id"], properties: {
+              id: { type: "string" }, defense: { type: "number", description: "10 ordinary, 12-13 nimble or light armour, 15 heavy armour." },
+              attacks: { type: "array", items: { type: "object", required: ["name", "damage"], properties: { name: { type: "string" }, damage: { type: "string" }, toHit: { type: "number" }, ranged: { type: "boolean" }, type: { type: "string" } } } }
+            } }
           },
           enemyIds: {
             type: "array",
@@ -436,7 +510,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
           description: { type: "string", description: "What the place looks/feels like." },
           objects: {
             type: "array",
-            description: "Everything physically here — loot, interactables, props. The ONLY items that exist in this scene.",
+            description: "Things physically here: loot, interactables, props. Only listed things exist. Entries are added or updated by name; anything you leave out stays as it was.",
             items: {
               type: "object",
               required: ["name"],
@@ -451,6 +525,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
               }
             }
           },
+          removeObjects: { type: "array", items: { type: "string" }, description: "Names of things taken, used up or destroyed." },
           zones: {
             type: "array",
             description: "Named narrative positions. Same zone = close/melee; adjacent zone = one normal move; farther zones require multiple moves or suitable range.",
@@ -461,7 +536,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
           },
           connections: {
             type: "array",
-            description: "Links to other tracked locations, including reinforcement time and whether voices carry.",
+            description: "Links to other tracked locations, added or updated by destination, including reinforcement time and whether voices carry.",
             items: { type: "object", required: ["destinationId"], properties: {
               destinationId: { type: "string" }, label: { type: "string" }, travelTime: { type: "string" },
               communication: { type: "string", enum: ["open", "shouting", "blocked"] }
@@ -478,7 +553,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
     type: "function",
     function: {
       name: "move_player",
-      description: "Move one or more players to a location — use when the party splits up or someone travels somewhere else. Players in different locations act in SEPARATE turn groups and the TV intercuts between them. Create the destination first with update_location if it's new.",
+      description: "Move one or more players to a location — use when the party splits up or someone travels somewhere else. Companions (ally:true) come along when nobody stays behind, and the TV follows a whole group by itself. Players in different locations act in SEPARATE turn groups. The result lists what is known about the destination; describe a new one with update_location.",
       parameters: {
         type: "object",
         required: ["playerIds", "locationId"],
@@ -817,6 +892,23 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       await saveCampaign(campaign);
       return result;
     }
+    if (name === "apply_damage") {
+      if (!context) return { error: "Harm needs a declared action." };
+      const campaign = await getCampaign(campaignId), result = applyDamage(ensureLocations(campaign), args, context);
+      await saveCampaign(campaign);
+      return result;
+    }
+    if (name === "update_task") {
+      const campaign = await getCampaign(campaignId), result = updateTask(campaign, args, campaign.focusedLocationId);
+      if (!("error" in result)) await saveCampaign(campaign);
+      return result;
+    }
+    if (name === "recall_history") {
+      const campaign = await getCampaign(campaignId), query = String(args.query || "").trim();
+      if (!query) return { error: "Say what to look for in query." };
+      const found = recall(campaign, await readTome(campaignId), query, args.locationId ? findPlace(campaign, args.locationId)?.id || String(args.locationId) : undefined);
+      return { ok: true, ...found, note: "Past events, oldest first. Current state in context wins where they differ." };
+    }
     if (DND_TOOLS.has(name)) {
       const campaign = await getCampaign(campaignId), result = runDndTool(campaign, name, args);
       if (!result.error) await saveCampaign(campaign);
@@ -833,28 +925,27 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       const mode = args.d20Mode as "normal" | "advantage" | "disadvantage" | undefined;
       // Advantage used to be lost whenever a bonus was sent along with it.
       const plain = String(args.notation || "1d20").replace(/\s+/g, "").match(/^1?d20([+-]\d+)?$/i);
-      const roll = mode && plain ? rollD20Mode(mode, Number(plain[1] || 0)) : rollDice(String(args.notation || "1d20"));
-      const campaign = await getCampaign(campaignId);
-      const reason = String(args.reason || "Dice roll");
-      const playerId = typeof args.playerId === "string" ? args.playerId : undefined;
+      const campaign = await getCampaign(campaignId), light = !fullRules(campaign);
       const isNpc = args.isNpc === true || args.isNpc === "true";
-
-      const dcRaw = Number(args.dc);
-      let dc = Number.isFinite(dcRaw) && dcRaw > 0 ? Math.round(dcRaw) : undefined;
-      // Server-side campaign difficulty bias so combat/escape/skill DCs always scale.
-      if (dc !== undefined && !fullRules(campaign)) {
-        dc = Math.max(1, dc + (isNpc ? foeDcBias : difficultyDcBias)(campaign.difficulty));
+      const playerId = typeof args.playerId === "string" ? args.playerId : undefined;
+      const dcRaw = Number(args.dc), base = Number.isFinite(dcRaw) && dcRaw > 0 ? Math.round(dcRaw) : undefined;
+      // The ruling comes before the throw. A bare d20 invites deciding afterwards what it meant.
+      if (light && plain && base === undefined) return { error: "Nothing was rolled. Decide the base dc first, then roll. Skip the roll if the action simply works or cannot work." };
+      if (light && plain && base! > 30) return { error: "Nothing was rolled. Beyond 30 is impossible as things stand: no check. Offer what would change that, or set the dc for a lesser goal." };
+      const hero = campaign.players.find((p) => p.id === playerId), here = hero?.locationId || campaign.focusedLocationId;
+      const tracked = light && !!plain && !isNpc && typeof args.task === "string" && !!args.task.trim(), by = { turn: context?.actionKey, playerId };
+      const settled = tracked ? settleWithoutRoll(findTask(campaign, args.task, here), args.changed, by) : undefined;
+      if (settled) {
+        if (!settled.error) await saveCampaign(campaign);
+        return settled;
       }
-      const isD20Check = roll.notation.toLowerCase().startsWith("1d20");
-      // A d20 tops out at 20, so a DC in the 20s is only beatable by the nat-20
-      // auto-crit — effectively impossible. Pull the effective DC back into the
-      // winnable range (scaled by difficulty) so every roll has a real chance.
-      if (dc !== undefined && isD20Check && !fullRules(campaign)) {
-        dc = clampD20Dc(dc, campaign.difficulty, roll.modifier);
-      }
+      const roll = mode && plain ? rollD20Mode(mode, Number(plain[1] || 0)) : rollDice(String(args.notation || "1d20"));
+      const reason = String(args.reason || "Dice roll");
+      const isD20Check = !!plain, window = light ? partialWindow(args.partialWindow) : 0;
+      const dc = base !== undefined && light ? effectiveDc(base, campaign.difficulty, isNpc, isD20Check ? roll.modifier : 0) : base;
       const natural = isD20Check ? roll.total - roll.modifier : undefined;
       const judged = isD20Check
-        ? judgeD20Outcome({ total: roll.total, natural, dc, difficulty: campaign.difficulty })
+        ? judgeD20Outcome({ total: roll.total, natural, dc, partialWindow: window, ...(light ? { baseDc: base } : {}) })
         : {};
       const outcome = judged.outcome;
       const margin = judged.margin;
@@ -874,8 +965,10 @@ export async function runTool(campaignId: string, name: string, args: Record<str
         content: reason,
         dice: { ...roll, reason, d20Mode: mode, dc, outcome, margin, isNpc }
       });
+      const task = tracked && outcome ? recordAttempt(campaign, args, here, { outcome, dc, ...by }) : undefined;
       await saveCampaign(campaign);
-      return { ...roll, reason, dc, outcome, margin, isNpc };
+      return { ...roll, reason, ...(light && base !== undefined ? { baseDc: base } : {}), dc, outcome, margin, isNpc,
+        ...(outcome === "partial-success" && (args.onPartial === "cost" || args.onPartial === "progress") ? { partialGives: args.onPartial } : {}), ...(task ? { task } : {}) };
     }
 
     if (name === "get_date") return getCurrentDate();
@@ -898,6 +991,11 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       // instead of wherever they were last tracked.
       const armed = (Array.isArray(args.foes) ? args.foes : []).filter((f): f is Record<string, unknown> => !!f && typeof f === "object" && typeof (f as any).id === "string");
       const rawEnemyIds = [...new Set([...armed.map((f) => String(f.id)), ...(Array.isArray(args.enemyIds) ? (args.enemyIds as unknown[]).map(String) : [])])];
+      for (const one of Array.isArray(args.heroes) ? args.heroes as Array<Record<string, unknown>> : []) {
+        const hero = campaign.players.find((p) => p.id === one?.id || (p.characterName || p.name).toLowerCase() === String(one?.id).toLowerCase());
+        if (hero) armHero(hero, one, campaign);
+      }
+      const unchanged: string[] = [];
       const relocatedEnemies: string[] = [], unknown: string[] = [], foeIds = new Set<string>();
       for (const tok of rawEnemyIds) {
         const npc = campaign.storyCharacters.find(
@@ -906,7 +1004,10 @@ export async function runTool(campaignId: string, name: string, args: Record<str
         if (!npc) { unknown.push(tok); continue; }
         foeIds.add(npc.id);
         const numbers = armed.find((f) => f.id === tok);
-        if (numbers) armFoe(npc, numbers, campaign);
+        if (numbers) {
+          const kept = armFoe(npc, numbers, campaign);
+          if (kept.length) unchanged.push(`${npc.name}: ${kept.join(", ")}`);
+        }
         if (npc.locationId !== loc.id) {
           npc.locationId = loc.id;
           npc.zoneId = undefined;
@@ -918,6 +1019,8 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       syncFocusedMirror(campaign);
       await saveCampaign(campaign);
       return { ok: true, mode: "combat", locationId: loc.id, order: loc.turnState?.order, activeId: loc.turnState?.activeId, relocatedEnemies,
+        ...(!fullRules(campaign) ? { odds: sizeUp(campaign, loc), oddsNote: "Final chances with difficulty already counted. If they do not suit the story and difficulty, call start_combat again NOW with other numbers; once the fight is announced they hold." } : {}),
+        ...(unchanged.length ? { keptAsEstablished: unchanged, keptNote: "The table already knows these numbers. Pass change with an in-world reason to alter them." } : {}),
         foes: (loc.turnState?.foes || []).map((id) => campaign.storyCharacters.find((c) => c.id === id)).map((c) => c && { id: c.id, name: c.name, ...(c.count !== undefined ? { count: c.count } : {}) }),
         ...(loc.turnState?.classic ? { note: "Initiative is thrown and the app now runs the turns. Narrate how the fight breaks out and stop; do not play anybody's turn." }
           : { note: "Some foe has no attacks, so you must play the enemy side yourself. Give every foe its numbers in foes to let the app do it." }) };
@@ -938,22 +1041,11 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       const campaign = await getCampaign(campaignId);
       ensureLocations(campaign);
       const id = String(args.id || "").trim();
-      let loc = id ? campaign.locations!.find((l) => l.id === id) : getFocusedLocation(campaign);
-      if (!loc) {
-        loc = {
-          id: id || createId("loc"),
-          name: String(args.name || "A place"),
-          objects: [],
-          cover: [],
-          exits: [],
-          createdAt: new Date().toISOString()
-        };
-        campaign.locations!.push(loc);
-      }
+      const loc = (id ? findPlace(campaign, id) : getFocusedLocation(campaign)) || addPlace(campaign, id, String(args.name || ""));
       if (typeof args.name === "string" && args.name.trim()) loc.name = args.name.trim();
       if (typeof args.description === "string") loc.description = args.description;
       if (Array.isArray(args.objects)) {
-        loc.objects = (args.objects as any[])
+        const told = (args.objects as any[])
           .map((o) => {
             if (typeof o === "string") return { name: o.trim() };
             if (!o || typeof o !== "object") return null;
@@ -969,14 +1061,33 @@ export async function runTool(campaignId: string, name: string, args: Record<str
               state: o.state && typeof o.state === "object" && !Array.isArray(o.state) ? o.state : undefined
             };
           })
-          .filter((o): o is NonNullable<typeof o> => !!o)
-          .slice(0, 30);
+          .filter((o): o is NonNullable<typeof o> => !!o);
+        // What goes unmentioned is still there, with the progress made on it.
+        for (const o of told) {
+          const known = loc.objects.find((k) => k.name.toLowerCase() === o.name.toLowerCase());
+          if (known) Object.assign(known, Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)));
+          else loc.objects.push(o);
+        }
+        loc.objects = loc.objects.slice(-40);
+      }
+      if (Array.isArray(args.removeObjects)) {
+        const gone = new Set((args.removeObjects as unknown[]).map((n) => String(n).trim().toLowerCase()));
+        loc.objects = loc.objects.filter((o) => !gone.has(o.name.toLowerCase()));
       }
       if (Array.isArray(args.cover)) loc.cover = (args.cover as unknown[]).map(String).filter(Boolean).slice(0, 20);
       if (Array.isArray(args.exits)) loc.exits = (args.exits as unknown[]).map(String).filter(Boolean).slice(0, 20);
       if (Array.isArray(args.hazards)) loc.hazards = (args.hazards as unknown[]).map(String).filter(Boolean).slice(0, 20);
+      const zonesBefore = loc.zones || [];
       if (Array.isArray(args.zones)) loc.zones = (args.zones as any[]).map((z) => ({ id: String(z.id || "").trim(), name: String(z.name || "").trim(), description: typeof z.description === "string" ? z.description : undefined, adjacentZoneIds: Array.isArray(z.adjacentZoneIds) ? z.adjacentZoneIds.map(String).filter(Boolean) : [] })).filter((z) => z.id && z.name).slice(0, 20);
-      if (Array.isArray(args.connections)) loc.connections = (args.connections as any[]).map((c) => ({ destinationId: String(c.destinationId || "").trim(), label: typeof c.label === "string" ? c.label : undefined, travelTime: typeof c.travelTime === "string" ? c.travelTime : undefined, communication: ["open", "shouting", "blocked"].includes(c.communication) ? c.communication : undefined })).filter((c) => c.destinationId).slice(0, 20);
+      if (Array.isArray(args.zones)) {
+        // Nobody falls out of the place because their corner went unmentioned.
+        const used = new Set([...campaign.players, ...campaign.storyCharacters].filter((one) => one.locationId === loc.id).map((one) => one.zoneId));
+        for (const zone of zonesBefore) if (used.has(zone.id) && !loc.zones!.some((z) => z.id === zone.id)) loc.zones!.push(zone);
+      }
+      if (Array.isArray(args.connections)) {
+        const told = (args.connections as any[]).map((c) => ({ destinationId: findPlace(campaign, c.destinationId)?.id || String(c.destinationId || "").trim(), label: typeof c.label === "string" ? c.label : undefined, travelTime: typeof c.travelTime === "string" ? c.travelTime : undefined, communication: ["open", "shouting", "blocked"].includes(c.communication) ? c.communication : undefined })).filter((c) => c.destinationId);
+        loc.connections = [...(loc.connections || []).filter((k) => !told.some((c) => c.destinationId === k.destinationId)), ...told].slice(-20);
+      }
       await saveCampaign(campaign);
       return { ok: true, id: loc.id, name: loc.name };
     }
@@ -986,36 +1097,26 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       ensureLocations(campaign);
       const ids = Array.isArray(args.playerIds) ? (args.playerIds as unknown[]).map(String) : [];
       const locKey = String(args.locationId || "").trim();
-      let loc =
-        campaign.locations!.find((l) => l.id === locKey) ||
-        campaign.locations!.find((l) => l.name.toLowerCase() === locKey.toLowerCase());
-      if (!loc) {
-        loc = {
-          id: locKey || createId("loc"),
-          name: String(args.locationName || locKey || "A place"),
-          objects: [],
-          cover: [],
-          exits: [],
-          createdAt: new Date().toISOString()
-        };
-        campaign.locations!.push(loc);
-      }
-      const moved: string[] = [];
-      for (const tok of ids) {
-        const p = campaign.players.find(
-          (pl) => pl.id === tok || (pl.characterName || pl.name).toLowerCase() === tok.toLowerCase()
-        );
+      const heroes = ids.map((tok) => ({ tok, p: campaign.players.find((pl) => pl.id === tok || (pl.characterName || pl.name).toLowerCase() === tok.toLowerCase()) }));
+      const notMoved = heroes.filter(({ p }) => !p || p.away || awaitingEntry(p)).map(({ tok }) => tok);
+      if (!locKey && !args.locationName) return { error: "Say where to in locationId." };
+      if (notMoved.length === heroes.length) return { error: `Nobody moved. Not in play: ${notMoved.join(", ") || "no playerIds given"}.` };
+      const known = findPlace(campaign, locKey) || findPlace(campaign, args.locationName);
+      const loc = known || addPlace(campaign, locKey, String(args.locationName || locKey));
+      const before = whereHeroesAre(campaign), moved: string[] = [];
+      for (const { p } of heroes) {
         if (!p || p.away || awaitingEntry(p)) continue;
-        for (const other of campaign.locations!) {
-          if (other.id !== loc.id && other.pendingActions) delete other.pendingActions[p.id];
-        }
-        p.locationId = loc.id;
-        p.zoneId = typeof args.zoneId === "string" && args.zoneId.trim() ? args.zoneId.trim() : undefined;
+        joinPlaces(campaign.locations!.find((l) => l.id === p.locationId), loc);
+        goTo(campaign, p, loc);
+        standIn(campaign, p, args.zoneId);
         moved.push(p.characterName || p.name);
       }
+      const tvFollowed = followHeroes(campaign, before);
       syncFocusedMirror(campaign);
       await saveCampaign(campaign);
-      return { ok: true, locationId: loc.id, name: loc.name, moved };
+      return { ok: true, locationId: loc.id, name: loc.name, moved, ...(notMoved.length ? { notMoved } : {}), tvFollowed,
+        alsoHere: [...campaign.players.filter((p) => p.locationId === loc.id && !p.away && !awaitingEntry(p)).map((p) => p.characterName || p.name).filter((n) => !moved.includes(n)), ...campaign.storyCharacters.filter((c) => c.locationId === loc.id).map((c) => c.name)],
+        ...(known ? { place: { description: loc.description, objects: loc.objects, cover: loc.cover, exits: loc.exits, hazards: loc.hazards, zones: loc.zones, lastSeen: loc.lastSeen } } : { note: "A new place. Describe it with update_location before anyone uses it." }) };
     }
 
     if (name === "move_zone") {
@@ -1027,40 +1128,22 @@ export async function runTool(campaignId: string, name: string, args: Record<str
       const npcTok = typeof args.npcName === "string" ? String(args.npcName).trim() : "";
       if (!playerTok && !npcTok) return { error: "Provide playerId or npcName." };
 
-      let targetLoc: CampaignLocation | undefined;
-      let movedName: string | undefined;
-      if (playerTok) {
-        const p = campaign.players.find((pl) => pl.id === playerTok || (pl.characterName || pl.name).toLowerCase() === playerTok.toLowerCase());
-        if (!p) return { error: `No player '${playerTok}'.` };
-        if (p.away || awaitingEntry(p)) return { error: "This hero is outside the scene." };
-        targetLoc = campaign.locations!.find((l) => l.id === p.locationId);
-        p.zoneId = zoneId;
-        movedName = p.characterName || p.name;
-      } else {
-        const c = campaign.storyCharacters.find((ch) => ch.name.toLowerCase() === npcTok!.toLowerCase());
-        if (!c) return { error: `No NPC '${npcTok}'.` };
-        targetLoc = campaign.locations!.find((l) => l.id === c.locationId);
-        c.zoneId = zoneId;
-        movedName = c.name;
-      }
-      const zoneExists = targetLoc?.zones?.some((z) => z.id === zoneId);
-      if (targetLoc && !zoneExists) {
-        // Not a hard error — the DM may reference a zone it forgot to define.
-        // Auto-create a minimal zone so the position is still tracked.
-        targetLoc.zones = targetLoc.zones || [];
-        targetLoc.zones.push({ id: zoneId, name: zoneId, adjacentZoneIds: [] });
-      }
+      const one = playerTok
+        ? campaign.players.find((pl) => pl.id === playerTok || (pl.characterName || pl.name).toLowerCase() === playerTok.toLowerCase())
+        : campaign.storyCharacters.find((ch) => ch.id === npcTok || ch.name.toLowerCase() === npcTok.toLowerCase());
+      if (!one) return { error: `No ${playerTok ? "player" : "NPC"} '${playerTok || npcTok}'.` };
+      if ("joinedAt" in one && (one.away || awaitingEntry(one))) return { error: "This hero is outside the scene." };
+      // A zone nobody defined yet is added, so the position is still tracked.
+      standIn(campaign, one, zoneId);
       await saveCampaign(campaign);
-      return { ok: true, zoneId, locationId: targetLoc?.id, moved: movedName };
+      return { ok: true, zoneId: one.zoneId, locationId: one.locationId, moved: "characterName" in one && one.characterName || one.name };
     }
 
     if (name === "set_focus") {
       const campaign = await getCampaign(campaignId);
       ensureLocations(campaign);
       const locKey = String(args.locationId || "").trim();
-      const loc =
-        campaign.locations!.find((l) => l.id === locKey) ||
-        campaign.locations!.find((l) => l.name.toLowerCase() === locKey.toLowerCase());
+      const loc = findPlace(campaign, locKey);
       if (!loc) return { error: `No location '${locKey}'. Create it with update_location first.` };
       applyFocus(campaign, loc);
       await saveCampaign(campaign);
@@ -1212,6 +1295,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           campaign.playerActions[player.id] = normalizeActions(update.actions).slice(0, 4);
         }
       }
+      const before = whereHeroesAre(campaign), placed = new Set<string>();
       if (Array.isArray(args.playerUpdates)) {
         for (const update of args.playerUpdates as Array<Record<string, unknown>>) {
           const nameToken = String(update.playerName || update.playerId || "").toLowerCase();
@@ -1227,13 +1311,8 @@ export async function runTool(campaignId: string, name: string, args: Record<str
           if (typeof update.portraitUrl === "string" && isValidImageUrl(update.portraitUrl)) player.portraitUrl = update.portraitUrl;
           if (typeof update.portraitPrompt === "string") player.portraitPrompt = update.portraitPrompt;
           if (typeof update.color === "string") player.color = update.color;
-          if (typeof update.zoneId === "string" && update.zoneId.trim()) player.zoneId = update.zoneId.trim();
-          // Honor a location move sent through playerUpdates (previously it was
-          // silently dropped, desyncing player positions from the narrative).
-          if (typeof update.locationId === "string" && String(update.locationId).trim()) {
-            const locId = String(update.locationId).trim();
-            if ((campaign.locations || []).some((l) => l.id === locId)) player.locationId = locId;
-          }
+          applyPosition(campaign, player, update);
+          armHero(player, update, campaign);
           applyConditionFields(player, update);
           if (Array.isArray(update.stats)) {
             settleStats(player, mergeStats(player.stats, update.stats));
@@ -1249,15 +1328,16 @@ export async function runTool(campaignId: string, name: string, args: Record<str
             if (typeof update.portraitUrl === "string" && isValidImageUrl(update.portraitUrl)) char.portraitUrl = update.portraitUrl;
             if (typeof update.status === "string") char.status = update.status;
             if (typeof update.color === "string") char.color = update.color;
-            if (typeof update.locationId === "string" && update.locationId.trim()) char.locationId = update.locationId.trim();
-            if (typeof update.zoneId === "string" && update.zoneId.trim()) char.zoneId = update.zoneId.trim();
+            applyPosition(campaign, char, update);
+            if (update.locationId) placed.add(char.id);
             if (Array.isArray(update.inventory)) char.inventory = update.inventory.map(String);
             if (Array.isArray(update.abilities)) char.abilities = update.abilities.map(String);
             applyNpcGroupFields(char, update);
             applyConditionFields(char, update);
             if (Array.isArray(update.stats)) {
-              char.stats = mergeStats(char.stats, update.stats);
+              char.stats = mergeStats(char.stats, steadyStats(campaign, char, update));
             }
+            armFoe(char, foeNumbers(update, campaign), campaign);
           } else {
             // A brand-new NPC/enemy defaults to wherever the party currently is
             // (the focused location) so it shows up in the same right-side rail
@@ -1270,7 +1350,7 @@ export async function runTool(campaignId: string, name: string, args: Record<str
               portraitUrl: isValidImageUrl(update.portraitUrl) ? update.portraitUrl : undefined,
               status: update.status,
               color: update.color,
-              locationId: typeof update.locationId === "string" && update.locationId.trim() ? update.locationId.trim() : focusedLocation.id,
+              locationId: findPlace(campaign, update.locationId)?.id || focusedLocation.id,
               inventory: Array.isArray(update.inventory) ? update.inventory.map(String) : [],
               abilities: Array.isArray(update.abilities) ? update.abilities.map(String) : [],
               stats: Array.isArray(update.stats) ? mergeStats([], update.stats) : []
@@ -1278,9 +1358,12 @@ export async function runTool(campaignId: string, name: string, args: Record<str
             applyNpcGroupFields(npc, update);
             applyConditionFields(npc, update);
             campaign.storyCharacters.push(npc);
+            standIn(campaign, npc, update.zoneId);
+            armFoe(npc, foeNumbers(update, campaign), campaign);
           }
         }
       }
+      followHeroes(campaign, before, placed);
       await saveCampaign(campaign);
       return { ok: true };
     }

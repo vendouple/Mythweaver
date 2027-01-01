@@ -1,4 +1,4 @@
-import { rollDice } from "@/lib/tools/dice";
+import { averageOf, chanceToHit, effectiveDc, rollDice } from "@/lib/tools/dice";
 import { check, helpless, relieve } from "@/lib/rules/checks";
 import { fullRules, isDead, mod, swings } from "@/lib/rules/sheet";
 import { EFFECT_LABELS } from "@/lib/rules/spells";
@@ -6,7 +6,7 @@ import { change, left, listed, note, plainLine, say, showThrow, strike, tell, to
 import { splitArmy } from "./army";
 import { canJumpIn, distance, findFighter, fightMoveText, foesStanding, heroesHere, hpOf, isFoe, nameOf, numbersOf, readyToFight, standing, stepToward, type Fighter } from "./battlefield";
 import { calm, castSpell, deathSave, featureOf, playFeature, rally, turnEnds, type Deed } from "./magic";
-import { normalizeAttacks, splitEntry, spend } from "./kit";
+import { harmWords, normalizeAttacks, normalizePhases, splitEntry, spend } from "./kit";
 import { heroName } from "./seats";
 import { safePushDisplayEvent } from "./store";
 import { isEligible, startCombat, turnDeadline } from "./turns";
@@ -25,20 +25,77 @@ export * from "./battlefield";
 
 /* ── Setting up ─────────────────────────────────────────────────────────── */
 
-/** What the storyteller says about a foe's strength, checked and kept. */
-export function armFoe(npc: StoryCharacter, raw: Record<string, unknown>, campaign?: Campaign) {
-  const defense = Number(raw.defense), attacks = normalizeAttacks(raw.attacks), hp = Number(raw.hp);
-  if (Number.isFinite(defense) && defense > 0) npc.defense = Math.max(5, Math.min(25, Math.round(defense)));
-  if (attacks) npc.attacks = attacks;
-  if (Number.isFinite(hp) && hp > 0 && !hpOf(npc)) npc.stats = [...(npc.stats || []), { name: "HP", value: Math.round(hp), maxValue: Math.round(hp), color: "red" }];
+/**
+ * What the storyteller says about a foe's strength, checked and kept. By the
+ * light rules, numbers the table has fought against hold until something in the
+ * story changes them. Returns what was therefore left alone.
+ */
+export function armFoe(npc: StoryCharacter, raw: Record<string, unknown>, campaign?: Campaign): string[] {
+  const defense = Number(raw.defense), attacks = normalizeAttacks(raw.attacks), hp = Math.round(Number(raw.hp)), health = hpOf(npc), kept: string[] = [], book = !campaign || fullRules(campaign);
+  const fight = campaign?.locations?.find((l) => l.turnState?.foes?.includes(npc.id))?.turnState;
+  const settled = !book && !!npc.attacks?.length && (!fight || !!fight.announced) && !(typeof raw.change === "string" && raw.change.trim());
+  const set = (what: string, same: boolean, apply: () => void) => { if (same) return; if (settled) kept.push(what); else apply(); };
+  if (Number.isFinite(defense) && defense > 0) { const to = Math.max(5, Math.min(25, Math.round(defense))); set("defense", npc.defense === to, () => { npc.defense = to; }); }
+  if (attacks) set("attacks", JSON.stringify(npc.attacks) === JSON.stringify(attacks), () => { npc.attacks = attacks; });
+  if (hp > 0) {
+    if (!health) npc.stats = [...(npc.stats || []), { name: "HP", value: hp, maxValue: hp, color: "red" }];
+    // Wounds it already carries stay.
+    else if (!book && health.value > 0 && !npc.unitOf) set("hp", health.maxValue === hp, () => { health.value = Math.max(1, hp - Math.max(0, health.maxValue - health.value)); health.maxValue = hp; });
+  }
   if (typeof raw.intent === "string" && raw.intent.trim()) npc.plan = planOf(raw, campaign);
-  if (!fullRules(campaign)) return;
-  const words = (list: unknown) => (Array.isArray(list) && list.length ? list.map((w) => String(w).toLowerCase().slice(0, 24)).slice(0, 8) : undefined);
+  if (!campaign) return kept;
+  for (const kind of ["resists", "weak", "immune"] as const) { const words = harmWords(raw[kind]); if (words) set(kind, JSON.stringify(npc[kind]) === JSON.stringify(words), () => { npc[kind] = words; }); }
+  if (!book) {
+    const phases = normalizePhases(raw.phases);
+    if (phases) set("phases", JSON.stringify(npc.phases) === JSON.stringify(phases), () => { npc.phases = phases; });
+    return kept;
+  }
   if (Number.isFinite(Number(raw.saves))) npc.saves = Math.max(-3, Math.min(8, Math.round(Number(raw.saves))));
-  npc.resists = words(raw.resists) ?? npc.resists;
-  npc.weak = words(raw.weak) ?? npc.weak;
-  npc.immune = words(raw.immune) ?? npc.immune;
   if (typeof raw.creature === "string" && raw.creature.trim()) npc.creature = raw.creature.trim().toLowerCase().slice(0, 24);
+  return kept;
+}
+
+/** The numbers a story update may carry for somebody: what they plan, and by the light rules what the story has changed about them. */
+export function foeNumbers(update: Record<string, unknown>, campaign: Campaign): Record<string, unknown> {
+  const keys = ["intent", "intentMove", "intentTarget", ...(fullRules(campaign) ? [] : ["defense", "attacks", "resists", "weak", "immune", "phases", "change"])];
+  return Object.fromEntries(keys.filter((k) => update[k] !== undefined).map((k) => [k, update[k]]));
+}
+
+/** A foe does not grow tougher in the middle of a fight just because it is losing. */
+export function steadyStats(campaign: Campaign, npc: StoryCharacter, update: Record<string, unknown>): any[] {
+  const stats = update.stats as any[], hp = hpOf(npc);
+  const fought = campaign.locations?.some((l) => l.turnState?.mode === "combat" && l.turnState.announced && l.turnState.foes?.includes(npc.id));
+  if (fullRules(campaign) || !hp || !fought || (typeof update.change === "string" && update.change.trim())) return stats;
+  return stats.map((s) => (String(s?.name).toUpperCase() === "HP" ? { ...s, maxValue: hp.maxValue, value: Math.min(hp.maxValue, Number(s.value)) } : s));
+}
+
+/** What a hero fights with and how hard they are to hit, by the light rules. A sheet has its own numbers. */
+export function armHero(hero: Player, raw: Record<string, unknown>, campaign: Campaign) {
+  if (fullRules(campaign)) return;
+  const attacks = normalizeAttacks(raw.attacks), defense = Number(raw.defense);
+  if (attacks) hero.attacks = attacks;
+  // An empty list hands the choice back to what they carry.
+  else if (Array.isArray(raw.attacks) && !raw.attacks.length) hero.attacks = undefined;
+  if (Number.isFinite(defense) && defense > 0) hero.defense = Math.max(5, Math.min(25, Math.round(defense)));
+}
+
+const percent = (chance: number) => `${Math.round(chance * 100)}%`;
+/** What the numbers come to once difficulty is counted, so the storyteller can judge the fight before the first blow. */
+export function sizeUp(campaign: Campaign, loc: Location) {
+  const heroes = heroesHere(campaign, loc).filter((p) => standing(p, loc)), level = campaign.difficulty;
+  if (!heroes.length) return [];
+  const mean = (list: number[]) => list.reduce((sum, n) => sum + n, 0) / list.length;
+  return foesStanding(campaign, loc).filter(readyToFight).map((foe) => {
+    const strikes = foe.attacks!, hurts = mean(strikes.map((a) => averageOf(a.damage)));
+    const hits = mean(heroes.flatMap((p) => strikes.map((a) => chanceToHit(effectiveDc(numbersOf(campaign, p).defense, level, true, a.toHit), a.toHit))));
+    const blows = heroes.map((p) => numbersOf(campaign, p).attacks.map((a) => {
+      const chance = chanceToHit(effectiveDc(foe.defense ?? 10, level, false, a.toHit), a.toHit);
+      return { chance, worth: chance * averageOf(a.damage) };
+    }).reduce((a, b) => (b.worth > a.worth ? b : a)));
+    return { id: foe.id, name: foe.name, hitsHeroes: percent(hits), heroesHitIt: percent(mean(blows.map((b) => b.chance))),
+      attacksToFellIt: Math.ceil((hpOf(foe)?.value || 1) / Math.max(0.5, mean(blows.map((b) => b.worth)))), heroes: heroes.length,
+      itsHitsToDropAHero: Math.ceil(Math.min(...heroes.map((p) => hpOf(p)?.value ?? 20)) / Math.max(1, hurts)) };
+  });
 }
 
 function planOf(raw: Record<string, unknown>, campaign?: Campaign): FoePlan {
@@ -379,7 +436,7 @@ export const noteTold = (loc: Location, who: string, what: string) => note(loc, 
 export function describeFight(campaign: Campaign, loc: Location): string {
   const ts = loc.turnState!, active = findFighter(campaign, ts.activeId);
   const names = (ts.order || []).map((id) => findFighter(campaign, id)).filter((o): o is Fighter => !!o).map(nameOf).join(" → ");
-  return `COMBAT RUN BY THE APP, round ${ts.round || 1}. Order: ${names}. Active: ${active ? nameOf(active) : "nobody"}. The app settles ordinary attacks and plays every foe's turn itself with their stored numbers. When a hero's unusual move reaches you, resolve ONLY that move and its direct result, with roll_dice where risk matters and final HP in the updates; never act for a foe or for another hero, and do not end the round. To bring in reinforcements call start_combat with their numbers. Call end_combat only if the fight really stops. This round so far: ${(ts.log || []).join(" ") || "nothing yet"}`;
+  return `COMBAT RUN BY THE APP, round ${ts.round || 1}. Order: ${names}. Active: ${active ? nameOf(active) : "nobody"}. The app settles ordinary attacks and plays every foe's turn itself with their stored numbers. When a hero's unusual move reaches you, resolve ONLY that move and its direct result, ${fullRules(campaign) ? "with roll_dice where risk matters and final HP in the updates" : "with roll_dice for a contested trick, resolve_attack for a blow and apply_damage for blasts, falls or improvised harm, which settle HP themselves"}; never act for a foe or for another hero, and do not end the round. To bring in reinforcements call start_combat with their numbers. Call end_combat only if the fight really stops. This round so far: ${(ts.log || []).join(" ") || "nothing yet"}`;
 }
 
 

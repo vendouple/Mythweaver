@@ -54,7 +54,7 @@ test("solo card applies the real difficulty-adjusted die before the first comple
     assert.equal(step, 2);
     assert.doesNotMatch(JSON.stringify(request.tools), /"name":"roll_dice"/);
     assert.match(JSON.stringify(request.messages), /Authoritative roll_dice result/);
-    assert.equal(request.messages.filter(m => m.content.includes(choice.prompt)).length, 2, "user input and current phone options, no transcript echo");
+    assert.equal(request.messages.filter(m => m.content.includes(choice.prompt)).length, 1, "the declaration only: phone options go by title and the transcript does not echo it");
     return [
       tool("update_location", { hazards: ["Loose gravel"] }),
       tool("set_ambience", { mood: "tense", visuals: ["rain"] }),
@@ -95,7 +95,7 @@ test("failed writes require a correction before narration is accepted", async t 
 });
 
 test("a cached check is single-use and never overrides stale, typed, shared, combat or full-rules choices", () => {
-  const groups = [{ playerId: "hero", actions: [0, 21, "12", 2.5, 10].map(checkDc => ({ ...choice, checkDc })) }];
+  const groups = [{ playerId: "hero", actions: [0, 31, "12", 2.5, 10].map(checkDc => ({ ...choice, checkDc })) }];
   const checks = extractChecks(groups, "hero");
   assert.deepEqual(checks, [{ ...choice, dc: 10 }]);
   assert.doesNotMatch(JSON.stringify(groups), /checkDc/);
@@ -172,4 +172,23 @@ test("only a pending voice clip asks the TV to poll again", async t => {
     assert.equal(response.status, expected);
     assert.doesNotMatch(await response.text(), /internal info/);
   }
+});
+
+test("a near miss can persist as unfinished work without another check to finish", async t => {
+  const dice = require("../src/lib/tools/dice.ts");
+  t.mock.method(dice, "rollD20Mode", () => ({ notation: "1d20", rolls: [8], total: 8, modifier: 0 }));
+  const { id } = await table(t, () => []);
+  const check = { playerId: "hero", d20Mode: "normal", dc: 8, reason: "Pick lock" };
+  const result = await tools.runTool(id, "roll_dice", check);
+  assert.equal(result.dc, 10); // Hard adds two.
+  assert.equal(result.outcome, "partial-success");
+  const setLock = state => tools.runTool(id, "update_location", { objects: [{ name: "Lock", state }] });
+  await setLock({ locked: true, progress: "last pin" });
+  const read = async () => (await store.getCampaign(id)).locations[0].objects[0].state;
+  assert.deepEqual(await read(), { locked: true, progress: "last pin" });
+  await setLock({ locked: false });
+  assert.equal((await read()).locked, false);
+  assert.equal((await store.getCampaign(id)).displayEvents.filter(e => e.type === "dice").length, 1);
+  const binary = await tools.runTool(id, "roll_dice", { ...check, partialWindow: 0 });
+  assert.equal(binary.outcome, "failure");
 });

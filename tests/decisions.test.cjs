@@ -110,7 +110,7 @@ test('compound damage stays authoritative when final narration repeats HP change
   const c = campaignFixture(t);
   const dice = require('../src/lib/tools/dice.ts');
   t.mock.method(dice, 'rollD20Mode', () => ({ notation: '1d20', rolls: [20], total: 20, modifier: 0 }));
-  t.mock.method(dice, 'rollDice', () => ({ notation: '1d6', rolls: [6], total: 6, modifier: 0 }));
+  t.mock.method(dice, 'rollDice', () => ({ notation: '1d6', rolls: [3], total: 3, modifier: 0 }));
   let calls = 0;
   const tool = (name, args) => ({ id: `call-${calls}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
   t.mock.method(client, 'aquaFetch', async (_path, init) => {

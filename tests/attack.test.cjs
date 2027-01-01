@@ -14,7 +14,7 @@ const args = { strikeId: 'first-strike', attackerId: 'hero', targetId: 'enemy', 
 const context = { actionKey: 'declared-action', enemyPhase: false };
 test('compound attack rolls damage only after a hit, applies HP once, and reuses its receipt', t => {
   const c = fixture(); let attacks = 0; let damageRolls = 0;
-  t.mock.method(dice, 'rollD20Mode', () => { attacks++; return { notation: '1d20', rolls: [20], total: 20, modifier: 0 }; });
+  t.mock.method(dice, 'rollD20Mode', () => { attacks++; return { notation: '1d20', rolls: [15], total: 15, modifier: 0 }; });
   t.mock.method(dice, 'rollDice', () => { damageRolls++; return { notation: '1d6', rolls: [6], total: 6, modifier: 0 }; });
   const first = resolveAttack(c, args, context);
   assert.equal(first.hpAfter, 2); assert.equal(first.appliedDamage, 6);
@@ -26,7 +26,7 @@ test('compound attack rolls damage only after a hit, applies HP once, and reuses
 });
 test('misses do not roll damage; campaign difficulty shifts defense once', t => {
   const c = fixture(); c.difficulty = 'hard';
-  t.mock.method(dice, 'rollD20Mode', () => ({ notation: '1d20', rolls: [11], total: 11, modifier: 0 }));
+  t.mock.method(dice, 'rollD20Mode', () => ({ notation: '1d20', rolls: [9], total: 9, modifier: 0 }));
   t.mock.method(dice, 'rollDice', () => { throw new Error('must not roll damage'); });
   const result = resolveAttack(c, args, context);
   assert.equal(result.attack.dc, 12); assert.equal(result.hit, false);
@@ -57,4 +57,29 @@ test('NPC compound attacks require the enemy phase and cannot act while downed',
   assert.throws(() => resolveAttack(c, npcArgs, context), /enemy phase/);
   c.storyCharacters[0].canAct = false;
   assert.throws(() => resolveAttack(c, npcArgs, { ...context, enemyPhase: true }), /unable to act/);
+});
+
+test('critical damage rolls twice with one bonus and retry spends no more HP', t => {
+  const c = fixture();
+  t.mock.method(dice, 'rollD20Mode', () => ({ notation: '1d20', rolls: [20], total: 20, modifier: 0 }));
+  t.mock.method(dice, 'rollDice', () => ({ notation: '1d6+2', rolls: [2], total: 4, modifier: 2 }));
+  const strike = { ...args, damageDice: '1d6+2' };
+  const result = resolveAttack(c, strike, context);
+  assert.equal(result.damage.notation, '2d6+2');
+  assert.deepEqual(result.damage.rolls, [2, 2]);
+  assert.equal(result.hpAfter, 2);
+  assert.equal(resolveAttack(c, strike, context).deduplicated, true);
+  assert.equal(c.storyCharacters[0].stats[0].value, 2);
+});
+
+test('hard graze does at least one damage, binary miss displays failure', t => {
+  t.mock.method(dice, 'rollD20Mode', () => ({ notation: '1d20', rolls: [10], total: 10, modifier: 0 }));
+  t.mock.method(dice, 'rollDice', () => ({ notation: '1d6', rolls: [1], total: 1, modifier: 0 }));
+  for (const partialDamage of ['none', 'half']) {
+    const c = fixture();
+    c.difficulty = 'hard';
+    const result = resolveAttack(c, { ...args, partialDamage }, context);
+    assert.equal(result.appliedDamage, partialDamage === 'none' ? 0 : 1);
+    assert.equal(c.displayEvents[0].dice.outcome, partialDamage === 'none' ? 'failure' : 'partial-success');
+  }
 });

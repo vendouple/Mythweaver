@@ -98,7 +98,7 @@ export function sheetCheck(campaign: Campaign, args: Record<string, unknown>) {
   if (!fullRules(campaign) || !who || !("sheet" in who) || !who.sheet || !asked) return undefined;
   const dc = Number(args.dc) > 0 ? Math.min(30, Math.round(Number(args.dc))) : undefined, wanted = (["advantage", "disadvantage"].includes(String(args.d20Mode)) ? args.d20Mode : "normal") as Mode;
   const { roll, mode } = check({ ...who, sheet: who.sheet }, asked, wanted, dc ?? 10), natural = roll.total - roll.modifier;
-  const { outcome, margin } = judgeD20Outcome({ total: roll.total, natural, dc, difficulty: "hard" });
+  const { outcome, margin } = judgeD20Outcome({ total: roll.total, natural, dc, partialWindow: 0 });
   return { who, label: asked.label, roll, mode, dc, outcome, margin };
 }
 

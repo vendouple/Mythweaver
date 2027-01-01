@@ -1,4 +1,4 @@
-import { clampD20Dc, difficultyDcBias, foeDcBias, judgeD20Outcome, rollD20Mode, rollDice, type DiceOutcome, type DiceRoll } from "@/lib/tools/dice";
+import { effectiveDc, judgeD20Outcome, lightDamage, rollD20Mode, rollDice, type DiceOutcome, type DiceRoll } from "@/lib/tools/dice";
 import { ABILITY_NAMES, type Ability } from "@/lib/rules/classes";
 import { afflict, attackMode, blessing, breakFocus, harm, has, helpless, laidOpen, relieve, save, throwD20, type Mode } from "@/lib/rules/checks";
 import { fullRules, proficiency, type Effect } from "@/lib/rules/sheet";
@@ -98,14 +98,34 @@ export function strike(campaign: Campaign, loc: Location, attacker: Fighter, tar
   if (fullRules(campaign)) return strikeByTheBook(campaign, loc, attacker, target, attack, { helped, braced, spell });
   const defense = numbersOf(campaign, target).defense, mode: Mode = helped === braced ? "normal" : helped ? "advantage" : "disadvantage";
   const roll = rollD20Mode(mode, attack.toHit || 0), natural = roll.total - roll.modifier;
-  const dc = clampD20Dc(Math.max(2, defense + (foe ? foeDcBias : difficultyDcBias)(campaign.difficulty)), campaign.difficulty, roll.modifier);
-  const { outcome, margin } = judgeD20Outcome({ total: roll.total, natural, dc, difficulty: campaign.difficulty });
-  const crit = outcome === "critical-success", graze = outcome === "partial-success" && !foe;
+  const dc = effectiveDc(defense, campaign.difficulty, foe, roll.modifier);
+  const { outcome, margin } = judgeD20Outcome({ total: roll.total, natural, dc, partialWindow: foe ? 0 : 2 });
+  const crit = outcome === "critical-success", graze = outcome === "partial-success";
   const hit = crit || graze || outcome === "strong-success" || outcome === "success";
-  showThrow(campaign, loc, attacker, `${attack.name} at ${nameOf(target)}`, roll, { mode, dc, outcome: foe && outcome === "partial-success" ? "failure" : outcome, margin });
+  showThrow(campaign, loc, attacker, `${attack.name} at ${nameOf(target)}`, roll, { mode, dc, outcome, margin });
   if (!hit) return missed(campaign, attacker, target, attack, outcome);
-  const full = Math.max(1, throwDamage(attack.damage, crit)), damage = graze ? Math.max(1, Math.floor(full / 2)) : full;
-  return landed(campaign, attacker, target, attack, outcome, damage, change(target, -damage), crit, graze ? "grazes" : undefined);
+  const { damage, fact, aside } = hurt(target, lightDamage(throwDamage(attack.damage, crit), graze), attack.type);
+  return landed(campaign, attacker, target, attack, outcome, damage, fact, crit, graze ? "grazes" : undefined, aside);
+}
+
+/** Harm by the light rules: what it is made of counts, and a worn down boss may change. */
+export function hurt(target: Fighter, amount: number, type?: string): { damage: number; fact: Struck; aside: string } {
+  const damage = harm(target, amount, type);
+  const fact: Struck = damage ? change(target, -damage) : { kind: "miss", id: target.id, share: 0 };
+  return { damage, fact, aside: `${damage < amount ? (damage ? " It only half bites." : " It does nothing.") : damage > amount ? " It cuts deep." : ""}${nextPhase(target)}` };
+}
+
+/** What a boss turns into once its health has fallen far enough. Falling beats changing. */
+function nextPhase(target: Fighter): string {
+  const hp = hpOf(target);
+  if (!("phases" in target) || !target.phases?.length || !hp || hp.value <= 0) return "";
+  const due = target.phases.filter((p) => hp.value <= hp.maxValue * p.at / 100);
+  if (!due.length) return "";
+  target.phases = target.phases.filter((p) => !due.includes(p));
+  if (!target.phases.length) target.phases = undefined;
+  for (const { defense, attacks, resists, weak, immune } of due) Object.assign(target, JSON.parse(JSON.stringify({ defense, attacks, resists, weak, immune })));
+  target.plan = undefined;
+  return ` **${target.name}** changes: ${due.map((p) => p.name).join("; ")}.`;
 }
 
 function missed(campaign: Campaign, attacker: Fighter, target: Fighter, attack: Attack, outcome?: DiceOutcome): Blow {

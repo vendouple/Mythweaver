@@ -35,7 +35,9 @@ import { normalizeCharacterVoices } from "@/lib/tts/casting";
 import { prepareSpeechEvent, validatedSpeechParts } from "./speechParts";
 import { normalizeSeatMoves } from "./seats";
 import { mergeTomeEntries, tomeEntry, type TomeEntry } from "./tome";
-import { normalizeAttacks } from "./kit";
+import { normalizeAttacks, normalizePhases } from "./kit";
+import { normalizeTasks } from "./tasks";
+import { normalizeChronicle } from "./chronicle";
 import { forgetTable, playbackOf, reportPlayback, withdrawMove } from "./live";
 import { hasStory, isEligible, syncFocusedMirror, turnDeadline } from "./turns";
 import { createHash } from "node:crypto";
@@ -790,6 +792,9 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     moveReceipts: Array.isArray(raw.moveReceipts) ? raw.moveReceipts.filter(id => typeof id === "string").slice(-96) : undefined,
     attackReceipts: Array.isArray(raw.attackReceipts) ? raw.attackReceipts.filter(r => r &&
       typeof r.key === "string" && typeof r.signature === "string" && r.result && typeof r.result === "object" && !Array.isArray(r.result)).slice(-64) : undefined,
+    tasks: normalizeTasks(raw.tasks),
+    chronicle: normalizeChronicle(raw.chronicle),
+    threads: Array.isArray(raw.threads) ? raw.threads.map(String).filter(Boolean).slice(0, 12) : undefined,
     storyCharacters: Array.isArray(raw.storyCharacters) ? raw.storyCharacters.map(normalizeStoryCharacter) : [],
     currentScene,
     overview: String(raw.overview || currentScene),
@@ -837,6 +842,8 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
         cooldownUntil: typeof h.cooldownUntil === "string" ? h.cooldownUntil : undefined,
         lastFailedFingerprint: typeof h.lastFailedFingerprint === "string" ? h.lastFailedFingerprint : undefined,
         lastReasons: Array.isArray(h.lastReasons) ? h.lastReasons.map(String).slice(0, 8) : undefined,
+        npcCount: Number.isFinite(Number(h.npcCount)) ? Number(h.npcCount) : undefined,
+        memoryChars: Number.isFinite(Number(h.memoryChars)) ? Number(h.memoryChars) : undefined,
         staleCount: Number.isFinite(Number(h.staleCount)) ? Math.max(0, Math.round(Number(h.staleCount))) : undefined,
         targetModel: typeof h.targetModel === "string" ? h.targetModel.slice(0, 120) : undefined,
         // Re-scrub on load: an error string persisted by an older build never
@@ -1193,6 +1200,7 @@ function normalizeStoryCharacter(char: any): StoryCharacter {
     ...fightFields(char),
     ...(Number.isFinite(char.saves) ? { saves: char.saves } : {}),
     ...Object.fromEntries((["resists", "weak", "immune"] as const).filter((k) => Array.isArray(char[k])).map((k) => [k, char[k]!.map(String)])),
+    ...(normalizePhases(char.phases) ? { phases: normalizePhases(char.phases) } : {}),
     ...(typeof char.creature === "string" ? { creature: char.creature } : {}),
     ...(readEffects(char.effects) ? { effects: readEffects(char.effects) } : {}),
     ...(typeof char.swift === "boolean" ? { swift: char.swift } : {}),
@@ -1477,6 +1485,7 @@ function normalizeLocations(raw: any): Location[] | undefined {
       pendingActions: normalizePendingActions(l.pendingActions),
       partyActions: Array.isArray(l.partyActions) ? normalizeOptionalSuggestedActions(l.partyActions) : undefined,
       setting: SETTINGS.find((s) => s === l.setting),
+      lastSeen: typeof l.lastSeen === "string" ? l.lastSeen.slice(0, 400) : undefined,
       lastBeatAt: typeof l.lastBeatAt === "string" ? l.lastBeatAt : undefined,
       createdAt: String(l.createdAt || new Date().toISOString())
     });
@@ -1512,10 +1521,11 @@ export function ensureLocations(campaign: Campaign): Campaign {
     });
   }
   const ids = new Set(campaign.locations.map((l) => l.id));
-  const fallback = campaign.locations[0].id;
   if (!campaign.focusedLocationId || !ids.has(campaign.focusedLocationId)) {
-    campaign.focusedLocationId = fallback;
+    campaign.focusedLocationId = campaign.locations[0].id;
   }
+  // Somebody whose place is unknown is with the story, not back where it began.
+  const fallback = campaign.focusedLocationId;
   // A stale spotlight (deleted/renamed location) heals itself lazily —
   // getActiveLocation() repairs it against the occupied set.
   if (campaign.activeLocationId && !ids.has(campaign.activeLocationId)) {
@@ -1548,6 +1558,8 @@ export function applyFocus(campaign: Campaign, loc: Location) {
   if (campaign.focusedLocationId !== loc.id) {
     // Keep what the place being left looks like, so the TV can still show it.
     persistFocusedLocation(campaign);
+    const leaving = campaign.locations!.find((l) => l.id === campaign.focusedLocationId);
+    if (leaving && campaign.overview?.trim() && campaign.overview !== leaving.description) leaving.lastSeen = campaign.overview.trim().slice(0, 400);
     campaign.partyActions = loc.partyActions || [];
     campaign.sceneDescription = loc.description || undefined;
     campaign.setting = loc.setting;

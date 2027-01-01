@@ -3,7 +3,7 @@ import { getCampaign, getCampaignLock, saveCampaign, safePushDisplayEvent, ensur
 import { listChatTargets, DEFAULT_CHAT_TARGET_ID, isChatTargetConfigured } from "@/lib/aqua/client";
 import { observeTable } from "@/lib/aqua/presence";
 import { runRounds } from "@/lib/aqua/rounds";
-import { effectiveDeadline, projectLive, reportPlayback, setTelling } from "@/lib/campaign/live";
+import { effectiveDeadline, forScreens, projectLive, reportPlayback, setTelling } from "@/lib/campaign/live";
 import { runDungeonMaster, repaintBackdrop, advanceCombatAndRunEnemies, closeBeat, serverLog, serverError, getHousekeepingStatus, retryHousekeepingNow } from "@/lib/aqua/chat";
 import { turnMode, eligiblePlayerIdsInLocation, getActiveLocation, hasStory, ENEMY_SLOT } from "@/lib/campaign/turns";
 import type { Campaign } from "@/lib/campaign/types";
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
       const denied = authorize(campaign, action, body);
       if (denied) return denied;
       if (action === "start" && campaign.status === "active" && (!body.retryOpening || campaign.dmStatus || hasStory(campaign))) {
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
       if (action === "retryFailedTurn" && campaign.dmStatus) return NextResponse.json({ error: "The Weaver is already working." }, { status: 409 });
     }
@@ -201,7 +201,7 @@ export async function POST(request: Request) {
 
         const resuming = campaign.status === "active" && body.retryOpening === true && !campaign.dmStatus && !hasStory(campaign)
           && (body.failureAt || "") === (campaign.narrationFailure?.at || "");
-        if (campaign.status === "active" && !resuming) return NextResponse.json({ campaign });
+        if (campaign.status === "active" && !resuming) return NextResponse.json({ campaign: forScreens(campaign) });
         if (campaign.status !== "lobby" && !resuming) return NextResponse.json({ error: "This adventure has ended." }, { status: 409 });
         if (reconcilePresence(campaign)) await saveCampaign(campaign);
         if (campaign.players.some(p => !p.away && p.status === "Generating profile...")) {
@@ -240,7 +240,7 @@ export async function POST(request: Request) {
           await runDungeonMaster(campaignId, "Party Leader", opener, { hiddenUserMessage: true });
         });
 
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "sway") {
@@ -262,7 +262,7 @@ export async function POST(request: Request) {
         // Pure visual refresh: the scene-director reuses a fitting past backdrop
         // or paints a fresh one. No story turn, so pending choices are untouched.
         const campaign = await repaintBackdrop(campaignId, { force: true });
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "skipTurn") {
@@ -271,23 +271,23 @@ export async function POST(request: Request) {
         ensureLocations(campaign);
         const loc = campaign.locations!.find((l) => l.id === String(body.locationId || "")) || getActiveLocation(campaign) || getFocusedLocation(campaign);
         if (campaign.status !== "active" || turnMode(loc) !== "combat") {
-          return NextResponse.json({ campaign });
+          return NextResponse.json({ campaign: forScreens(campaign) });
         }
         if (reconcilePresence(campaign)) await saveCampaign(campaign);
-        if (!eligiblePlayerIdsInLocation(campaign, loc.id).length) return NextResponse.json({ campaign });
+        if (!eligiblePlayerIdsInLocation(campaign, loc.id).length) return NextResponse.json({ campaign: forScreens(campaign) });
         // A timeout from an earlier TV poll may cross an accepted move.
         const latest = projectLive(campaign).locations?.find(place => place.id === loc.id);
         if (latest?.pendingActions?.[loc.turnState?.activeId || ""]) {
           runRounds(campaignId);
-          return NextResponse.json({ campaign });
+          return NextResponse.json({ campaign: forScreens(campaign) });
         }
-        if (body.auto && body.activeId && body.activeId !== loc.turnState?.activeId) return NextResponse.json({ campaign });
+        if (body.auto && body.activeId && body.activeId !== loc.turnState?.activeId) return NextResponse.json({ campaign: forScreens(campaign) });
         const due = effectiveDeadline(campaign, loc);
-        if (body.auto && (!(Date.now() > Date.parse(due || "")) || (body.deadlineAt && body.deadlineAt !== due))) return NextResponse.json({ campaign });
+        if (body.auto && (!(Date.now() > Date.parse(due || "")) || (body.deadlineAt && body.deadlineAt !== due))) return NextResponse.json({ campaign: forScreens(campaign) });
         if (loc.turnState?.advancePending || loc.turnState?.telling || loc.turnState?.activeId === ENEMY_SLOT || loc.turnState?.foes?.includes(loc.turnState.activeId || "")) {
           // Not a player's turn: something was interrupted, so pick the fight up where it stopped.
           runRounds(campaignId);
-          return NextResponse.json({ campaign });
+          return NextResponse.json({ campaign: forScreens(campaign) });
         }
         const activeId = loc.turnState?.activeId;
         const actor = campaign.players.find((p) => p.id === activeId);
@@ -302,7 +302,7 @@ export async function POST(request: Request) {
         serverLog("API party", `Skipping combat turn for ${campaignId}/${loc.id} (active=${activeId}, auto=${!!body.auto})`);
         const fresh = await advanceCombatAndRunEnemies(campaignId, loc.id, false);
         runRounds(campaignId);
-        return NextResponse.json({ campaign: fresh });
+        return NextResponse.json({ campaign: forScreens(fresh) });
       }
 
       if (action === "leave") {
@@ -310,7 +310,7 @@ export async function POST(request: Request) {
         ensureLocations(campaign);
         const pid = String(body.playerId || "");
         const player = campaign.players.find((p) => p.id === pid);
-        if (campaign.status === "completed" || !player || player.left) return NextResponse.json({ campaign });
+        if (campaign.status === "completed" || !player || player.left) return NextResponse.json({ campaign: forScreens(campaign) });
         leaveSeat(campaign, player, true);
         safePushDisplayEvent(campaign, {
           type: "system", speaker: "SYSTEM", about: [pid], locationId: player.locationId,
@@ -319,7 +319,7 @@ export async function POST(request: Request) {
         await saveCampaign(campaign);
         if (campaign.status === "active") runRounds(campaignId);
         observeTable(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "editMessage") {
@@ -331,7 +331,7 @@ export async function POST(request: Request) {
         if (!message) return NextResponse.json({ error: "Assistant message not found" }, { status: 404 });
         message.content = content;
         await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "editEvent") {
@@ -382,7 +382,7 @@ export async function POST(request: Request) {
 
         await saveCampaign(campaign);
         await archiveTomeEdit(campaign, event);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "resetTurn") {
@@ -392,7 +392,7 @@ export async function POST(request: Request) {
         // Use when a DM call is abandoned mid-retry (server restart, crashed
         // process) and the table is frozen with a permanent "weaving" lock.
         const campaign = await getCampaign(campaignId);
-        if (!campaign.dmStatus) return NextResponse.json({ campaign });
+        if (!campaign.dmStatus) return NextResponse.json({ campaign: forScreens(campaign) });
         serverLog("API party", `Host force-reset a stuck turn for campaign: ${campaignId}`);
         campaign.dmStatus = undefined;
         campaign.dmPhase = undefined;
@@ -403,7 +403,7 @@ export async function POST(request: Request) {
           content: "The host reset a stalled turn — the table is unstuck."
         });
         await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "setBackground") {
@@ -414,7 +414,7 @@ export async function POST(request: Request) {
         }
         campaign.currentImageUrl = url;
         await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "setCharacterVoice") {
@@ -429,7 +429,7 @@ export async function POST(request: Request) {
         if (!voiceId) delete campaign.ttsCharacterVoices[playerId];
         else campaign.ttsCharacterVoices[playerId] = { voiceId, source: "manual", ...((body.delivery || campaign.ttsCharacterVoices[playerId]?.delivery) ? { delivery: body.delivery || campaign.ttsCharacterVoices[playerId]?.delivery } : {}) };
         await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "updateSettings") {
@@ -463,7 +463,7 @@ export async function POST(request: Request) {
           else campaign.ttsCharacterVoices[characterId] = { voiceId, source: "manual", ...((delivery || campaign.ttsCharacterVoices[characterId]?.delivery) ? { delivery: delivery || campaign.ttsCharacterVoices[characterId]?.delivery } : {}) };
         }
         await saveCampaign(campaign);
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "setMusicTheme") {
@@ -477,7 +477,7 @@ export async function POST(request: Request) {
         void logCampaignEvent(campaignId, "INFO", "Host", "Campaign theme override changed", {
           theme: campaign.musicThemeOverride || "automatic"
         });
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "switchModel") {
@@ -505,7 +505,7 @@ export async function POST(request: Request) {
         }
         const previousTargetId = campaign.selectedChatTargetId || DEFAULT_CHAT_TARGET_ID;
         if (previousTargetId === targetId) {
-          return NextResponse.json({ campaign });
+          return NextResponse.json({ campaign: forScreens(campaign) });
         }
         campaign.selectedChatTargetId = targetId === DEFAULT_CHAT_TARGET_ID ? undefined : targetId;
         await saveCampaign(campaign);
@@ -524,7 +524,7 @@ export async function POST(request: Request) {
               ? `after ${campaign.narrationFailure.code || campaign.narrationFailure.status || "a failure"} on ${campaign.narrationFailure.targetId}`
               : "host switch")
         });
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "transferHost") {
@@ -564,7 +564,7 @@ export async function POST(request: Request) {
           toPlayerId: targetPlayerId,
           toName: target.characterName || target.name
         });
-        return NextResponse.json({ campaign });
+        return NextResponse.json({ campaign: forScreens(campaign) });
       }
 
       if (action === "retryHousekeeping") {

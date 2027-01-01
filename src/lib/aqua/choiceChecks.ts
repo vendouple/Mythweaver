@@ -1,8 +1,9 @@
 import type { Campaign, Location, SuggestedAction } from "@/lib/campaign/types";
+import { partialWindow } from "@/lib/tools/dice";
 import { fullRules } from "@/lib/rules/sheet";
 import { normalizeActions } from "./turnPayload";
 
-type ChoiceCheck = SuggestedAction & { dc: number };
+type ChoiceCheck = SuggestedAction & { dc: number; partialWindow?: number; task?: string; steps?: number; onPartial?: string };
 type Plan = { turnId: string; playerId: string; locationId: string; state: string; checks: ChoiceCheck[] };
 
 // A hint for the very next turn only. Nothing private goes on the controller,
@@ -24,10 +25,12 @@ export function extractChecks(groups: unknown, playerId: string): ChoiceCheck[] 
     for (const item of group.actions) {
       if (!item || typeof item !== "object") continue;
       const dc = item.checkDc;
-      delete item.checkDc;
-      if (!playerId || group.playerId !== playerId || !Number.isInteger(dc) || dc < 1 || dc > 20) continue;
+      const window = item.partialWindow, { task, steps, onPartial } = item;
+      for (const key of ["partialWindow", "checkDc", "task", "steps", "onPartial"]) delete item[key];
+      if (!playerId || group.playerId !== playerId || !Number.isInteger(dc) || dc < 1 || dc > 30) continue;
       const [choice] = normalizeActions([item]);
-      if (choice && choice.prompt.length <= 4000) checks.push({ ...choice, dc });
+      if (choice && choice.prompt.length <= 4000) checks.push({ ...choice, dc, ...(window !== undefined && { partialWindow: partialWindow(window) }),
+        ...(typeof task === "string" && task.trim() && { task: task.trim().slice(0, 80) }), ...(Number.isInteger(steps) && { steps }), ...((onPartial === "progress" || onPartial === "cost") && { onPartial }) });
     }
   }
   return checks;
@@ -36,7 +39,7 @@ export function extractChecks(groups: unknown, playerId: string): ChoiceCheck[] 
 // Compare play state, excluding polling timestamps and late portrait/background jobs.
 function stateOf(campaign: Campaign, loc: Location) {
   const hero = campaign.players[0];
-  return JSON.stringify([campaign.difficulty, campaign.rollMode, loc.name, loc.cover, loc.exits, loc.hazards || [], loc.zones, loc.connections,
+  return JSON.stringify([campaign.difficulty, campaign.rollMode, campaign.tasks || [], loc.name, loc.cover, loc.exits, loc.hazards || [], loc.zones, loc.connections,
     loc.objects.map(o => [o.name, o.zoneId, o.state, o.takeable === true, o.kind, o.traits, o.note]),
     campaign.storyCharacters.filter(n => n.locationId === loc.id).map(n => [n.id, n.zoneId, n.status, n.canAct, n.conditions, n.stats || []]),
     hero.zoneId, hero.characterName, hero.inventory, hero.abilities, hero.conditions, hero.stats, hero.status]);
@@ -66,5 +69,6 @@ export function takeCheck(campaign: Campaign, loc: Location) {
   const matches = (choice: SuggestedAction) => choice.title === move.display && choice.prompt === move.action;
   const checks = plan.checks.filter(matches);
   if (checks.length !== 1 || campaign.playerActions[hero.id]?.filter(matches).length !== 1) return;
-  return { playerId: hero.id, dc: checks[0].dc, reason: checks[0].title, d20Mode: "normal" as const };
+  const { title, prompt: _prompt, ...ruling } = checks[0];
+  return { playerId: hero.id, ...ruling, reason: title, d20Mode: "normal" as const };
 }

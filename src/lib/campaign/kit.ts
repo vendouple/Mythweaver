@@ -1,6 +1,6 @@
 import { ABILITIES } from "@/lib/rules/classes";
 import { CONDITIONS } from "@/lib/rules/spells";
-import type { Attack, Player } from "./types";
+import type { Attack, FoePhase, Player } from "./types";
 
 /** What a hero carries, read as things to fight with. Pure, shared by server and phones. */
 
@@ -17,12 +17,23 @@ export function splitEntry(entry: string): { name: string; detail?: string } {
 }
 
 const NOT_A_WEAPON = /\b(ammo|ammunition|bullets?|shells|magazines?|arrows|bolts|quiver|sheath|scabbard|holster|oil|whetstone|permit|licen[cs]e|manual|parts?|kit)\b/i;
-const WEAPONS: Array<[RegExp, string, boolean?]> = [
-  [/\b(great\s?(sword|axe|club)|two-handed \w+|halberd|maul|chainsaw|glaive)\b/i, "1d12"],
-  [/\b(rifle|longbow|crossbow|carbine|shotgun|blaster rifle|launcher|cannon|harpoon gun)\b/i, "1d10", true],
-  [/\b(pistol|gun|revolver|handgun|sidearm|bow|sling|blaster|laser|phaser|taser|throwing \w+|javelins?)\b/i, "1d8", true],
-  [/\b(\w*sword|\w*blade|axe|hatchet|mace|war\s?hammer|hammer|spear|trident|katana|rapier|sabre|saber|cutlass|machete|bat|club|pipe|wrench|crowbar|scythe|flail|whip|pickaxe|harpoon|cleaver)\b/i, "1d8"],
-  [/\b(knife|dagger|shiv|scalpel|staff|quarterstaff|cane|baton|claws|stiletto|brass knuckles)\b/i, "1d6"],
+const WEAPONS: Array<[RegExp, string, string, boolean?]> = [
+  [/\b(rocket launcher|grenade launcher|missile launcher|launcher|cannon|railgun)\b/i, "3d8", "explosive", true],
+  [/\b(shotgun)\b/i, "2d6", "piercing", true],
+  [/\b(great\s?club|maul)\b/i, "1d12", "bludgeoning"],
+  [/\b(great\s?(sword|axe)|two-handed \w+|halberd|chainsaw|glaive)\b/i, "1d12", "slashing"],
+  [/\b(blaster rifle|laser rifle|plasma \w+)\b/i, "1d10", "energy", true],
+  [/\b(rifle|longbow|crossbow|carbine|harpoon gun)\b/i, "1d10", "piercing", true],
+  [/\b(blaster|laser|phaser|taser)\b/i, "1d8", "energy", true],
+  [/\b(sling)\b/i, "1d8", "bludgeoning", true],
+  [/\b(pistol|gun|revolver|handgun|sidearm|bow|throwing \w+|javelins?)\b/i, "1d8", "piercing", true],
+  [/\b(wand)\b/i, "1d8", "magic", true],
+  [/\b(mace|war\s?hammer|hammer|bat|club|pipe|wrench|crowbar|flail)\b/i, "1d8", "bludgeoning"],
+  [/\b(spear|trident|rapier|harpoon|pickaxe)\b/i, "1d8", "piercing"],
+  [/\b(\w*sword|\w*blade|axe|hatchet|katana|sabre|saber|cutlass|machete|scythe|whip|cleaver)\b/i, "1d8", "slashing"],
+  [/\b(staff|quarterstaff|cane|baton|brass knuckles)\b/i, "1d6", "bludgeoning"],
+  [/\b(knife|dagger|shiv|scalpel|claws|stiletto)\b/i, "1d6", "piercing"],
+  [/\b(torch)\b/i, "1d4", "fire"],
 ];
 
 const DAMAGE = /^(\d{0,2})d(\d{1,3})([+-]\d{1,3})?$/i;
@@ -50,16 +61,32 @@ export function normalizeAttacks(raw: unknown): Attack[] | undefined {
   return attacks.length ? attacks : undefined;
 }
 
-const UNARMED: Attack = { name: "Bare hands", damage: "1d4" };
+/** Words for kinds of harm, as given. */
+export const harmWords = (list: unknown) => (Array.isArray(list) && list.length ? list.map((w) => String(w).toLowerCase().slice(0, 24)).slice(0, 8) : undefined);
+
+/** How a boss changes, most health first. */
+export function normalizePhases(raw: unknown): FoePhase[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const phases = raw.flatMap((p): FoePhase[] => {
+    const at = Math.round(Number(p?.at)), defense = Number(p?.defense), attacks = normalizeAttacks(p?.attacks);
+    if (!p || typeof p !== "object" || !(at >= 1 && at <= 99) || typeof p.name !== "string" || !p.name.trim()) return [];
+    return [{ at, name: p.name.replace(/\s+/g, " ").trim().slice(0, 90), ...(defense > 0 ? { defense: Math.max(5, Math.min(25, Math.round(defense))) } : {}), ...(attacks ? { attacks } : {}),
+      // An empty list is meaningful here: the old weakness or armour is gone.
+      ...Object.fromEntries((["resists", "weak", "immune"] as const).filter((k) => Array.isArray(p[k])).map((k) => [k, harmWords(p[k]) || []])) }];
+  }).sort((a, b) => b.at - a.at).slice(0, 4);
+  return phases.length ? phases : undefined;
+}
+
+const UNARMED: Attack = { name: "Bare hands", damage: "1d4", type: "bludgeoning" };
 
 /** What this hero can hit with: what the storyteller set down, else what is in their hands. */
 export function weaponsOf(player: Pick<Player, "inventory" | "attacks">): Attack[] {
-  if (player.attacks?.length) return player.attacks;
+  if (player.attacks?.length) return player.attacks.some((a) => a.name === UNARMED.name) ? player.attacks : [...player.attacks, UNARMED];
   const found = player.inventory.flatMap((entry): Attack[] => {
     const { name } = splitEntry(entry);
     if (NOT_A_WEAPON.test(name)) return [];
     const kind = WEAPONS.find(([pattern]) => pattern.test(name));
-    return kind ? [{ name: name.slice(0, 48), damage: kind[1], ...(kind[2] ? { ranged: true } : {}) }] : [];
+    return kind ? [{ name: name.slice(0, 48), damage: kind[1], type: kind[2], ...(kind[3] ? { ranged: true } : {}) }] : [];
   });
   return [...found.slice(0, 4), UNARMED];
 }

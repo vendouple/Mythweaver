@@ -45,29 +45,39 @@ export function rollD20Mode(mode: "normal" | "advantage" | "disadvantage" = "nor
   return { notation: `1d20${bonus} ${mode}`, rolls, modifier, total: chosen + modifier };
 }
 
-/**
- * Judge a d20 check against a DC with a full outcome spectrum.
- * Difficulty gates partial successes: easy/medium allow them; hard/insane do not
- * (a near-miss is still a failure under pressure).
- */
+/** The DM sets the near-miss window before the throw. Full rules use zero. */
+export function partialWindow(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 4 ? value : 2;
+}
+
+export function lightDamage(total: number, graze: boolean): number {
+  return Math.max(1, graze ? Math.floor(total / 2) : total);
+}
+
+/** The best a plain d20 can show. */
+const DIE = 20;
+
 export function judgeD20Outcome(opts: {
   total: number;
   natural?: number;
   dc?: number;
-  difficulty?: Difficulty | string;
+  partialWindow?: number;
+  /** The ruling before campaign difficulty. Above 20 even a perfect throw may fall short. */
+  baseDc?: number;
 }): { outcome?: DiceOutcome; margin?: number } {
-  const { total, natural, dc, difficulty } = opts;
+  const { total, natural, dc } = opts;
+  // The best that can be had, without granting what was out of reach.
+  if (natural === 20 && dc !== undefined && total < dc && (opts.baseDc ?? 0) > DIE) return { outcome: "partial-success", margin: total - dc };
   if (natural === 20) return { outcome: "critical-success", margin: dc !== undefined ? total - dc : undefined };
   if (natural === 1) return { outcome: "critical-failure", margin: dc !== undefined ? total - dc : undefined };
   if (dc === undefined || !Number.isFinite(dc)) return {};
 
   const margin = total - dc;
-  const allowPartial = difficulty === "easy" || difficulty === "medium" || !difficulty;
 
   if (margin >= 5) return { outcome: "strong-success", margin };
   if (margin >= 0) return { outcome: "success", margin };
   if (margin >= -4) {
-    return { outcome: allowPartial ? "partial-success" : "failure", margin };
+    return { outcome: margin >= -partialWindow(opts.partialWindow) ? "partial-success" : "failure", margin };
   }
   return { outcome: "hard-failure", margin };
 }
@@ -86,16 +96,23 @@ export function difficultyDcBias(difficulty?: Difficulty | string): number {
 export const foeDcBias = (difficulty?: Difficulty | string) => 0 - difficultyDcBias(difficulty);
 
 /**
- * The highest EFFECTIVE d20 DC that still leaves a check winnable, per
- * difficulty. A plain d20 tops out at 20, so any DC above 20 can only be beaten
- * by the nat-20 auto-crit — i.e. it is effectively impossible. This ceiling
- * pulls an over-tuned effective DC back into the possible range so a roll has a
- * real chance. Harder difficulties allow a steeper (but never impossible) wall.
- * `modifier` (real sheet/damage bonuses baked into the notation) raises the
- * ceiling in lockstep, since the roll's max total is 20 + modifier.
+ * The number to reach once campaign difficulty has had its one say. The DM's own
+ * ruling is never lowered: a base above 20 stays beyond a plain die. Difficulty
+ * alone does not make a possible task impossible, so a base up to 20 stops at
+ * the best total this roll can show.
  */
-export function clampD20Dc(dc: number, difficulty: Difficulty | string | undefined, modifier = 0): number {
-  const ceilByDifficulty: Record<string, number> = { easy: 15, medium: 18, hard: 20, insane: 20 };
-  const ceiling = (ceilByDifficulty[String(difficulty)] ?? 18) + Math.max(0, modifier);
-  return Math.min(dc, ceiling);
+export function effectiveDc(base: number, difficulty: Difficulty | string | undefined, foe = false, modifier = 0): number {
+  const shifted = base + (foe ? foeDcBias : difficultyDcBias)(difficulty);
+  return Math.max(2, base <= DIE ? Math.min(shifted, DIE + Math.max(0, modifier)) : shifted);
+}
+
+/** How often a d20 reaches a number, 0 to 1. A 20 always does and a 1 never does. */
+export function chanceToHit(dc: number, modifier = 0): number {
+  return Math.max(1, Math.min(19, 21 - (dc - modifier))) / 20;
+}
+
+/** The average of dice such as 2d6+3. */
+export function averageOf(notation: string): number {
+  const m = notation.replace(/\s+/g, "").match(dicePattern);
+  return m ? Number(m[1] || 1) * (Number(m[2]) + 1) / 2 + Number(m[3] || 0) : Number(notation) || 0;
 }

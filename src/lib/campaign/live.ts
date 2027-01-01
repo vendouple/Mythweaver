@@ -171,6 +171,12 @@ export function projectLive(campaign: Campaign): Campaign {
   copy.telling = t?.telling;
   const shown = copy.locations?.find((l) => l.id === copy.focusedLocationId) || copy.locations?.[0];
   if (shown) { copy.turnState = shown.turnState; copy.pendingActions = shown.pendingActions; }
-  return copy;
+  return forScreens(copy);
+}
+
+/** Without the storyteller's own notes and what a boss still has up its sleeve. Never save this. */
+export function forScreens(campaign: Campaign): Campaign {
+  return { ...campaign, tasks: undefined, chronicle: undefined, threads: undefined, storyline: undefined,
+    storyCharacters: campaign.storyCharacters?.map((c) => (c.phases ? { ...c, phases: undefined } : c)) };
 }
 

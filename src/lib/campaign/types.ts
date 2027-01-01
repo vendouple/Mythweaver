@@ -125,6 +125,27 @@ export type Attack = {
   more?: string;
 };
 
+/** How a boss changes once its health falls to `at` percent. Each happens once. */
+export type FoePhase = { at: number; name: string; defense?: number; attacks?: Attack[]; resists?: string[]; weak?: string[]; immune?: string[] };
+
+/** Progress on an obstacle that takes more than one action. See tasks.ts. */
+export type Task = {
+  id: string;
+  name: string;
+  locationId?: string;
+  /** Steps in all, and how many are behind them. */
+  size: number;
+  done: number;
+  /** `ready`: one more action finishes it without a roll. */
+  status: "open" | "ready" | "done" | "failed";
+  note?: string;
+  last?: { outcome: string; dc?: number; playerId?: string; /** The declared action it came from: one action, one throw. */ turn?: string };
+  updatedAt: string;
+};
+
+/** One stretch of the saga, folded away by housekeeping and brought back when it matters again. */
+export type Chapter = { id: string; title: string; text: string; /** People and places in it. */ names: string[]; createdAt: string };
+
 /** What a foe means to do on its next turn. Everyone at the table can see it. */
 export type FoePlan = { text: string; move: "attack" | "defend" | "other"; targetId?: string };
 
@@ -176,8 +197,11 @@ export type StoryCharacter = {
   defense?: number;
   attacks?: Attack[];
   plan?: FoePlan;
-  /** Full D&D only: bonus on every saving throw, and which kinds of harm hurt less, more or not at all. */
+  /** Rules-light only: what changes as it is worn down. */
+  phases?: FoePhase[];
+  /** Full D&D only: bonus on every saving throw. */
   saves?: number;
+  /** Which kinds of harm hurt less, more or not at all. */
   resists?: string[];
   weak?: string[];
   immune?: string[];
@@ -343,6 +367,8 @@ export type Location = {
   pendingActions?: Record<string, PendingAction>;
   /** Shared choices offered to the group here. */
   partyActions?: SuggestedAction[];
+  /** How things stood here when the story last left. */
+  lastSeen?: string;
   /** When this group's story last moved on. The longest waiting group goes next. */
   lastBeatAt?: string;
   createdAt: string;
@@ -359,8 +385,8 @@ export type MessageSegment = {
  *   critical-success  – natural 20
  *   strong-success    – beat DC by 5+
  *   success           – meet/beat DC by 0–4
- *   partial-success   – miss by 1–4 (progress with a cost) — only when difficulty allows
- *   failure           – miss by 1–4 (or any miss when partials are off)
+ *   partial-success   - within the declared window (default 2), below DC
+ *   failure           - miss by 1-4 outside the window
  *   hard-failure      – miss by 5+
  *   critical-failure  – natural 1
  */
@@ -616,6 +642,12 @@ export type Campaign = {
   moveReceipts?: string[];
   /** Recent server-resolved strikes, keyed by action/turn and strike ID to avoid duplicate damage. */
   attackReceipts?: Array<{ key: string; signature: string; result: Record<string, unknown> }>;
+  /** Unfinished and recent work, kept between turns. */
+  tasks?: Task[];
+  /** Older stretches of the story, each kept as it was first summed up. */
+  chronicle?: Chapter[];
+  /** Promises, debts and questions the story still owes an answer. */
+  threads?: string[];
   id: string;
   title: string;
   joinCode: string;
@@ -734,6 +766,9 @@ export type Campaign = {
     cooldownUntil?: string;
     /** Bucketed fingerprint of the input at the last failed attempt — see housekeepingReasons(). */
     lastFailedFingerprint?: string;
+    /** Roster and memory size after the last success, so only real growth asks for another sweep. */
+    npcCount?: number;
+    memoryChars?: number;
     /** Which thresholds triggered the last attempt, e.g. ["messages=61", "npcs=9"]. */
     lastReasons?: string[];
     /** How many stale messages the last attempt was going to fold into the summary. */
