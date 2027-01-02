@@ -142,7 +142,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
     type: "function",
     function: {
       name: "write_campaign_file",
-      description: "Write notes or memory to a text file in this campaign's safe storage folder. For quest_log.md, write only current active player-facing objectives; never include hidden win/loss conditions, future twists, or full story arcs.",
+      description: "Write notes or memory to a text file in this campaign's safe storage folder. For quest_log.md, write only the goal and 2-4 short things left to do; never include hidden win/loss conditions, future twists, lore or finished tasks.",
       parameters: {
         type: "object",
         required: ["path", "content"],
@@ -162,7 +162,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
         type: "object",
         properties: {
           currentScene: { type: "string", description: "SHORT label (a few words) for the current physical location, e.g. 'The Ashlands' or 'Haven Arcology Outskirts'. Never backstory, lore, or prose — that belongs in story[] beats and overview." },
-          overview: { type: "string", description: "Brief TV overview of the current situation. Do not include controller choices here." },
+          overview: { type: "string", description: "1-2 plain sentences the players read: where they are and what is in front of them. No controller choices." },
           memory: { type: "string" },
           currentImageUrl: { type: "string", description: "Set the current TV background scene by specifying its URL. Use this to cycle back to a previously generated background URL from the context instead of calling generate_image." },
           displayEvents: {
@@ -233,7 +233,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
                 playerId: { type: "string" },
                 playerName: { type: "string" },
                 inventory: { type: "array", items: { type: "string" } },
-                abilities: { type: "array", items: { type: "string" } },
+                abilities: { type: "array", items: { type: "string" }, description: "Each \"Name: what it does\", at most 12 words after the name." },
                 notes: { type: "string" },
                 characterName: { type: "string" },
                 status: { type: "string", description: "Free-text flavor line (e.g. 'Bleeding', 'Ready')." },
@@ -285,7 +285,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
                 locationId: { type: "string", description: "Move this NPC/enemy to a different tracked location (id from the locations list). New NPCs default to the party's current location automatically — only set this to introduce one elsewhere, or to move an existing one when it follows/relocates." },
                 zoneId: { type: "string", description: "Move this NPC/enemy to a narrative zone within their current location." },
                 inventory: { type: "array", items: { type: "string" } },
-                abilities: { type: "array", items: { type: "string" } },
+                abilities: { type: "array", items: { type: "string" }, description: "Each \"Name: what it does\", at most 12 words after the name." },
                 stats: {
                   type: "array",
                   description: "Enemy/NPC HP and stats. Seed HP the moment a foe appears so hits have something to subtract. maxValue optional (kept if omitted).",
@@ -370,9 +370,9 @@ export const toolDefinitions: AquaToolDefinition[] = [
           kind: { type: "string", enum: ["victory", "defeat", "bittersweet", "escape", "draw", "cliffhanger"], description: "victory = party won; defeat = party lost/dead/failed; bittersweet = mixed; escape = survived by fleeing; draw = stalemate, neither side prevailed; cliffhanger = the story cuts off mid-breath, deliberately unresolved (use for season-finale style stops)." },
           title: { type: "string", description: "Short credits title, e.g. 'The Fat Man Falls' or 'Veridia Burns'." },
           summary: { type: "string", description: "1-3 sentence epilogue shown on the outro. For cliffhangers, end it on the unresolved question." },
-          worldFate: { type: "string", description: "ONE short line on what became of the WORLD/place itself, not the party — the outro shows the campaign's world meeting this fate, and this is its caption. Concrete and specific to this saga, e.g. 'Aethelgard went dark, and the dark was its own.' Max ~140 chars." },
+          worldFate: { type: "string", description: "ONE short line on what became of the WORLD/place itself, not the party — the outro shows the campaign's world meeting this fate, and this is its caption. Concrete and specific to this saga, e.g. 'Aethelgard was rebuilt, but nobody lives near the gate any more.' Max ~140 chars." },
           legacy: { type: "string", description: "One concrete consequence of a party choice that outlasts this ending. Even in defeat, name what they changed, whom they reached, or what their last stand cost. Stay faithful to the record. Omit when unknown. Max 180 characters." },
-          epitaph: { type: "string", description: "A short closing line held on the final frame — the last words the table reads. Max ~110 chars." },
+          epitaph: { type: "string", description: "A short, plain closing line held on the final frame, about something that really happened. Max ~110 chars." },
           highlights: { type: "array", items: { type: "string" }, description: "Optional bullet lines for credits (key moments, final fates)." },
           stats: {
             type: "array",
@@ -507,7 +507,7 @@ export const toolDefinitions: AquaToolDefinition[] = [
         properties: {
           id: { type: "string", description: "Existing location id to edit, or a new id to create. Omit to edit the focused location." },
           name: { type: "string", description: "Short place name, e.g. 'Relay Station Antechamber'." },
-          description: { type: "string", description: "What the place looks/feels like." },
+          description: { type: "string", description: "1-2 plain sentences the players may read: what kind of place it is and what stands out." },
           objects: {
             type: "array",
             description: "Things physically here: loot, interactables, props. Only listed things exist. Entries are added or updated by name; anything you leave out stays as it was.",

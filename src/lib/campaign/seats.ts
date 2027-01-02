@@ -40,13 +40,16 @@ export function resolveAbout(campaign: Pick<Campaign, "players">, raw: unknown, 
     return campaign.players.find((p) => p.id.toLowerCase() === wanted || heroName(p).toLowerCase() === wanted || p.name.toLowerCase() === wanted);
   };
   const tagged = (Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : []).flatMap((item) => (typeof item === "string" ? find(item)?.id ?? [] : []));
-  const spoken = find(speaker)?.id;
+  const spoken = find(speaker)?.id, playing = campaign.players.filter((p) => !p.away);
+  const lone = playing.length === 1 && /^(narrator)?$/i.test(speaker.trim()) ? playing[0] : undefined;
   const ids = tagged.length ? tagged : [
     ...(spoken ? [spoken] : []),
     ...campaign.players.filter((p) => {
       const full = heroName(p), first = full.split(/\s+/)[0];
       // A first name counts only when no one else at the table shares it.
       const unique = campaign.players.filter((other) => heroName(other).split(/\s+/)[0].toLowerCase() === first.toLowerCase()).length === 1;
+      // A lone hero is told the story as "you".
+      if (lone === p && /\byou(r|rs|rself)?\b/i.test(content)) return true;
       return mentions(content, full) || (unique && first.length > 2 && mentions(content, first));
     }).map((p) => p.id),
   ];

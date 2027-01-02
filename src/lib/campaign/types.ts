@@ -847,6 +847,8 @@ export type Campaign = {
   showQuestOnController?: boolean;
   showPartyInventories?: boolean;
   showPartyAbilities?: boolean;
+  /** Whether pointing at a hero on the TV lists their abilities. Unset means yes. */
+  showHeroAbilities?: boolean;
   showNpcInventories?: boolean;
   showNpcAbilities?: boolean;
   /**

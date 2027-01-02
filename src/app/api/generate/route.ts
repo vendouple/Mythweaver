@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { campaignWriting, castWriting, heroWriting } from "@/lib/aqua/voice";
 import { aquaConfig, aquaFetch, extractToolArgs, singleToolChoice } from "@/lib/aqua/client";
 import { listCampaigns, getCampaign } from "@/lib/campaign/store";
 import { serverLog, serverError } from "@/lib/aqua/chat";
@@ -101,7 +102,7 @@ const CAMPAIGN_TOOL = {
     required: ["title", "startingStory"],
     properties: {
       title: { type: "string", description: "The campaign title." },
-      startingStory: { type: "string", description: "The starting background story (about 3 paragraphs)." }
+      startingStory: { type: "string", description: "The starting background story (2-3 short paragraphs, 120-200 words)." }
     }
   }
 };
@@ -143,8 +144,8 @@ const CHARACTER_TOOL = {
     required: ["characterName", "personality", "background"],
     properties: {
       characterName: { type: "string" },
-      personality: { type: "string", description: "1 paragraph outlining traits, quirks, flaws." },
-      background: { type: "string", description: "A background backstory (1-2 paragraphs)." }
+      personality: { type: "string", description: "2-4 sentences, under 60 words: how they act, a habit, a flaw." },
+      background: { type: "string", description: "1-2 short paragraphs, under 130 words." }
     }
   }
 };
@@ -184,10 +185,10 @@ export async function POST(request: Request) {
 
       if (!prompt || !prompt.trim()) {
         systemInstruction = isFullRules
-          ? "You are a professional Dungeons & Dragons adventure designer. Generate a creative starting D&D campaign scenario. Provide title and startingStory (about 3 paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open."
+          ? "You are a professional Dungeons & Dragons adventure designer. Generate a creative starting D&D campaign scenario. Provide title and startingStory (2-3 short paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open."
           : isDndCampaign
-            ? "You are a professional Dungeons & Dragons adventure designer. Generate a creative starting D&D campaign scenario with approachable, rules-light handling. Provide title and startingStory (about 3 paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open."
-            : `You are a professional tabletop RPG adventure designer. Generate a creative starting campaign scenario. ${tabletopGuard} Provide title and startingStory (about 3 paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open.`;
+            ? "You are a professional Dungeons & Dragons adventure designer. Generate a creative starting D&D campaign scenario with approachable, rules-light handling. Provide title and startingStory (2-3 short paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open."
+            : `You are a professional tabletop RPG adventure designer. Generate a creative starting campaign scenario. ${tabletopGuard} Provide title and startingStory (2-3 short paragraphs) outlining the setting, initial quest/threat, and atmosphere. Leave player decisions and outcomes open.`;
         userPrompt = seedTitle
           ? `Generate a new starting campaign for the title "${seedTitle}".`
           : "Generate a new starting campaign.";
@@ -202,7 +203,7 @@ export async function POST(request: Request) {
         serverLog("API generate", `Improving campaign backstory (${rulesMode} rules): "${prompt.slice(0, 80)}..."`);
       }
 
-      systemInstruction += titleDirective;
+      systemInstruction += `${titleDirective}\n\n${campaignWriting}`;
 
       const result = await callStructured(systemInstruction, userPrompt, CAMPAIGN_TOOL, "Campaign", seedTitle ? ["title"] : []);
       // The user's chosen title is non-negotiable — enforce it verbatim.
@@ -229,7 +230,9 @@ Campaign length: ${length}
 Create ${sizeGuide} distinct recurring or consequential NPCs across the planned arc. Include a useful mix of allies, enemies, neutral figures, rivals, contacts, authorities, and wildcards as the premise needs. At least one should suit the opening, but not every NPC should appear immediately.
 ${prompt ? "" : "The premise is intentionally sealed. Invent a coherent implied setting and conflict through this cast so the opening can grow around them without exposing it during setup."}
 
-For each character provide name, biography, traits, current motive, initial disposition, story role, broad arrival window, a flexible fictional introduction trigger, and visible physical appearance. Disposition is only an initial attitude and can change through play. Arrival is guidance, not a railroad: never use fixed turn numbers, and allow player choices to delay, advance, transform, or prevent an appearance. Do not reveal hidden identities, allegiances, betrayals, or future events in visible dialogue before they are earned.`;
+For each character provide name, biography, traits, current motive, initial disposition, story role, broad arrival window, a flexible fictional introduction trigger, and visible physical appearance. Disposition is only an initial attitude and can change through play. Arrival is guidance, not a railroad: never use fixed turn numbers, and allow player choices to delay, advance, transform, or prevent an appearance. Do not reveal hidden identities, allegiances, betrayals, or future events in visible dialogue before they are earned.
+
+${castWriting}`;
 
       const result = await callStructured(
         systemInstruction,
@@ -295,12 +298,12 @@ For each character provide name, biography, traits, current motive, initial disp
 
       if (!hasDraft) {
         systemInstruction = isDndCampaign
-          ? `You are a professional D&D writer. Based on the following campaign setting, write a compelling character name, a personality description (1 paragraph outlining traits, quirks, flaws), and a background backstory (1-2 paragraphs) for a player joining the campaign. ${isFullRules ? "Full D&D 5e character concepts are welcome." : "Keep D&D concepts approachable and rules-light."}
+          ? `You help players make D&D characters. Based on the following campaign setting, write a character name, a personality and a background for a player joining the campaign. ${isFullRules ? "Full D&D 5e character concepts are welcome." : "Keep D&D concepts approachable and rules-light."}
 Campaign Title: "${campaignTitle}"
 Campaign Backstory: "${campaignBackstory}"${existingPartyContext}
 
 Provide characterName, personality, and background. Leave future choices to the player.`
-          : `You are a professional tabletop RPG writer. Based on the following campaign setting, write a compelling character name, a personality description (1 paragraph outlining traits, quirks, flaws), and a background backstory (1-2 paragraphs) for a player joining the campaign. ${tabletopGuard} Focus purely on story, role, vibe, and personality traits.
+          : `You help players make tabletop RPG characters. Based on the following campaign setting, write a character name, a personality and a background for a player joining the campaign. ${tabletopGuard} Leave game mechanics out.
 Campaign Title: "${campaignTitle}"
 Campaign Backstory: "${campaignBackstory}"${existingPartyContext}
 
@@ -309,12 +312,12 @@ Provide characterName, personality, and background. Leave future choices to the 
         serverLog("API generate", `Generating starting character for campaign: "${campaignTitle}" (${rulesMode} rules)`);
       } else {
         systemInstruction = isDndCampaign
-          ? `You are a professional D&D writer. Based on the following campaign setting, write or deepen the player's character personality and background backstory, using whatever partial drafts they provide below (they may give only a name). Make them detailed, thematic, and immersive, weaving the character into the campaign and reading the existing cast so they fit alongside them. Keep the player's core identity. Suggest a fitting character name only if none is provided. ${isFullRules ? "Full D&D 5e character concepts are welcome." : "Keep D&D concepts approachable and rules-light."}
+          ? `You help players make D&D characters. Based on the following campaign setting, write or deepen the player's character personality and background backstory, using whatever partial drafts they provide below (they may give only a name). Give them a reason to be in this campaign and make them fit alongside the existing cast. Keep the player's core identity. Suggest a fitting character name only if none is provided. ${isFullRules ? "Full D&D 5e character concepts are welcome." : "Keep D&D concepts approachable and rules-light."}
 Campaign Title: "${campaignTitle}"
 Campaign Backstory: "${campaignBackstory}"${existingPartyContext}
 
 Provide characterName, personality, and background. Leave future choices to the player.`
-          : `You are a professional tabletop RPG writer. Based on the following campaign setting, write or deepen the player's character personality and background backstory, using whatever partial drafts they provide below (they may give only a name). Make them detailed, thematic, and immersive, weaving the character into the campaign and reading the existing cast so they fit alongside them. Keep the player's core identity. ${tabletopGuard} Focus purely on story, role, vibe, and personality traits. Suggest a fitting character name only if none is provided.
+          : `You help players make tabletop RPG characters. Based on the following campaign setting, write or deepen the player's character personality and background backstory, using whatever partial drafts they provide below (they may give only a name). Give them a reason to be in this campaign and make them fit alongside the existing cast. Keep the player's core identity. ${tabletopGuard} Leave game mechanics out. Suggest a fitting character name only if none is provided.
 Campaign Title: "${campaignTitle}"
 Campaign Backstory: "${campaignBackstory}"${existingPartyContext}
 
@@ -323,7 +326,7 @@ Provide characterName, personality, and background. Leave future choices to the 
         serverLog("API generate", `Weaving character for: "${characterName || "Unnamed character"}" (${rulesMode} rules)`);
       }
 
-      systemInstruction += nameDirective;
+      systemInstruction += `${nameDirective}\n\n${heroWriting}`;
 
       const result = await callStructured(systemInstruction, userPrompt, CHARACTER_TOOL, "Character", keepName ? ["characterName"] : []);
       // The player's chosen name is non-negotiable — enforce it even if the

@@ -15,7 +15,7 @@ export function sceneAt(campaign: Campaign, locationId?: string): Campaign {
     backdropScene: loc.backdropScene,
     sceneDescription: loc.description,
     setting: loc.setting,
-    overview: loc.description || campaign.overview,
+    overview: loc.lastSeen || loc.description || campaign.overview,
     ambience: loc.ambience || campaign.ambience,
     turnState: loc.turnState,
     pendingActions: loc.pendingActions,

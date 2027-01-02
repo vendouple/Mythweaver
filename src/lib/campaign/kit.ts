@@ -4,13 +4,10 @@ import type { Attack, FoePhase, Player } from "./types";
 
 /** What a hero carries, read as things to fight with. Pure, shared by server and phones. */
 
-/** "Rope: twenty metres" or "Rope (twenty metres)" as a name and what is said about it. */
+/** "Rope: twenty metres", "Rope — twenty metres" or "Rope (twenty metres)" as a name and what is said about it. */
 export function splitEntry(entry: string): { name: string; detail?: string } {
-  const colon = entry.indexOf(":");
-  if (colon > 0 && colon <= 48) {
-    const detail = entry.slice(colon + 1).trim();
-    if (detail) return { name: entry.slice(0, colon).trim(), detail };
-  }
+  const split = entry.match(/^([^:]{1,48}?)(?::|\s[—–]\s)\s*(\S[\s\S]*)$/);
+  if (split) return { name: split[1].trim(), detail: split[2].trim() };
   const paren = entry.match(/^(.{3,}?)\s*\((.+)\)\s*$/);
   if (paren) return { name: paren[1].trim(), detail: paren[2].trim() };
   return { name: entry.trim() };

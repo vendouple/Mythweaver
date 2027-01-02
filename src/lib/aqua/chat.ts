@@ -1,3 +1,4 @@
+import { abilityRules, heroWriting, questLogRules, tellingPrompt, voiceReminder } from "./voice";
 import { canPlanChecks, extractChecks, rememberChecks, takeCheck } from "./choiceChecks";
 import { buildCampaignContext, plainMessage } from "@/lib/campaign/context";
 import { chapterFrom } from "@/lib/campaign/chronicle";
@@ -131,7 +132,7 @@ Continuity:
 - Seed every foe with HP. Named, speaking or significant foes get their own entries; pool only faceless minions with isGroup:true, count (standing) and maxCount. Decrease count as they fall. An army is never one entry: give its captain and every notable fighter their own, then split the rest by what they do (front line, sharpshooters, riders, healers), about 20 to a unit and at most 5 units, each with its own look, HP and attacks.
 - Set ally:true on NPCs who travel with or fight beside the heroes. Set instantSpeed:true only on someone truly faster than thought.
 - Conditions are shown as light around the portrait, so keep them current in plain words and remove them when they end: stunned, raging, unleashed, burning, frozen, poisoned, cursed, shielded, blessed, invisible.
-- Keep quest_log.md to current public objectives and immediate tasks. On opening write private storyline.md with one beat per chapter (short 2-3, medium 4-6, long 7+, infinite open arcs), possible ending and 'Current: Chapter 1'. Only update at chapter or direction changes. Adapt to choices. Use notes.md or memory/*.md for durable lore. Never copy tracked quantities (HP, ammo, timers, counts) into prose files.
+- ${questLogRules} On opening write private storyline.md with one beat per chapter (short 2-3, medium 4-6, long 7+, infinite open arcs), possible ending and 'Current: Chapter 1'. Only update at chapter or direction changes. Adapt to choices. Use notes.md or memory/*.md for durable lore. Never copy tracked quantities (HP, ammo, timers, counts) into prose files.
 - Location objects, cover, exits, hazards, zones and connections are authoritative. Seed new places via update_location. Record changes. Only inventory and listed objects exist. Do not grant invented gear, cover or loot; deny or require a plausible improvisation check and record success. Use kind other with traits/state for unusual objects.
 - Judge distance between actor and target zoneIds: same = melee, adjacent = one move, farther requires travel or adequate range. Honor established gear/abilities. Track every movement with zoneId/locationId in final updates. Allies follow and the TV cuts along by themselves when a whole group leaves together. New NPCs default to current location. Use move_player for travel to read what is known of the destination before describing it. Travel takes the time its connection says.
 - Plan ahead from context: let unfinished tasks, open threads, the story plan, absent NPCs and what was left behind in a place shape what comes next. Time passes elsewhere too. When something from the past matters and is not in context, call recall_history instead of guessing.
@@ -147,7 +148,7 @@ Endings:
 - Decide the full closing scene first, including reactions and last lines. Settle fallen characters and close quest_log.md. Write credits only from public facts: worldFate a concrete image, legacy a consequence of a choice, epitaph an earlier motif, up to three distinct highlights, only proven stats. Give each player an earned title, actual deed and fate. Honor defeat without undoing it. Follow end_campaign with final story and empty actions.
 
 Performance:
-- Begin with consequences. The TV shows declarations, so skip recaps. Usually 2-6 short beats, fewer for simple replies. Use sensory detail, plain language, varied rhythm and distinct voices. No padding, stock ominous closers or forced danger. A guard can simply stop counting coins and ask who sent you.
+- Begin with consequences. The TV shows declarations, so skip recaps. Usually 2-5 short beats, fewer for simple replies, 4-6 for an opening. No padding or forced danger.
 - Write physical actions and descriptions as NARRATOR prose. Separate actual spoken words under exact introduced character names. Only quote players verbatim as declared. Unintroduced voices remain narration. No speaker prefixes, breath sounds or stage directions in dialogue. Mixed speechParts must cover all words in order. Use markdown sparingly.
 - Tag heroes in about and supply playerResults per actor. Offer 1-4 distinct grounded choices per able present hero here, including talk or investigation when plausible. Titles <=48 characters; short first-person attempts, never guaranteed outcomes. No choices for away/incapacitated heroes or ended campaigns. partyActions only for shared moves, otherwise [].
 - Always include direction with concrete physical scene, setting, backdrop, music and combat. Keep art only if it actually depicts the place. Reuse by image ID or give a new self-contained visual prompt for a different area. Never duplicate pending work.`;
@@ -161,7 +162,7 @@ const lightDicePrompt = `Rules-light dice:
 - Foes: establish fair numbers from who they are, then suit campaign difficulty through tactics, teamwork, numbers, accuracy, damage, reinforcements, hazards and scarce resources, and HP last. Easy forgives and telegraphs. Medium is believable and balanced. Hard foes are stronger and punish mistakes. Insane foes are lethal and clever, yet beatable by wit. Difficulty already shifts to-hit on both sides, so check the odds start_combat returns. Once the table has fought a foe its numbers hold unless the story changes them (change).
 - Harm outside the app's own fight: resolve_attack for a blow, apply_damage for blasts, falls, scenery and improvised harm. Both apply HP; never repeat it. Judge damage by weapon, place and situation. A called shot has a higher dc set beforehand and a concrete effect on a hit. Heroes graze within 2 for half, foes never graze, misses do nothing, critical hits double dice only.`;
 
-const turnChecklistPrompt = `Finish with narrate_turn. Use real arrays and objects, never encoded strings. playerActions is [{playerId,actions:[{title,prompt}]}]. Use exact ids. Omit unchanged fields and unnecessary prose. Include direction.music and direction.combat even when keeping the scene. Only if native tools are unavailable, return the same object as bare JSON.`;
+const turnChecklistPrompt = `Finish with narrate_turn. Use real arrays and objects, never encoded strings. playerActions is [{playerId,actions:[{title,prompt}]}]. Use exact ids. Omit unchanged fields and unnecessary prose. Always write a fresh overview. Include direction.music and direction.combat even when keeping the scene. Only if native tools are unavailable, return the same object as bare JSON.`;
 
 const tabletopRulesPrompt = `CAMPAIGN TYPE: STANDARD TABLETOP RPG (NOT D&D)
 This is a broad tabletop roleplaying campaign. Preserve the genre, era, and tone from the setup.
@@ -169,7 +170,7 @@ This is a broad tabletop roleplaying campaign. Preserve the genre, era, and tone
 - Do NOT introduce D&D races, classes, spells, spell slots, rests, armor classes, alignments, or standard attributes unless the setup or player explicitly asks for them.
 - Character sheets should use story-first gear, specialties, conditions, and simple custom traits that match the premise.
 - Use simple d20 checks only when risk matters, and narrate outcomes without D&D mechanical jargon.
-- Keep the experience cinematic, rules-light, and setting-faithful.`;
+- Keep it rules-light and true to the setting.`;
 
 const dndCasualRulesPrompt = `CAMPAIGN TYPE: DUNGEONS & DRAGONS, RULES-LIGHT (IMPORTANT)
 This is a D&D campaign with approachable, rules-light handling.
@@ -204,8 +205,8 @@ const actionItemSchema = {
   type: "object",
   required: ["title", "prompt"],
   properties: {
-    title: { type: "string", description: "Short button label shown on the phone." },
-    prompt: { type: "string", description: "One concise first-person attempt." }
+    title: { type: "string", description: "Short button label in plain words, starting with a verb, e.g. 'Talk to the clerk'." },
+    prompt: { type: "string", description: "One short first-person sentence, as a player would say it, e.g. 'I ask the clerk who rented the room.'" }
   }
 } as const;
 
@@ -227,12 +228,12 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
     description: "Finish once with story and final state. Read all outcome tools first. Only independent writes or ambience/effects may precede this in the same response.",
     parameters: {
       type: "object",
-      required: ["story", "direction"],
+      required: ["story", "overview", "direction"],
       properties: {
         story: {
           type: "array",
           minItems: 1,
-          description: "Ordered cinematic beats, each SHORT (1-3 sentences). speaker = NARRATOR, SYSTEM, an NPC name, or a player character's exact name.",
+          description: "What happens, in order, as a game master would say it. Each beat SHORT (1-3 plain sentences). speaker = NARRATOR, SYSTEM, an NPC name, or a player character's exact name.",
           items: {
             type: "object",
             required: ["speaker", "content"],
@@ -266,7 +267,7 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
         memory: { type: "string", description: "Replace durable memory only when it changes." },
         title: { type: "string" },
         currentScene: { type: "string", description: "SHORT label (a few words) for the current physical location, e.g. 'The Ashlands' or 'Haven Arcology Outskirts'. Never backstory, lore, or prose — that belongs in story[] beats and overview." },
-        overview: { type: "string", description: "Brief TV overview of the situation. No controller choices here." },
+        overview: { type: "string", description: "What the TV shows while players decide: 1-2 plain sentences on where they are and what is in front of them right now. New information only if it was in story. No scenery list, no choices." },
         playerActions: {
           type: "array",
           description: "Per-player controller buttons (1-4 each). Empty for a player who is incapacitated/dead or when the campaign ended.",
@@ -317,7 +318,7 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               instantSpeed: { type: "boolean", description: "True only for a hero whose power is instant speed. In a fight they may act once on another's turn, then miss their next one." },
               canAct: { type: "boolean", description: "False when stunned/incapacitated/dead — locks their controller." },
               inventory: { type: "array", items: { type: "string" } },
-              abilities: { type: "array", items: { type: "string" } },
+              abilities: { type: "array", items: { type: "string" }, description: "Each \"Name: what it does\", at most 12 words after the name." },
               notes: { type: "string" },
               color: { type: "string" },
               defense: { type: "number", description: "Rules-light: only when armour, powers or the story change how hard they are to hit. 10 is ordinary." },
@@ -358,7 +359,7 @@ const narrationTool = (planChecks: boolean): AquaToolDefinition => ({
               intentMove: { type: "string", enum: ["attack", "defend", "other"], description: "attack and defend are played by the app; other is told by you at the end of the round." },
               intentTarget: { type: "string", description: "Hero id the foe is after." },
               inventory: { type: "array", items: { type: "string" } },
-              abilities: { type: "array", items: { type: "string" } },
+              abilities: { type: "array", items: { type: "string" }, description: "Each \"Name: what it does\", at most 12 words after the name." },
               stats: { type: "array", items: statSchema }
             }
           }
@@ -508,9 +509,9 @@ export async function runDungeonMaster(campaignId: string, playerName: string, a
     const finalTool = planChecks ? soloNarrationTool : narrateTurnTool;
     const resolved = !!options.settled || !!checkResult;
     const messages: AquaMessage[] = [
-      { role: "system", content: [systemPrompt, atmosphereDirective(), campaignRulesPrompt(campaign), !fullRules(campaign) && !options.settled && lightDicePrompt].filter(Boolean).join("\n\n") },
+      { role: "system", content: [systemPrompt, tellingPrompt(campaign), atmosphereDirective(), campaignRulesPrompt(campaign), !fullRules(campaign) && !options.settled && lightDicePrompt].filter(Boolean).join("\n\n") },
       { role: "system", content: buildCampaignContext(campaign, options.hiddenUserMessage ? options.transcriptOffset : 1) },
-      { role: "system", content: [turnChecklistPrompt, pacingDirective(acting.length)].filter(Boolean).join("\n") },
+      { role: "system", content: [turnChecklistPrompt, pacingDirective(acting.length), voiceReminder(campaign)].filter(Boolean).join("\n") },
       { role: "user", name: playerName, content: action }
     ];
     if (campaign.ttsEnabled !== false && ttsApiConfig().apiKey) messages.splice(3, 0, { role: "system", content: "Voice casting: for the narrator and each character first speaking, optionally put voiceId on that story beat. Choose a suitable catalog voice or voiceId none for ANY character whose intended voice cannot be represented. Omission leaves uncast dialogue silent; never force the nearest voice or invent acoustic traits from IDs. Catalog style labels are coarse hints, not proof of accent, texture, age or personality. Voices may be shared if they genuinely fit. Use voiceDelivery natural by default, or robotic only for an established mechanical delivery. A robot may speak naturally or remain text-only. Fit the established character, not assumptions from a name. Keep each speaker consistent; never override a manual assignment. Put dialogue in separate beats using that character name, and use NARRATOR for prose. Always narrate actions and descriptions with the narrator voice. A named character heading does not make their physical actions dialogue. For a mixed beat supply speechParts with narrator/character roles covering all words exactly in order. Actual character speech uses their voice. Only cast introduced speaking characters, never a future character. Delivery instructions supported: " + ttsApiConfig().supportsInstructions + ". If false, voiceDelivery cannot change the audio; choose none for a speaker requiring an unavailable delivery (including mechanical speech) instead of pretending the voice fits. Available API voices: " + JSON.stringify(voiceCatalog()) + ". Narrator: " + narratorVoice(campaign) + ". Existing character assignments: " + JSON.stringify(campaign.ttsCharacterVoices || {}) });
@@ -2960,11 +2961,11 @@ export async function runProfileGeneration(campaignId: string, playerId: string,
     ? "Create a D&D-appropriate fantasy adventurer."
     : "Preserve the campaign's actual genre, era, and tone. Do not add D&D fantasy races, classes, magic, medieval gear, or standard attributes unless the setup or player explicitly included them.";
   const inventoryInstruction = isDndCampaign
-    ? "starting adventuring items that fit their class/archetype and the campaign"
-    : "starting gear, clues, contacts, tools, or resources that fit the campaign premise and the player's concept";
+    ? "4-7 starting adventuring items that fit their class/archetype and the campaign, a few words each"
+    : "4-7 things they carry that fit the premise and the player's concept, a few words each. Objects only, no clues or contacts";
   const abilitiesInstruction = isDndCampaign
-    ? "starting abilities, talents, class features, or spells"
-    : "simple story-first specialties, edges, training, or useful traits";
+    ? `starting abilities, talents, class features, or spells. ${abilityRules}`
+    : `simple specialties, training, or useful traits. ${abilityRules}`;
   const statsInstruction = isFullRules
     ? "- Return only HP exactly as given. The app keeps every other D&D number on the hero's sheet."
     : isDndCampaign
@@ -2975,20 +2976,22 @@ export async function runProfileGeneration(campaignId: string, playerId: string,
   const who = player.sheet ? `\nThis hero IS a level ${player.sheet.level} ${ancestryOf(player.sheet.ancestry).name} ${classOf(player.sheet.className).name}. Backstory, looks and portrait must show it. They already carry: ${player.inventory.join(", ")}. Return ONLY one or two personal keepsakes in inventory (no weapons, armor or potions; the app keeps the rest), and leave abilities empty: the app lists class features and spells.` : "";
 
   const systemInstruction = `You are a character generation assistant for a ${modeBrief} campaign.
-Your only job is to forge a detailed character profile (backstory, stats, inventory, abilities, notes, color, status) and generate a matching character portrait.
+Your only job is to write a character profile (backstory, stats, inventory, abilities, notes, color, status) and generate a matching character portrait.
 ${genreGuard}${who}
+
+${heroWriting}
 
 1. Call generate_image to create a close-up portrait of the character.
 2. Return a JSON object with a single key 'playerUpdates' containing the completed player profile details:
    - characterName: ${isSurprise ? "generate a creative name" : `MUST be exactly "${submittedCharacterName}". Do not rename, improve, translate, or decorate it.`}
-   - background: ${isSurprise ? "generate a detailed background backstory" : "polished/expanded backstory matching their background input"}
-   - personality: ${isSurprise ? "generate a thematic personality" : "polished/expanded personality matching their personality input"}
+   - background: ${isSurprise ? "write their background" : "the player's background input, cleaned up and filled in"}
+   - personality: ${isSurprise ? "write their personality" : "the player's personality input, cleaned up and filled in"}
    - portraitUrl: omit this field; generate_image queues the portrait and the server attaches it later. Never invent a URL or wait for one.
    - portraitPrompt: the prompt used for image generation
    - status: "Ready"
    - inventory: ${inventoryInstruction}
    - abilities: ${abilitiesInstruction}
-   - notes: private character sheet notes (e.g., character description, traits, quirks ${isFullRules ? ", class description" : ""})
+   - notes: private notes, 1-3 short sentences: what they look like and anything the player should remember${isFullRules ? ", including their class" : ""}
    - color: a thematic CSS color name (e.g. green, orange, cyan, gold)
    - stats: starting stats. 
      - HP: value ${hpNow}, maxValue ${hpNow}, color "red".

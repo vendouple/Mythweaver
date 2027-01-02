@@ -21,7 +21,7 @@ export type Peek = { id: string; at: "party" | "left" | "right"; x: number; y: n
  */
 export default function Profile({ campaign, one, peek, looks, view }: { campaign: Campaign; one: Fighter; peek: Peek; looks: Look[]; /** A hero's move this round, as far as it may be shown. */ view?: SeatView }) {
   const npc = isFoe(campaign, one) ? one : undefined, foe = !!npc && !!campaign.locations?.some((l) => l.turnState?.foes?.includes(npc.id)), hp = hpOf(one);
-  const abilities = npc ? (campaign.showNpcAbilities && !foe ? npc.abilities || [] : []) : one.abilities || [], numbers = npc ? undefined : numbersOf(campaign, one);
+  const abilities = npc ? (campaign.showNpcAbilities && !foe ? npc.abilities || [] : []) : campaign.showHeroAbilities === false ? [] : one.abilities || [], numbers = npc ? undefined : numbersOf(campaign, one);
   const sheet = "sheet" in one ? one.sheet : undefined;
   const spot = peek.at === "party" ? { left: `${peek.x}%`, bottom: `calc(${peek.y}% + 0.7rem)`, transform: `translateX(-${peek.x}%)`, maxHeight: `calc(${100 - peek.y}% - 1.4rem)` }
     : { [peek.at === "right" ? "right" : "left"]: `calc(${peek.x}% + 0.9rem)`, top: `${peek.y}%`, transform: `translateY(-${peek.y}%)`, maxHeight: "90%" };

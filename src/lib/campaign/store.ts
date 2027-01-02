@@ -472,6 +472,7 @@ export async function createCampaign(
     showQuestOnController: true,
     showPartyInventories: false,
     showPartyAbilities: false,
+    showHeroAbilities: true,
     showNpcInventories: false,
     showNpcAbilities: false,
     ttsEnabled: true,
@@ -888,6 +889,7 @@ function normalizeCampaign(raw: Partial<Campaign> & { suggestedActions?: unknown
     showQuestOnTV: raw.showQuestOnTV !== undefined ? !!raw.showQuestOnTV : true,
     showQuestOnController: raw.showQuestOnController !== undefined ? !!raw.showQuestOnController : true,
     showPartyInventories: raw.showPartyInventories !== undefined ? !!raw.showPartyInventories : false,
+    showHeroAbilities: raw.showHeroAbilities !== false,
     showPartyAbilities: raw.showPartyAbilities !== undefined ? !!raw.showPartyAbilities : false,
     showNpcInventories: raw.showNpcInventories !== undefined ? !!raw.showNpcInventories : false,
     showNpcAbilities: raw.showNpcAbilities !== undefined ? !!raw.showNpcAbilities : false,
@@ -1562,13 +1564,15 @@ export function applyFocus(campaign: Campaign, loc: Location) {
     if (leaving && campaign.overview?.trim() && campaign.overview !== leaving.description) leaving.lastSeen = campaign.overview.trim().slice(0, 400);
     campaign.partyActions = loc.partyActions || [];
     campaign.sceneDescription = loc.description || undefined;
+    // Only on arrival, and sooner what was last going on here than the scenery:
+    // staying put must never replace what the storyteller just said.
+    campaign.overview = loc.lastSeen || loc.description?.trim() || campaign.overview;
     campaign.setting = loc.setting;
     campaign.backdropReview = undefined;
     if (campaign.backdropRequest?.status === "pending") campaign.backdropRequest.status = "superseded";
   }
   campaign.focusedLocationId = loc.id;
   if (loc.name) campaign.currentScene = loc.name;
-  if (typeof loc.description === "string" && loc.description.trim()) campaign.overview = loc.description;
   if (loc.imageId) {
     const img = (campaign.images || []).find((i) => i.id === loc.imageId);
     if (img) campaign.currentImageUrl = img.url;

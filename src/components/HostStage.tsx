@@ -17,6 +17,7 @@ import type {
   StageEffectKind,
   StoryCharacter
 } from "@/lib/campaign/types";
+import { firstBeats } from "@/lib/client/opening";
 import { api, accentColor, getTvToken, playbackSequence, type ChatTargetOption, type HousekeepingStatus, type NarrationFailure } from "@/lib/client/api";
 import { bgmDuck, bgmHush, bgmIsMuted, bgmSetContext, bgmSetTheme, bgmStop, subscribeBgm, type BgmContext } from "@/lib/client/audio";
 import { ambienceSetScene, ambienceStop, ambienceAccent, ambienceHush } from "@/lib/client/ambience";
@@ -118,6 +119,7 @@ const seatOf = (id: string) => {
  */
 export default function HostStage({
   campaign: live,
+  heard,
   onExit,
   onPlace,
   theme,
@@ -125,6 +127,8 @@ export default function HostStage({
   onDebugTable
 }: {
   campaign: Campaign;
+  /** Set after a loading screen: the events from before the opening. The rest is performed. */
+  heard?: ReadonlySet<string>;
   onExit: () => void;
   /** The place on screen changed, so music and ambience can follow it. */
   onPlace?: (locationId: string | undefined) => void;
@@ -237,11 +241,9 @@ export default function HostStage({
   useEffect(() => {
     if (!seenRef.current) {
       seenRef.current = new Set(campaign.displayEvents.map((event) => event.id));
-      // A finished saga has nothing to catch up on — go straight to the credits
-      // instead of replaying its last line first.
-      const recap = campaign.status === "completed" ? undefined : [...campaign.displayEvents].reverse().find(
-        (event) => event.type === "narration" || event.type === "dialogue"
-      );
+      const { play, recap } = firstBeats(campaign, heard);
+      for (const event of play) queueRef.current.push(...expandPlaybackEvent(event, campaign));
+      if (play.length) setPump((n) => n + 1);
       if (recap) {
         beatFxFiredRef.current.add(recap.id); // don't replay its linked effect
         const [firstRecapBeat, ...remainingRecapBeats] = expandPlaybackEvent(recap, campaign);
@@ -263,7 +265,9 @@ export default function HostStage({
     }
     if (added) setPump((n) => n + 1);
     // campaign.status only steers the one-time recap decision above; re-running
-    // on a status change is a no-op once every event is already seen.
+    // on a status change is a no-op once every event is already seen, and so is
+    // `heard`, which only matters on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign]);
 
   const fighting = !!campaign.locations?.find((l) => l.id === place)?.turnState?.classic;
@@ -305,7 +309,9 @@ export default function HostStage({
 
   // Take the next beat when idle.
   useEffect(() => {
-    if (currentBeat || activeDice || cut) return;
+    // Nothing is taken while arriving: development runs arrival effects twice,
+    // and the opening would lose its first line.
+    if (!pump || currentBeat || activeDice || cut) return;
     const next = queueRef.current[0];
     if (!next) return;
     if (next.locationId && next.locationId !== place && liveRef.current.locations?.some((l) => l.id === next.locationId)) return cutTo(next.locationId);
@@ -1454,9 +1460,10 @@ export default function HostStage({
               ["showQuestOnTV", "Quest on the TV", campaign.showQuestOnTV],
               ["showQuestOnController", "Quest on phones", campaign.showQuestOnController],
               ["showPartyInventories", "Party sees inventories", campaign.showPartyInventories],
-              ["showPartyAbilities", "Party sees abilities", campaign.showPartyAbilities]
+              ["showPartyAbilities", "Party sees abilities", campaign.showPartyAbilities],
+              ["showHeroAbilities", "Abilities when you point at a hero", campaign.showHeroAbilities !== false]
             ] as Array<[string, string, boolean | undefined]>).map(([key, label, value]) => (
-              <button key={key} className={`chip-toggle tiny ${value ? "selected" : ""}`} onClick={() => toggleSetting(key, !value)}>
+              <button key={key} aria-pressed={!!value} className={`chip-toggle tiny ${value ? "selected" : ""}`} onClick={() => toggleSetting(key, !value)}>
                 {label}
               </button>
             ))}

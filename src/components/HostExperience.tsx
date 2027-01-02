@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, useCampaignPoll, getTvToken, Campaign } from "@/lib/client/api";
+import { api, useCampaignPoll, getTvToken, playbackSequence, Campaign } from "@/lib/client/api";
 import { bgmSetContext, bgmSetTheme, bgmStop } from "@/lib/client/audio";
 import { ambienceSetScene, ambienceStop } from "@/lib/client/ambience";
 import { useWeaveProgress } from "@/lib/client/weaveProgress";
+import { finaleWait } from "@/lib/client/opening";
 import { hasStory } from "@/lib/campaign/turns";
 import { sceneAt } from "@/lib/campaign/scene";
 import HostLobby from "@/components/HostLobby";
@@ -14,17 +15,6 @@ import StoryPause, { StoryPauseKind } from "@/components/StoryPause";
 import MusicWidget from "@/components/MusicWidget";
 import HostTakeoverPrompt from "@/components/HostTakeoverPrompt";
 import StillCountry from "@/components/three/StillCountry";
-
-/** How long the finished world holds on screen once its bar has genuinely
- *  reached 100% AND the die has put the last piece in place. */
-const FINALE_HOLD_MS = 1500;
-/** Longest wait for that last piece after the bar is full. Only reached when
- *  the scene cannot report back, e.g. a tab that is not being drawn. */
-const WORLD_WAIT_MS = 10000;
-/** Hard safety cap on the whole finale, timed from the lobby→weave completion
- *  edge. Only matters if `progress` somehow never settles (a bug) — normal
- *  runs settle well inside this and then follow the two limits above. */
-const FINALE_SAFETY_MS = 9000;
 
 type PauseInfo = { kind: StoryPauseKind; detail?: string; playerName?: string };
 
@@ -91,6 +81,48 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
 
   const storyStarted = !!campaign && hasStory(campaign);
 
+  // The Weaving's monotonic progress — phases ratchet, status changes nudge,
+  // and the bar never regresses no matter how the raw dmPhase jumps around.
+  // Gated to the weave itself: the lobby's portrait forging emits dmPhase
+  // "sheet" + status churn, which would pre-charge the model to ~90%.
+  const weaveActive = !!campaign && campaign.status === "active" && !storyStarted;
+  const weave = useWeaveProgress(weaveActive, campaign?.dmPhase, campaign?.dmStatus, storyStarted);
+
+  // The opening is written before the loading screen is done. Until its bar is
+  // full and its landmark stands, the stage, its music and its first line all
+  // wait, and then start together. `watchedWeave` is set while the loading
+  // screen shows, so the very first render with a story already holds; a screen
+  // opened on a running story never saw one and goes straight to the stage.
+  // `finaleDone` only ever turns true, so the stage cannot give way again.
+  const [watchedWeave, setWatchedWeave] = useState(false);
+  if (weaveActive && !watchedWeave) setWatchedWeave(true);
+  const [finaleDone, setFinaleDone] = useState(false);
+  const [worldBuilt, setWorldBuilt] = useState(false);
+  const inFinale = watchedWeave && storyStarted && campaign?.status === "active" && !finaleDone;
+  const onStage = storyStarted && !inFinale;
+  const settled = inFinale && weave.progress >= 0.999;
+  useEffect(() => {
+    if (!inFinale) return;
+    const timer = setTimeout(() => setFinaleDone(true), finaleWait(settled, worldBuilt));
+    return () => clearTimeout(timer);
+  }, [inFinale, settled, worldBuilt]);
+
+  // What was on the table before the opening. Everything after it is performed.
+  const heardRef = useRef<ReadonlySet<string>>();
+  useEffect(() => {
+    if (weaveActive) heardRef.current = new Set(campaign?.displayEvents.map((event) => event.id));
+  }, [campaign, weaveActive]);
+
+  // The story is waiting behind the loading screen, so phones stay locked and
+  // timers wait for it, just as they do while the stage is telling it.
+  useEffect(() => {
+    if (!inFinale || sessionState !== "live") return;
+    const report = () => void api.party({ campaignId, action: "presenting", active: true, hostToken: tvToken, sequence: playbackSequence() }).catch(() => undefined);
+    report();
+    const timer = setInterval(report, 4000);
+    return () => clearInterval(timer);
+  }, [inFinale, sessionState, campaignId, tvToken]);
+
   // One bard for the whole host journey: lobby score → weaving score →
   // mood-matched stage score, crossfading at each transition.
   const mood = shown?.ambience?.mood;
@@ -114,9 +146,9 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
     if (!status) return;
     if (status === "lobby") bgmSetContext("lobby");
     else if (status === "completed") bgmSetContext(endingKind ? `outro-${endingKind}` : "outro");
-    else if (!storyStarted) bgmSetContext("weaving");
+    else if (!onStage) bgmSetContext("weaving");
     else bgmSetContext(mood || "calm", musicCueId ? `${campaignId}:${musicCueId}` : undefined);
-  }, [status, storyStarted, mood, endingKind, sessionState, musicCueId, campaignId]);
+  }, [status, onStage, mood, endingKind, sessionState, musicCueId, campaignId]);
   useEffect(() => () => bgmStop(), []);
   useEffect(() => () => ambienceStop(), []);
   // Only the live TV owns audio: a conflict/deposed screen must fall silent
@@ -131,7 +163,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
   // chooses reusable loops such as rain, forest, tavern, machinery, cave, or
   // spaceship. Only active story play owns this lane; lobby/weaving stay quiet.
   useEffect(() => {
-    if (sessionState !== "live" || !campaign || campaign.status !== "active" || !storyStarted) {
+    if (sessionState !== "live" || !campaign || campaign.status !== "active" || !onStage) {
       ambienceStop();
       return;
     }
@@ -153,7 +185,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
       sounds: shown.ambience?.sounds,
       acoustics: shown.ambience?.acoustics
     });
-  }, [campaign, shown, sessionState, storyStarted]);
+  }, [campaign, shown, sessionState, onStage]);
 
   // Turn deadline backstop (#1/#2): the TV is always present, so it nudges the
   // server when a round/turn stalls at any place: resolving a round with whoever
@@ -173,52 +205,6 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
         .finally(() => backstopRef.current.delete(key)).catch(() => undefined);
     }
   }, [campaign, sessionState, tvToken, reconnecting]);
-
-  // The Weaving's monotonic progress — phases ratchet, status changes nudge,
-  // and the bar never regresses no matter how the raw dmPhase jumps around.
-  // Gated to the weave itself: the lobby's portrait forging emits dmPhase
-  // "sheet" + status churn, which would pre-charge the model to ~90%.
-  const weaveActive = !!campaign && campaign.status === "active" && !storyStarted;
-  const weave = useWeaveProgress(weaveActive, campaign?.dmPhase, campaign?.dmStatus, storyStarted);
-
-  // When the opening finishes, hold the forged world on screen until its own
-  // bar has genuinely reached 100% and its landmark stands, then linger a
-  // beat longer to take it in, before handing over to the stage. This used to be timed
-  // off a fixed wall-clock window — if the bar was still climbing (say 57%)
-  // when that window ran out, the screen cut straight to the live stage with
-  // the animation never finishing. It's now driven by the bar's own state:
-  // `weave.progress` (paced by useWeaveProgress's own aggregate close-out, see
-  // that file) decides when the finale is actually done, not a guessed
-  // duration. `inFinaleWindow` gates all of this to a transition genuinely
-  // observed THIS mount — a fresh mount of an already-running story must
-  // still skip straight to the stage with no finale at all.
-  const inFinaleWindow = useRef(false);
-  const finaleDeadlineRef = useRef(0);
-  const [finaleHoldUntil, setFinaleHoldUntil] = useState<number | null>(null);
-  const [worldBuilt, setWorldBuilt] = useState(false);
-  const [, forceRender] = useState(0);
-  const prevStoryStarted = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (!campaign) return;
-    const was = prevStoryStarted.current;
-    prevStoryStarted.current = storyStarted;
-    if (was === false && storyStarted && campaign.status === "active") {
-      inFinaleWindow.current = true;
-      finaleDeadlineRef.current = Date.now() + FINALE_SAFETY_MS;
-      setFinaleHoldUntil(null);
-      const safety = setTimeout(() => forceRender((n) => n + 1), FINALE_SAFETY_MS + 50);
-      return () => clearTimeout(safety);
-    }
-  }, [campaign, storyStarted]);
-
-  const settled = inFinaleWindow.current && storyStarted && weave.progress >= 0.999;
-  useEffect(() => {
-    if (!settled) return;
-    const hold = worldBuilt ? FINALE_HOLD_MS : WORLD_WAIT_MS;
-    setFinaleHoldUntil(Date.now() + hold);
-    const timer = setTimeout(() => forceRender((n) => n + 1), hold + 50);
-    return () => clearTimeout(timer);
-  }, [settled, worldBuilt]);
 
   // Background profile preparation never covers a live story. An actual
   // intermission ends as soon as the turn commits, including at the 80-event cap.
@@ -263,8 +249,6 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
     );
   }
 
-  const finaleCutoff = finaleHoldUntil ?? finaleDeadlineRef.current;
-  const inFinale = inFinaleWindow.current && storyStarted && Date.now() < finaleCutoff;
   if (!storyStarted && !campaign.dmStatus) {
     return <div className="screen loading-screen">
       <StillCountry />
@@ -299,7 +283,7 @@ export default function HostExperience({ campaignId, onExit }: { campaignId: str
 
   return (
     <>
-      <HostStage campaign={campaign} onPlace={setPlace} onExit={onExit} theme={activeMusicTheme} />
+      <HostStage campaign={campaign} heard={heardRef.current} onPlace={setPlace} onExit={onExit} theme={activeMusicTheme} />
       {visiblePause ? (
         <StoryPause kind={visiblePause.kind} detail={visiblePause.detail} playerName={visiblePause.playerName} theme={activeMusicTheme} />
       ) : null}

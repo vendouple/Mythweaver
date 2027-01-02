@@ -362,7 +362,7 @@ body:has(.stage) .music-panel { transform-origin: top right; }
 .profile-stat .seat-bars i { height: 0.5rem; }
 .profile ul { display: grid; gap: 0.35rem; margin: 0; padding: 0; list-style: none; font-size: 0.98rem; line-height: 1.35; }
 .profile li b { font-weight: 700; color: var(--parchment); }
-.profile li span { display: block; color: var(--mist); }
+.profile li span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--mist); }
 
 /* ── The story, one beat at a time ─────────────────────────────────────── */
 .chronicle { position: absolute; left: 50%; bottom: var(--seats); z-index: 8; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; width: min(62rem, calc(100% - 44rem)); padding: 0 1rem 1.2rem; transform: translateX(-50%); pointer-events: none; }
